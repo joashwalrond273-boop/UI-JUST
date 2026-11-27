@@ -29,7 +29,7 @@ local Toggles = {}
 local Options = {}
 local Tooltips = {}
 
-local BaseURL = "https://raw.githubusercontent.com/joashwalrond273-boop/JUST-TEST/refs/heads/main/TEST/"
+local BaseURL = "https://raw.githubusercontent.com/joashwalrond273-boop/UI-JUST/refs/heads/main/JUST/"
 local CustomImageManager = {}
 local CustomImageManagerAssets = {
     TransparencyTexture = {
