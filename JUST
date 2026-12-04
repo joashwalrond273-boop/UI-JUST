@@ -151,9 +151,9 @@ function Library:CreateWindow(cfg)
     })
     Window.Gui = gui
 
-    local WIDTH, HEIGHT = 700, 500
+    local WIDTH, HEIGHT = 760, 500
 
-    local main = New("Frame", {
+    local main = New("CanvasGroup", {
         Name = "Main",
         Size = UDim2.fromOffset(WIDTH, HEIGHT),
         AnchorPoint = Vector2.new(0.5, 0.5),
@@ -166,7 +166,7 @@ function Library:CreateWindow(cfg)
 
     local uiScale = New("UIScale", { Scale = 1, Parent = main })
 
-    local menuOpen, baseScale = false, 1
+    local menuOpen, baseScale, menuAnimating = false, 1, false
     local function computeScale()
         local cam = workspace.CurrentCamera
         local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
@@ -174,19 +174,26 @@ function Library:CreateWindow(cfg)
     end
     local function fitToScreen()
         baseScale = computeScale()
-        if menuOpen then uiScale.Scale = baseScale end
+        if menuOpen and not menuAnimating then uiScale.Scale = baseScale end
     end
     local function setMenu(open)
         if menuOpen == open then return end
         menuOpen = open
+        menuAnimating = true
         if open then
             baseScale = computeScale()
             main.Visible = true
-            uiScale.Scale = baseScale * 0.6
-            Tween(uiScale, .5, { Scale = baseScale }, Enum.EasingStyle.Back)
+            main.GroupTransparency = 1
+            uiScale.Scale = baseScale * 0.85
+            Tween(main, .6, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
+            Tween(uiScale, .72, { Scale = baseScale }, Enum.EasingStyle.Back).Completed:Connect(function()
+                menuAnimating = false
+            end)
         else
-            Tween(uiScale, .22, { Scale = baseScale * 0.6 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In).Completed:Connect(function()
-                if not menuOpen then main.Visible = false end
+            Tween(main, .28, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            Tween(uiScale, .34, { Scale = baseScale * 0.85 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In).Completed:Connect(function()
+                if not menuOpen then main.Visible = false; main.GroupTransparency = 0 end
+                menuAnimating = false
             end)
         end
     end
@@ -219,12 +226,46 @@ function Library:CreateWindow(cfg)
     Label({ Text = title, Font = Theme.FontBold, TextSize = 24, TextColor3 = Theme.Text,
         TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.fromOffset(100, 30), Position = UDim2.fromOffset(79, 16), Parent = main })
 
-    -- Horizontal tab-name navigation shown at the top of the window
-    local tabNameRow = New("Frame", {
-        Size = UDim2.fromOffset(WIDTH - 202, 30), Position = UDim2.fromOffset(190, 15),
-        BackgroundTransparency = 1, Parent = main,
-    }, { New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 2),
-        VerticalAlignment = Enum.VerticalAlignment.Center, SortOrder = Enum.SortOrder.LayoutOrder }) })
+    -- Shows only the tab the user is currently on
+    local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
+        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.fromOffset(300, 32), Position = UDim2.fromOffset(200, 14), Parent = main })
+
+    -- Search bar for the current tab
+    local searchFrame = New("Frame", {
+        Size = UDim2.fromOffset(220, 28), Position = UDim2.fromOffset(WIDTH - 244, 16),
+        BackgroundColor3 = Theme.FrameInactive, Parent = main,
+    }, { Corner(14), Stroke() })
+    New("Frame", { Size = UDim2.fromOffset(9, 9), Position = UDim2.fromOffset(11, 9),
+        BackgroundTransparency = 1, Parent = searchFrame }, { Corner(100), Stroke(Theme.TextDisabled, 0.2) })
+    New("Frame", { Size = UDim2.fromOffset(6, 2), Position = UDim2.fromOffset(18, 17), Rotation = 45,
+        BackgroundColor3 = Theme.TextDisabled, BorderSizePixel = 0, Parent = searchFrame }, { Corner(1) })
+    local searchInput = New("TextBox", {
+        Size = UDim2.new(1, -34, 1, 0), Position = UDim2.fromOffset(30, 0), BackgroundTransparency = 1,
+        Text = "", PlaceholderText = "Search...", ClearTextOnFocus = false,
+        Font = Theme.Font, TextSize = 13, TextColor3 = Theme.Text, PlaceholderColor3 = Theme.TextDisabled,
+        TextXAlignment = Enum.TextXAlignment.Left, Parent = searchFrame,
+    })
+    searchFrame.MouseEnter:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive:Lerp(Theme.FrameActive, .5) }, Enum.EasingStyle.Quint) end)
+    searchFrame.MouseLeave:Connect(function() if not searchInput:IsFocused() then Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end end)
+    searchInput.Focused:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameActive }, Enum.EasingStyle.Quint) end)
+    searchInput.FocusLost:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end)
+
+    Window.Searchables = {}
+    Window.SearchQuery = ""
+    local function runSearch()
+        local q = (Window.SearchQuery or ""):lower()
+        local page = Window.CurrentTab and Window.CurrentTab.Current and Window.CurrentTab.Current.Page
+        for _, e in ipairs(Window.Searchables) do
+            if e.page == page then
+                e.obj.Visible = (q == "" or string.find(e.text, q, 1, true) ~= nil)
+            end
+        end
+    end
+    Window.Search = runSearch
+    searchInput:GetPropertyChangedSignal("Text"):Connect(function()
+        Window.SearchQuery = searchInput.Text
+        runSearch()
+    end)
 
     -- Profile picture pinned to the top of the tab rail
     local av = New("ImageLabel", {
@@ -335,25 +376,23 @@ function Library:CreateWindow(cfg)
         local Tab = { Subtabs = {}, Current = nil }
 
         local btn = New("TextButton", {
-            Size = UDim2.fromOffset(44, 36), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(40, 40), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
             AutoButtonColor = false, Text = "", LayoutOrder = nextOrder(), Parent = tabList,
-        }, { Corner(8) })
-        local iconLbl = Icon(icon or "", 22, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = btn })
-
-        local nameBtn = New("TextButton", {
-            BackgroundTransparency = 1, AutoButtonColor = false, Text = name,
-            Font = Theme.Font, TextSize = 13, TextColor3 = Theme.TextDisabled,
-            AutomaticSize = Enum.AutomaticSize.X, Size = UDim2.fromOffset(0, 30),
-            LayoutOrder = nextOrder(), Parent = tabNameRow,
-        }, { New("UIPadding", { PaddingLeft = UDim.new(0, 8), PaddingRight = UDim.new(0, 8) }) })
-        nameBtn.MouseEnter:Connect(function() if Window.CurrentTab ~= Tab then nameBtn.TextColor3 = Theme.Text end end)
-        nameBtn.MouseLeave:Connect(function() if Window.CurrentTab ~= Tab then nameBtn.TextColor3 = Theme.TextDisabled end end)
+        }, { Corner(100) })
+        local btnScale = New("UIScale", { Scale = 1, Parent = btn })
+        local iconLbl = Icon(icon or "", 20, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = btn })
+        btn.MouseEnter:Connect(function()
+            if Window.CurrentTab ~= Tab then Tween(btnScale, .25, { Scale = 1.14 }, Enum.EasingStyle.Back) end
+        end)
+        btn.MouseLeave:Connect(function()
+            Tween(btnScale, .25, { Scale = 1 }, Enum.EasingStyle.Quint)
+        end)
 
         local subBar = New("Frame", {
             Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, Visible = false, Parent = subHolder,
         }, { Corner(6), Stroke(), New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }) })
 
-        Tab.Button, Tab.SubBar, Tab.NameBtn, Tab.IconLbl = btn, subBar, nameBtn, iconLbl
+        Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name = btn, subBar, iconLbl, btnScale, name
 
         local function layoutSubs()
             local n = #Tab.Subtabs
@@ -366,20 +405,24 @@ function Library:CreateWindow(cfg)
             for _, t in ipairs(Window.Tabs) do
                 Tween(t.Button, .35, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint)
                 if t.IconLbl then Tween(t.IconLbl, .3, { ImageColor3 = Theme.Accent }, Enum.EasingStyle.Quint) end
-                if t.NameBtn then Tween(t.NameBtn, .3, { TextColor3 = Theme.TextDisabled }, Enum.EasingStyle.Quint) end
+                if t.Scale then Tween(t.Scale, .3, { Scale = 1 }, Enum.EasingStyle.Quint) end
                 t.SubBar.Visible = false
                 for _, s in ipairs(t.Subtabs) do s.Page.Visible = false end
             end
             Window.CurrentTab = Tab
-            Tween(btn, .35, { BackgroundTransparency = 0.5 }, Enum.EasingStyle.Quint)
+            Tween(btn, .35, { BackgroundTransparency = 0.45 }, Enum.EasingStyle.Quint)
             Tween(iconLbl, .3, { ImageColor3 = Theme.Text }, Enum.EasingStyle.Quint)
-            Tween(nameBtn, .3, { TextColor3 = Theme.Accent }, Enum.EasingStyle.Quint)
+            btnScale.Scale = 0.88
+            Tween(btnScale, .45, { Scale = 1 }, Enum.EasingStyle.Back)
+            tabTitle.TextTransparency = 1
+            tabTitle.Text = Tab.Name
+            Tween(tabTitle, .35, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
             layoutSubs()
             if Tab.Current then Tab.Current.Page.Visible = true elseif Tab.Subtabs[1] then Tab.Subtabs[1]:Select() end
             animatePage()
+            runSearch()
         end
         btn.MouseButton1Click:Connect(function() Tab:Select() end)
-        nameBtn.MouseButton1Click:Connect(function() Tab:Select() end)
 
         function Tab:AddSubtab(sname)
             local Sub = {}
@@ -392,12 +435,12 @@ function Library:CreateWindow(cfg)
             local page = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = fade })
             local function column(x)
                 return New("ScrollingFrame", {
-                    Size = UDim2.fromOffset(299, 377), Position = UDim2.fromOffset(x, 0),
+                    Size = UDim2.fromOffset(329, 377), Position = UDim2.fromOffset(x, 0),
                     BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
                     CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = page,
                 }, { New("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }) })
             end
-            Sub.Left, Sub.Right = column(0), column(307)
+            Sub.Left, Sub.Right = column(0), column(337)
             Sub.Button, Sub.Page = sb, page
 
             function Sub:Select()
@@ -411,6 +454,7 @@ function Library:CreateWindow(cfg)
                 Tween(sb, .35, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint)
                 sb.TextColor3 = Theme.Text
                 animatePage()
+                runSearch()
             end
             sb.MouseButton1Click:Connect(function() Sub:Select() end)
 
@@ -418,7 +462,7 @@ function Library:CreateWindow(cfg)
                 local col = (side == "Right") and Sub.Right or Sub.Left
                 local G = {}
                 local holder = New("Frame", {
-                    Size = UDim2.fromOffset(299, height or 377), BackgroundTransparency = 1,
+                    Size = UDim2.fromOffset(329, height or 377), BackgroundTransparency = 1,
                     LayoutOrder = #col:GetChildren(), Parent = col,
                 })
                 local tx = 12
@@ -440,35 +484,41 @@ function Library:CreateWindow(cfg)
                     New("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10) }),
                 })
                 local n = 0
-                local function row(h)
+                local function row(h, text)
                     n += 1
-                    return New("Frame", { Size = UDim2.new(1, 0, 0, h), BackgroundTransparency = 1, LayoutOrder = n, Parent = list })
+                    local f = New("Frame", { Size = UDim2.new(1, 0, 0, h), BackgroundTransparency = 1, LayoutOrder = n, Parent = list })
+                    if text and text ~= "" then
+                        table.insert(Window.Searchables, { obj = f, text = string.lower(text), page = page })
+                    end
+                    return f
                 end
                 local function flag(f, v) if f then Library.Flags[f] = v end end
 
                 function G:AddCheckbox(o)
                     o = type(o) == "string" and { Name = o } or o
                     local state = o.Default or false
-                    local r = row(18)
+                    local r = row(18, o.Name)
                     local lbl = Label({ Text = o.Name, Size = UDim2.new(1, -48, 1, 0), TextColor3 = state and Theme.Text or Theme.TextDisabled, Parent = r })
                     if o.Icon then
                         Icon(o.Icon, 12, lbl.TextColor3, { Position = UDim2.fromOffset(lbl.TextBounds.X + 4, 3), Parent = r })
                     end
                     local stroke = Stroke()
                     local sw = New("TextButton", {
-                        Size = UDim2.fromOffset(34, 18), Position = UDim2.new(1, -34, 0, 0),
+                        Size = UDim2.fromOffset(38, 20), Position = UDim2.new(1, -38, 0, 0),
                         BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = r,
-                    }, { Corner(9), stroke })
+                    }, { Corner(10), stroke })
                     local knob = New("Frame", {
-                        Size = UDim2.fromOffset(14, 14), AnchorPoint = Vector2.new(0.5, 0.5),
-                        Position = UDim2.new(0, 9, 0.5, 0), BackgroundColor3 = Theme.TextDisabled, Parent = sw,
-                    }, { Corner(7) })
+                        Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5),
+                        Position = UDim2.new(0, 10, 0.5, 0), BackgroundColor3 = Theme.FrameActive, Parent = sw,
+                    }, { Corner(8) })
+                    local knobIcon = Icon(Icons.crown, 10, Theme.TextDisabled, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = knob })
                     local obj = {}
                     function obj:Set(v)
                         state = v
-                        Tween(sw, .25, { BackgroundColor3 = v and Theme.Accent or Theme.FrameInactive })
-                        Tween(knob, .25, { Position = UDim2.new(0, v and 25 or 9, 0.5, 0), BackgroundColor3 = v and Theme.Text or Theme.TextDisabled })
-                        Tween(stroke, .25, { Color = v and Theme.Accent or Theme.Border, Transparency = v and 0.5 or Theme.BorderTransparency })
+                        Tween(sw, .3, { BackgroundColor3 = v and Theme.Accent or Theme.FrameInactive }, Enum.EasingStyle.Quint)
+                        Tween(knob, .3, { Position = UDim2.new(0, v and 28 or 10, 0.5, 0), BackgroundColor3 = v and Theme.Text or Theme.FrameActive }, Enum.EasingStyle.Back)
+                        Tween(knobIcon, .3, { ImageColor3 = v and Theme.Accent or Theme.TextDisabled }, Enum.EasingStyle.Quint)
+                        Tween(stroke, .3, { Color = v and Theme.Accent or Theme.Border, Transparency = v and 0.5 or Theme.BorderTransparency })
                         lbl.TextColor3 = v and Theme.Text or Theme.TextDisabled
                         flag(o.Flag, v)
                         if o.Callback then task.spawn(o.Callback, v) end
@@ -477,7 +527,8 @@ function Library:CreateWindow(cfg)
                     sw.MouseButton1Click:Connect(function() obj:Set(not state) end)
                     if state then
                         sw.BackgroundColor3 = Theme.Accent
-                        knob.Position = UDim2.new(0, 25, 0.5, 0); knob.BackgroundColor3 = Theme.Text
+                        knob.Position = UDim2.new(0, 28, 0.5, 0); knob.BackgroundColor3 = Theme.Text
+                        knobIcon.ImageColor3 = Theme.Accent
                         stroke.Color = Theme.Accent; stroke.Transparency = 0.5
                     end
                     flag(o.Flag, state)
@@ -488,7 +539,7 @@ function Library:CreateWindow(cfg)
                     local min, max = o.Min or 0, o.Max or 100
                     local val = math.clamp(o.Default or min, min, max)
                     local suffix = o.Suffix or ""
-                    local r = row(16)
+                    local r = row(16, o.Name)
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
                     local bar = New("TextButton", {
                         Size = UDim2.fromOffset(92, 4), Position = UDim2.new(1, -130, 0, 6),
@@ -536,7 +587,7 @@ function Library:CreateWindow(cfg)
                 function G:AddDropdown(o)
                     local items = o.Items or {}
                     local sel = o.Default or items[1]
-                    local r = row(20)
+                    local r = row(20, o.Name)
                     r.ZIndex = 5
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
                     local box = New("TextButton", {
@@ -607,7 +658,7 @@ function Library:CreateWindow(cfg)
                 G.AddCombo = G.AddDropdown
 
                 function G:AddTextbox(o)
-                    local r = row(20)
+                    local r = row(20, o.Name)
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
                     local frame = New("Frame", {
                         Size = UDim2.fromOffset(130, 20), Position = UDim2.new(1, -130, 0, 0),
@@ -637,7 +688,7 @@ function Library:CreateWindow(cfg)
                 function G:AddColorPicker(o)
                     local h, s, v = (o.Default or Color3.new(1, 1, 1)):ToHSV()
                     local alpha = o.Alpha or 1
-                    local r = row(16)
+                    local r = row(16, o.Name)
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -30, 1, 0), Parent = r })
                     local prev = New("TextButton", {
                         Size = UDim2.fromOffset(16, 16), Position = UDim2.new(1, -16, 0, 0),
@@ -734,22 +785,35 @@ function Library:CreateWindow(cfg)
 
                 function G:AddButton(o)
                     o = type(o) == "string" and { Name = o } or o
-                    local r = row(25)
+                    local r = row(25, o.Name)
                     local b = New("TextButton", {
                         Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, AutoButtonColor = false,
                         Text = o.Name, Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled, Parent = r,
                     }, { Corner(4), Stroke() })
-                    b.MouseEnter:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered }); b.TextColor3 = Theme.Text end)
-                    b.MouseLeave:Connect(function() Tween(b, .15, { BackgroundColor3 = Theme.Button }); b.TextColor3 = Theme.TextDisabled end)
-                    b.MouseButton1Down:Connect(function() Tween(b, .1, { BackgroundColor3 = Theme.ButtonActive }) end)
-                    b.MouseButton1Up:Connect(function() Tween(b, .1, { BackgroundColor3 = Theme.ButtonHovered }) end)
+                    local bScale = New("UIScale", { Scale = 1, Parent = b })
+                    b.MouseEnter:Connect(function()
+                        Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered }); b.TextColor3 = Theme.Text
+                        Tween(bScale, .25, { Scale = 1.02 }, Enum.EasingStyle.Back)
+                    end)
+                    b.MouseLeave:Connect(function()
+                        Tween(b, .15, { BackgroundColor3 = Theme.Button }); b.TextColor3 = Theme.TextDisabled
+                        Tween(bScale, .25, { Scale = 1 }, Enum.EasingStyle.Quint)
+                    end)
+                    b.MouseButton1Down:Connect(function()
+                        Tween(b, .1, { BackgroundColor3 = Theme.ButtonActive })
+                        bScale.Scale = 0.94
+                    end)
+                    b.MouseButton1Up:Connect(function()
+                        Tween(b, .1, { BackgroundColor3 = Theme.ButtonHovered })
+                        Tween(bScale, .4, { Scale = 1.02 }, Enum.EasingStyle.Back)
+                    end)
                     b.MouseButton1Click:Connect(function() if o.Callback then task.spawn(o.Callback) end end)
                     return b
                 end
 
                 function G:AddKeybind(o)
                     local key = o.Default
-                    local r = row(20)
+                    local r = row(20, o.Name)
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -75, 1, 0), Parent = r })
                     local b = New("TextButton", {
                         Size = UDim2.fromOffset(70, 20), Position = UDim2.new(1, -70, 0, 0), BackgroundColor3 = Theme.FrameInactive,
@@ -777,7 +841,7 @@ function Library:CreateWindow(cfg)
                 end
 
                 function G:AddLabel(text)
-                    local r = row(14)
+                    local r = row(14, text)
                     return Label({ Text = text, TextColor3 = Theme.TextDisabled, Size = UDim2.fromScale(1, 1), Parent = r })
                 end
 
