@@ -354,7 +354,8 @@ function Library:CreateWindow(cfg)
         Color = Theme.Accent, Transparency = 0.5, Thickness = 2,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = menuBg,
     })
-    -- Edge lightning: a bright band chases around the entire menu border
+    -- Edge lightning: a bright band that chases around a rounded border (themed live)
+    local themeGlows = {}
     local function glowSequence(accent)
         return ColorSequence.new({
             ColorSequenceKeypoint.new(0.00, accent),
@@ -364,20 +365,25 @@ function Library:CreateWindow(cfg)
             ColorSequenceKeypoint.new(1.00, accent),
         })
     end
-    local menuGlow = New("UIGradient", {
-        Rotation = 0,
-        Color = glowSequence(Theme.Accent),
-        Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0.00, 0.7),
-            NumberSequenceKeypoint.new(0.42, 0.7),
-            NumberSequenceKeypoint.new(0.50, 0.0),
-            NumberSequenceKeypoint.new(0.58, 0.7),
-            NumberSequenceKeypoint.new(1.00, 0.7),
-        }),
-        Parent = menuStroke,
-    })
+    local function makeGlow(stroke)
+        local g = New("UIGradient", {
+            Rotation = 0,
+            Color = glowSequence(Theme.Accent),
+            Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0.00, 0.7),
+                NumberSequenceKeypoint.new(0.42, 0.7),
+                NumberSequenceKeypoint.new(0.50, 0.0),
+                NumberSequenceKeypoint.new(0.58, 0.7),
+                NumberSequenceKeypoint.new(1.00, 0.7),
+            }),
+            Parent = stroke,
+        })
+        table.insert(themeGlows, g)
+        return g
+    end
+    makeGlow(menuStroke)
 
-    -- Pulsing glow + traveling edge lightning around the menu's rounded corners
+    -- Pulsing glow around the menu's rounded corners
     task.spawn(function()
         local clock = 0
         while main.Parent do
@@ -385,7 +391,6 @@ function Library:CreateWindow(cfg)
             local wave = (math.sin(clock * 2.0) + 1) * 0.5
             menuStroke.Transparency = 0.25 + (1 - wave) * 0.35
             menuStroke.Thickness = 2 + wave * 1.5
-            menuGlow.Rotation = (clock * 120) % 360
         end
     end)
 
@@ -428,7 +433,7 @@ function Library:CreateWindow(cfg)
         for _, k in ipairs(THEME_COLOR_KEYS) do
             if t[k] then Theme[k] = t[k] end
         end
-        menuGlow.Color = glowSequence(Theme.Accent)
+        for _, g in ipairs(themeGlows) do g.Color = glowSequence(Theme.Accent) end
         for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
     end
     Window.Themes = Themes
@@ -440,6 +445,7 @@ function Library:CreateWindow(cfg)
         Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 60),
         BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.35, Parent = main,
     }, { Corner(18), tabBubbleStroke })
+    makeGlow(tabBubbleStroke)
 
     -- Pulsing glow around the tab bubble
     task.spawn(function()
@@ -459,10 +465,12 @@ function Library:CreateWindow(cfg)
     local title = cfg.Title or "URIEL"
 
     -- Profile picture + title inside a bubble (top-left)
+    local titleStroke = Stroke(Theme.Accent, 0.55)
     local bubble = New("Frame", {
         Size = UDim2.fromOffset(142, 42), Position = UDim2.fromOffset(80, 12),
         BackgroundColor3 = Theme.Button, Parent = main,
-    }, { Corner(21), Stroke(Theme.Accent, 0.7) })
+    }, { Corner(21), titleStroke })
+    makeGlow(titleStroke)
     local av = New("ImageLabel", {
         Size = UDim2.fromOffset(30, 30), Position = UDim2.fromOffset(6, 6),
         BackgroundColor3 = Theme.FrameActive, Image = cfg.Avatar or Icons.avatar, Parent = bubble,
@@ -475,25 +483,47 @@ function Library:CreateWindow(cfg)
     Label({ Text = title, Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
         TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.fromOffset(96, 26), Position = UDim2.fromOffset(42, 8), Parent = bubble })
 
+    -- Travels the edge-lightning band around every themed border
+    task.spawn(function()
+        local clock = 0
+        while main.Parent do
+            clock += task.wait(0.03)
+            local rot = (clock * 120) % 360
+            for _, g in ipairs(themeGlows) do g.Rotation = rot end
+        end
+    end)
+
     -- Shows only the tab the user is currently on
     local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
         TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.fromOffset(200, 32), Position = UDim2.fromOffset(238, 16), Parent = main })
 
-    -- Search bar for the current tab
+    -- Search bar for the current tab (bigger, with a breathing glow)
+    local searchStroke = Stroke()
     local searchFrame = New("Frame", {
-        Size = UDim2.fromOffset(300, 36), Position = UDim2.fromOffset(WIDTH - 314, 13),
+        Size = UDim2.fromOffset(340, 42), Position = UDim2.fromOffset(WIDTH - 354, 12),
         BackgroundColor3 = Theme.FrameInactive, Parent = main,
-    }, { Corner(18), Stroke() })
-    New("Frame", { Size = UDim2.fromOffset(12, 12), Position = UDim2.fromOffset(14, 12),
+    }, { Corner(21), searchStroke })
+    New("Frame", { Size = UDim2.fromOffset(13, 13), Position = UDim2.fromOffset(15, 15),
         BackgroundTransparency = 1, Parent = searchFrame }, { Corner(100), Stroke(Theme.TextDisabled, 0.2) })
-    New("Frame", { Size = UDim2.fromOffset(8, 2), Position = UDim2.fromOffset(23, 22), Rotation = 45,
+    New("Frame", { Size = UDim2.fromOffset(9, 2), Position = UDim2.fromOffset(25, 26), Rotation = 45,
         BackgroundColor3 = Theme.TextDisabled, BorderSizePixel = 0, Parent = searchFrame }, { Corner(1) })
     local searchInput = New("TextBox", {
-        Size = UDim2.new(1, -46, 1, 0), Position = UDim2.fromOffset(38, 0), BackgroundTransparency = 1,
+        Size = UDim2.new(1, -54, 1, 0), Position = UDim2.fromOffset(42, 0), BackgroundTransparency = 1,
         Text = "", PlaceholderText = "Search...", ClearTextOnFocus = false,
-        Font = Theme.Font, TextSize = 15, TextColor3 = Theme.Text, PlaceholderColor3 = Theme.TextDisabled,
+        Font = Theme.Font, TextSize = 17, TextColor3 = Theme.Text, PlaceholderColor3 = Theme.TextDisabled,
         TextXAlignment = Enum.TextXAlignment.Left, Parent = searchFrame,
     })
+    task.spawn(function()
+        local clock = 0
+        while searchFrame.Parent do
+            clock += task.wait(0.03)
+            if not searchInput:IsFocused() then
+                local wave = (math.sin(clock * 2.4) + 1) * 0.5
+                searchStroke.Transparency = 0.55 + (1 - wave) * 0.4
+                searchStroke.Thickness = 1 + wave * 1.5
+            end
+        end
+    end)
     searchFrame.MouseEnter:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive:Lerp(Theme.FrameActive, .5) }, Enum.EasingStyle.Quint) end)
     searchFrame.MouseLeave:Connect(function() if not searchInput:IsFocused() then Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end end)
     searchInput.Focused:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameActive }, Enum.EasingStyle.Quint) end)
