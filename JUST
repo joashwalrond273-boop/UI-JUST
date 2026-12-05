@@ -387,7 +387,7 @@ function Library:CreateWindow(cfg)
         end)
     end
 
-    local CORNER = 18
+    local CORNER = 30
     local function Panel(x, y, w, h, ox, oy, ew, eh, alpha, radius)
         local clip = New("Frame", {
             Size = UDim2.fromOffset(w, h), Position = UDim2.fromOffset(x, y),
@@ -434,6 +434,21 @@ function Library:CreateWindow(cfg)
         return g
     end
     makeGlow(menuStroke)
+
+    -- Liquid effect: the panel's rounded edges slowly morph like a soft blob
+    do
+        local menuCorner = menuBg:FindFirstChildOfClass("UICorner")
+        if menuCorner then
+            task.spawn(function()
+                local t = 0
+                while menuBg.Parent do
+                    t += task.wait(0.04)
+                    local w = (math.sin(t * 0.85) + 1) * 0.5
+                    menuCorner.CornerRadius = UDim.new(0, 24 + w * 14)
+                end
+            end)
+        end
+    end
 
     local currentTheme = "Crimson"
 
@@ -487,14 +502,14 @@ function Library:CreateWindow(cfg)
     local tabBubble = New("Frame", {
         Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 60),
         BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.35, Parent = main,
-    }, { Corner(18), tabBubbleStroke })
+    }, { Corner(28), tabBubbleStroke })
     makeGlow(tabBubbleStroke)
 
-    -- Profile picture in its own circular bubble at the top of the tab section
+    -- Profile picture in its own circular bubble, above the tab bubble
     local profileStroke = Stroke(Theme.Accent, 0.55)
     local profileBubble = New("Frame", {
         Size = UDim2.fromOffset(PROFILE_SIZE, PROFILE_SIZE),
-        Position = UDim2.fromOffset(RAIL_X + (RAIL_W - PROFILE_SIZE) / 2, 66),
+        Position = UDim2.fromOffset(RAIL_X + (RAIL_W - PROFILE_SIZE) / 2, 8),
         BackgroundColor3 = Theme.Button, Parent = main,
     }, { Corner(100), profileStroke })
     makeGlow(profileStroke)
@@ -531,7 +546,7 @@ function Library:CreateWindow(cfg)
     local bubble = New("Frame", {
         Size = UDim2.fromOffset(112, 42), Position = UDim2.fromOffset(80, 12),
         BackgroundColor3 = Theme.Button, Parent = main,
-    }, { Corner(21), titleStroke })
+    }, { Corner(28), titleStroke })
     makeGlow(titleStroke)
     local titleLabel = Label({ Text = title, Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
         TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(16, 0), Parent = bubble })
@@ -551,7 +566,7 @@ function Library:CreateWindow(cfg)
     local tabTitleBubble = New("Frame", {
         Size = UDim2.fromOffset(230, 42), Position = UDim2.fromOffset(200, 12),
         BackgroundColor3 = Theme.Button, Parent = main,
-    }, { Corner(21), tabTitleStroke })
+    }, { Corner(28), tabTitleStroke })
     makeGlow(tabTitleStroke)
     local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
         TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(16, 0), Parent = tabTitleBubble })
@@ -561,7 +576,7 @@ function Library:CreateWindow(cfg)
     local searchFrame = New("Frame", {
         Size = UDim2.fromOffset(340, 42), Position = UDim2.fromOffset(WIDTH - 354, 12),
         BackgroundColor3 = Theme.FrameInactive, Parent = main,
-    }, { Corner(21), searchStroke })
+    }, { Corner(28), searchStroke })
     New("Frame", { Size = UDim2.fromOffset(13, 13), Position = UDim2.fromOffset(15, 15),
         BackgroundTransparency = 1, Parent = searchFrame }, { Corner(100), Stroke(Theme.TextDisabled, 0.2) })
     New("Frame", { Size = UDim2.fromOffset(9, 2), Position = UDim2.fromOffset(25, 26), Rotation = 45,
@@ -625,11 +640,11 @@ function Library:CreateWindow(cfg)
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = tabBubble,
     }, {
         New("UIListLayout", {
-            Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder,
             HorizontalAlignment = Enum.HorizontalAlignment.Center,
             VerticalAlignment = Enum.VerticalAlignment.Center,
         }),
-        New("UIPadding", { PaddingTop = UDim.new(0, 56), PaddingBottom = UDim.new(0, 4) }),
+        New("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }),
     })
     local order = 0
     local function nextOrder() order += 1 return order end
@@ -840,7 +855,7 @@ function Library:CreateWindow(cfg)
 
         local subBar = New("Frame", {
             Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, Visible = false, Parent = subHolder,
-        }, { Corner(6), Stroke(), New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }) })
+        }, { Corner(13), Stroke(), New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }) })
 
         Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name, Tab.Ring = btn, subBar, iconLbl, btnScale, name, ring
 
@@ -880,7 +895,7 @@ function Library:CreateWindow(cfg)
                 BackgroundColor3 = Theme.FrameActive, BackgroundTransparency = 1, AutoButtonColor = false,
                 Text = sname, Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
                 LayoutOrder = #Tab.Subtabs + 1, Parent = subBar,
-            }, { Corner(6) })
+            }, { Corner(13) })
 
             local page = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = fade })
             local function column(x)
@@ -924,7 +939,7 @@ function Library:CreateWindow(cfg)
                 local box = New("Frame", {
                     Size = UDim2.new(1, 0, 1, -20), Position = UDim2.fromOffset(0, 20),
                     BackgroundColor3 = Theme.GroupBoxBg, BorderSizePixel = 0, Parent = holder,
-                }, { Corner(6), Stroke() })
+                }, { Corner(14), Stroke() })
                 local list = New("ScrollingFrame", {
                     Size = UDim2.new(1, -24, 1, -1), Position = UDim2.fromOffset(12, 1),
                     BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
@@ -1009,7 +1024,7 @@ function Library:CreateWindow(cfg)
                     local box = New("Frame", {
                         Size = UDim2.fromOffset(30, 17), Position = UDim2.new(1, -30, 0, 1),
                         BackgroundColor3 = Theme.FrameInactive, Parent = r,
-                    }, { Corner(4), Stroke() })
+                    }, { Corner(8), Stroke() })
                     local vt = Label({ Text = "", TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
                     local obj = {}
                     function obj:Set(v, instant)
@@ -1050,7 +1065,7 @@ function Library:CreateWindow(cfg)
                     local box = New("TextButton", {
                         Size = UDim2.fromOffset(130, 20), Position = UDim2.new(1, -130, 0, 0),
                         BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = r,
-                    }, { Corner(3), Stroke() })
+                    }, { Corner(8), Stroke() })
                     local pv = Label({ Text = tostring(sel or ""), TextColor3 = Theme.TextDisabled, ClipsDescendants = true,
                         Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(4, 0), Parent = box })
                     local arrow = Label({ Text = "▼", TextSize = 9, TextXAlignment = Enum.TextXAlignment.Center,
@@ -1061,7 +1076,7 @@ function Library:CreateWindow(cfg)
                         BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.1, BorderSizePixel = 0,
                         ScrollBarThickness = 2, ScrollBarImageColor3 = Theme.Accent,
                         CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = gui,
-                    }, { Corner(3), Stroke(), New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }) })
+                    }, { Corner(12), Stroke(), New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }) })
                     local obj, open = {}, false
                     local function build()
                         for _, c in ipairs(popup:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
@@ -1121,7 +1136,7 @@ function Library:CreateWindow(cfg)
                     local frame = New("Frame", {
                         Size = UDim2.fromOffset(130, 20), Position = UDim2.new(1, -130, 0, 0),
                         BackgroundColor3 = Theme.FrameInactive, Parent = r,
-                    }, { Corner(3), Stroke() })
+                    }, { Corner(8), Stroke() })
                     local tb = New("TextBox", {
                         Size = UDim2.new(1, -8, 1, 0), Position = UDim2.fromOffset(4, 0), BackgroundTransparency = 1,
                         Text = o.Default or "", PlaceholderText = o.Placeholder or "", ClearTextOnFocus = false,
@@ -1250,7 +1265,7 @@ function Library:CreateWindow(cfg)
                     local b = New("TextButton", {
                         Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, AutoButtonColor = false,
                         Text = o.Name, Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled, Parent = r,
-                    }, { Corner(4), Stroke() })
+                    }, { Corner(10), Stroke() })
                     local bScale = New("UIScale", { Scale = 1, Parent = b })
                     b.MouseEnter:Connect(function()
                         Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered }); b.TextColor3 = Theme.Text
@@ -1280,7 +1295,7 @@ function Library:CreateWindow(cfg)
                         Size = UDim2.fromOffset(70, 20), Position = UDim2.new(1, -70, 0, 0), BackgroundColor3 = Theme.FrameInactive,
                         AutoButtonColor = false, Text = key and key.Name or "None", Font = Theme.Font, TextSize = 13,
                         TextColor3 = Theme.TextDisabled, Parent = r,
-                    }, { Corner(3), Stroke() })
+                    }, { Corner(8), Stroke() })
                     local obj = {}
                     function obj:Set(v)
                         key = v
@@ -1338,24 +1353,81 @@ function Library:CreateWindow(cfg)
 
     -- Launch loader: a huge "URIEL" splash on top of everything, shown for ~2 seconds
     do
+        -- Pick a striking display font for the wordmark (with safe fallbacks)
+        local function sysFont(name)
+            local ok, f = pcall(function() return Enum.Font[name] end)
+            return ok and f or nil
+        end
+        local splashFont = sysFont("Michroma") or sysFont("SciFi") or sysFont("GothamBlack") or Theme.FontBold
+
         local splash = New("CanvasGroup", {
             Name = "LaunchSplash", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(640, 180), BackgroundTransparency = 1, GroupTransparency = 1,
+            Size = UDim2.fromOffset(720, 200), BackgroundTransparency = 1, GroupTransparency = 1,
             ZIndex = 200, Parent = gui,
         })
-        local splashScale = New("UIScale", { Scale = 0.55, Parent = splash })
-        local splashTitle = Label({ Text = "URIEL", Font = Theme.FontBold, TextSize = 100, TextColor3 = Theme.Accent,
-            TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
-            Size = UDim2.fromScale(1, 1), ZIndex = 201, Parent = splash })
-        New("UIStroke", { Color = Theme.Accent, Transparency = 0.25, Thickness = 2, Parent = splashTitle })
-        New("UIStroke", { Color = Theme.Accent, Transparency = 0.6, Thickness = 6, Parent = splashTitle })
-        New("UIGradient", { Color = glowSequence(Theme.Accent), Rotation = 0, Parent = splashTitle })
-        Tween(splash, 0.45, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-        Tween(splashScale, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+        local splashScale = New("UIScale", { Scale = 0.6, Parent = splash })
+        local row = New("Frame", {
+            Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = splash,
+        }, {
+            New("UIListLayout", {
+                FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder,
+                HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center,
+                Padding = UDim.new(0, 2),
+            }),
+        })
+
+        -- Build each letter as its own wrapper (so it can animate independently)
+        local letters = {}
+        local word = "URIEL"
+        for i = 1, #word do
+            local wrap = New("Frame", {
+                Size = UDim2.fromOffset(112, 170), BackgroundTransparency = 1,
+                LayoutOrder = i, ZIndex = 200, Parent = row,
+            })
+            local ch = Label({
+                Text = string.sub(word, i, i), Font = splashFont, TextSize = 120, TextColor3 = Theme.Accent,
+                TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
+                Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(0, 60), TextTransparency = 1,
+                ZIndex = 201, Parent = wrap,
+            })
+            New("UIStroke", { Color = Theme.Accent, Transparency = 0.2, Thickness = 2, Parent = ch })
+            New("UIGradient", { Color = glowSequence(Theme.Accent), Rotation = 0, Parent = ch })
+            local chScale = New("UIScale", { Scale = 0.5, Parent = wrap })
+            table.insert(letters, { ch = ch, scale = chScale })
+        end
+
+        -- Staggered pop-in (rise + fade + elastic scale)
+        Tween(splash, 0.4, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
+        Tween(splashScale, 0.7, { Scale = 1 }, Enum.EasingStyle.Back)
+        for i, L in ipairs(letters) do
+            task.delay((i - 1) * 0.075, function()
+                Tween(L.ch, 0.5, { TextTransparency = 0, Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Back)
+                Tween(L.scale, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+            end)
+        end
+
+        -- Flowing shimmer across the letters while the loader is up
+        task.spawn(function()
+            local t = 0
+            while splash.Parent do
+                t += task.wait(0.03)
+                for _, L in ipairs(letters) do
+                    local g = L.ch:FindFirstChildOfClass("UIGradient")
+                    if g then g.Rotation = (t * 100) % 360 end
+                end
+            end
+        end)
+
+        -- Hold ~2s, then letters fly out and the splash fades
         task.delay(2, function()
+            for i, L in ipairs(letters) do
+                task.delay((#letters - i) * 0.05, function()
+                    Tween(L.ch, 0.3, { TextTransparency = 1, Position = UDim2.fromOffset(0, -50) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+                end)
+            end
             Tween(splash, 0.5, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            Tween(splashScale, 0.5, { Scale = 1.2 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            task.wait(0.55)
+            Tween(splashScale, 0.5, { Scale = 1.25 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            task.wait(0.6)
             splash:Destroy()
         end)
     end
