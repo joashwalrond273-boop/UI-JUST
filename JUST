@@ -72,7 +72,7 @@ local Theme = {
     WindowBg      = Color3.fromRGB(10, 4, 6),
     Font          = Fonts.Museo500 or Enum.Font.GothamMedium,
     FontBold      = Fonts.Museo900 or Enum.Font.GothamBlack,
-    TextSize      = 13,
+    TextSize      = 15,
 }
 
 -- Selectable themes. "Crimson" is the default look the menu ships with.
@@ -120,7 +120,74 @@ local Themes = {
         GroupBoxBg    = Color3.fromRGB(8, 18, 25),
         WindowBg      = Color3.fromRGB(5, 11, 16),
     },
+    Violet = {
+        Accent        = Color3.fromRGB(138, 43, 226),
+        Text          = Color3.fromRGB(245, 242, 255),
+        TextDisabled  = Color3.fromRGB(152, 138, 178),
+        Border        = Color3.fromRGB(205, 185, 245),
+        FrameInactive = Color3.fromRGB(24, 16, 36),
+        FrameActive   = Color3.fromRGB(44, 28, 66),
+        Button        = Color3.fromRGB(30, 20, 46),
+        ButtonHovered = Color3.fromRGB(48, 32, 70),
+        ButtonActive  = Color3.fromRGB(66, 44, 94),
+        GroupBoxBg    = Color3.fromRGB(18, 12, 28),
+        WindowBg      = Color3.fromRGB(10, 6, 16),
+    },
+    Lavender = {
+        Accent        = Color3.fromRGB(178, 158, 235),
+        Text          = Color3.fromRGB(250, 248, 255),
+        TextDisabled  = Color3.fromRGB(168, 160, 192),
+        Border        = Color3.fromRGB(222, 212, 248),
+        FrameInactive = Color3.fromRGB(30, 26, 42),
+        FrameActive   = Color3.fromRGB(52, 46, 72),
+        Button        = Color3.fromRGB(36, 31, 50),
+        ButtonHovered = Color3.fromRGB(54, 47, 76),
+        ButtonActive  = Color3.fromRGB(72, 62, 100),
+        GroupBoxBg    = Color3.fromRGB(26, 22, 36),
+        WindowBg      = Color3.fromRGB(15, 13, 22),
+    },
+    Cyan = {
+        Accent        = Color3.fromRGB(24, 224, 224),
+        Text          = Color3.fromRGB(235, 250, 252),
+        TextDisabled  = Color3.fromRGB(132, 168, 178),
+        Border        = Color3.fromRGB(190, 240, 245),
+        FrameInactive = Color3.fromRGB(10, 28, 32),
+        FrameActive   = Color3.fromRGB(18, 46, 52),
+        Button        = Color3.fromRGB(13, 34, 40),
+        ButtonHovered = Color3.fromRGB(20, 52, 60),
+        ButtonActive  = Color3.fromRGB(28, 70, 80),
+        GroupBoxBg    = Color3.fromRGB(8, 24, 28),
+        WindowBg      = Color3.fromRGB(5, 14, 17),
+    },
 }
+
+-- Fonts offered by the INTERFACE menu's "Font" drop list (bold is used for titles).
+local function enumFont(name)
+    local ok, f = pcall(function() return Enum.Font[name] end)
+    return ok and f or Enum.Font.GothamMedium
+end
+local FONT_LIST = { "Museo", "Gotham", "Gotham Bold", "Jura", "Code", "Arcade", "Sci-Fi", "Fantasy", "Antique", "Roboto", "Source Sans", "Oswald", "Nunito", "Garamond" }
+local FontOptions = {
+    ["Museo"]       = { regular = Fonts.Museo500, bold = Fonts.Museo900 },
+    ["Gotham"]      = { regular = enumFont("GothamMedium"), bold = enumFont("GothamBold") },
+    ["Gotham Bold"] = { regular = enumFont("GothamBold"), bold = enumFont("GothamBlack") },
+    ["Jura"]        = { regular = enumFont("Jura"), bold = enumFont("Jura") },
+    ["Code"]        = { regular = enumFont("Code"), bold = enumFont("Code") },
+    ["Arcade"]      = { regular = enumFont("Arcade"), bold = enumFont("Arcade") },
+    ["Sci-Fi"]      = { regular = enumFont("SciFi"), bold = enumFont("SciFi") },
+    ["Fantasy"]     = { regular = enumFont("Fantasy"), bold = enumFont("Fantasy") },
+    ["Antique"]     = { regular = enumFont("Antique"), bold = enumFont("Antique") },
+    ["Roboto"]      = { regular = enumFont("Roboto"), bold = enumFont("RobotoCondensed") },
+    ["Source Sans"] = { regular = enumFont("SourceSans"), bold = enumFont("SourceSansBold") },
+    ["Oswald"]      = { regular = enumFont("Oswald"), bold = enumFont("Oswald") },
+    ["Nunito"]      = { regular = enumFont("Nunito"), bold = enumFont("Nunito") },
+    ["Garamond"]    = { regular = enumFont("Garamond"), bold = enumFont("Garamond") },
+}
+
+local function applyFont(obj, font)
+    if not (obj and font) then return end
+    if typeof(font) == "Font" then obj.FontFace = font else obj.Font = font end
+end
 local function colorKey(c)
     return math.floor(c.R * 255 + 0.5) .. "_" .. math.floor(c.G * 255 + 0.5) .. "_" .. math.floor(c.B * 255 + 0.5)
 end
@@ -324,8 +391,12 @@ function Library:CreateWindow(cfg)
     end
     Window.Themes = Themes
 
-    -- Tabs sit as a detached icon rail (no card/bubble of its own)
-    local RAIL_X, RAIL_W = 6, 54
+    -- Tabs sit in their own rounded bubble, spaced out vertically
+    local RAIL_X, RAIL_W, RAIL_H = 6, 64, HEIGHT - 72
+    local tabBubble = New("Frame", {
+        Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 60),
+        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.35, Parent = main,
+    }, { Corner(18), Stroke(Theme.Border, 0.85) })
 
     -- Faint divider under the header
     New("Frame", { Size = UDim2.fromOffset(WIDTH - 94, 1), Position = UDim2.fromOffset(80, 62), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.92, BorderSizePixel = 0, Parent = main })
@@ -373,6 +444,21 @@ function Library:CreateWindow(cfg)
     searchInput.Focused:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameActive }, Enum.EasingStyle.Quint) end)
     searchInput.FocusLost:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end)
 
+    -- Swap the whole font live (driven by the "Font" drop list in the INTERFACE menu)
+    function Window:SetFont(name)
+        local opt = FontOptions[name]
+        if not opt then return end
+        local reg, bold = opt.regular, opt.bold or opt.regular
+        if reg then Theme.Font = reg end
+        if bold then Theme.FontBold = bold end
+        for _, d in ipairs(gui:GetDescendants()) do
+            if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then applyFont(d, reg) end
+        end
+        applyFont(title, bold)
+        applyFont(tabTitle, bold)
+        applyFont(searchInput, reg)
+    end
+
     Window.Searchables = {}
     Window.SearchQuery = ""
     local function runSearch()
@@ -391,10 +477,9 @@ function Library:CreateWindow(cfg)
     end)
 
     local tabList = New("Frame", {
-        Size = UDim2.fromOffset(RAIL_W, HEIGHT - 120), Position = UDim2.fromOffset(RAIL_X, 60),
-        BackgroundTransparency = 1, Parent = main,
+        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = tabBubble,
     }, { New("UIListLayout", {
-        Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder,
         HorizontalAlignment = Enum.HorizontalAlignment.Center,
         VerticalAlignment = Enum.VerticalAlignment.Center,
     }) })
@@ -538,7 +623,7 @@ function Library:CreateWindow(cfg)
 
     function Window:AddCategory(name)
         if order > 0 then
-            New("Frame", { Size = UDim2.fromOffset(RAIL_W, 6), BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = tabList })
+            New("Frame", { Size = UDim2.fromOffset(RAIL_W, 14), BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = tabList })
         end
     end
 
@@ -729,7 +814,7 @@ function Library:CreateWindow(cfg)
                         Size = UDim2.fromOffset(30, 17), Position = UDim2.new(1, -30, 0, 1),
                         BackgroundColor3 = Theme.FrameInactive, Parent = r,
                     }, { Corner(4), Stroke() })
-                    local vt = Label({ Text = "", TextSize = 12, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
+                    local vt = Label({ Text = "", TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
                     local obj = {}
                     function obj:Set(v, instant)
                         v = math.clamp(v, min, max)
@@ -992,7 +1077,7 @@ function Library:CreateWindow(cfg)
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -75, 1, 0), Parent = r })
                     local b = New("TextButton", {
                         Size = UDim2.fromOffset(70, 20), Position = UDim2.new(1, -70, 0, 0), BackgroundColor3 = Theme.FrameInactive,
-                        AutoButtonColor = false, Text = key and key.Name or "None", Font = Theme.Font, TextSize = 12,
+                        AutoButtonColor = false, Text = key and key.Name or "None", Font = Theme.Font, TextSize = 13,
                         TextColor3 = Theme.TextDisabled, Parent = r,
                     }, { Corner(3), Stroke() })
                     local listening = false
@@ -1066,7 +1151,7 @@ local World      = Window:AddTab("World",   Icons.pallet)
 
 Window:AddCategory("Miscellaneous")
 local MainTab = Window:AddTab("Main",    Icons.hammer)
-local Scripts = Window:AddTab("Scripts", Icons.code)
+local Config = Window:AddTab("Config", Icons.code)
 
 local Modes  = { "Default", "Smooth", "Instant", "Adaptive", "Custom" }
 local Styles = { "Flat", "Gradient", "Outline", "Glow", "Shadow" }
@@ -1193,25 +1278,42 @@ m1:AddCheckbox({ Name = "Auto jump", Flag = "m_bhop" })
 m1:AddCheckbox({ Name = "Auto sprint", Flag = "m_sprint" })
 m1:AddSlider({ Name = "Field of view", Min = 70, Max = 120, Default = 70, Suffix = "°", Flag = "m_camfov" })
 m1:AddKeybind({ Name = "Zoom key", Default = Enum.KeyCode.V, Flag = "m_zoom" })
-local m2 = MGen:AddGroup("Interface", Icons.code, "Right")
-m2:AddColorPicker({ Name = "Accent color", Default = Theme.Accent, Flag = "m_accent" })
-m2:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy" }, Default = "Crimson",
-    Callback = function(v) Window:SetTheme(v) end, Flag = "m_theme" })
-m2:AddCheckbox({ Name = "Watermark", Default = true, Flag = "m_watermark" })
-m2:AddCheckbox({ Name = "Keybind list", Default = true, Flag = "m_keybinds" })
-m2:AddSlider({ Name = "Menu scale", Min = 50, Max = 150, Default = 100, Suffix = "%", Flag = "m_scale" })
-m2:AddLabel("Menu key: Insert")
 
-local SGen = Scripts:AddSubtab("Configs")
-local s1 = SGen:AddGroup("Configs", Icons.save, "Left")
-s1:AddDropdown({ Name = "Config", Items = { "default", "legit", "rage", "custom" }, Flag = "cfg_sel" })
-s1:AddTextbox({ Name = "New config", Flag = "cfg_name" })
-s1:AddButton({ Name = "Create", Callback = function() print("config created") end })
-s1:AddButton({ Name = "Load", Callback = function() print("config loaded") end })
-s1:AddButton({ Name = "Delete", Callback = function() print("config deleted") end })
-local s2 = SGen:AddGroup("Lua", Icons.code, "Right")
-s2:AddCheckbox({ Name = "Allow scripts", Flag = "lua_allow" })
-s2:AddCheckbox({ Name = "Auto load", Flag = "lua_autoload" })
-s2:AddButton({ Name = "Reload scripts", Callback = function() print("scripts reloaded") end })
+local UIGen = Config:AddSubtab("Menu")
+
+-- MENU group (ported from the URIEL script's UI settings)
+local menuG = UIGen:AddGroup("MENU", Icons.hammer, "Left", 300)
+menuG:AddCheckbox({ Name = "Open keybind list", Default = true, Flag = "ui_keybindlist" })
+menuG:AddCheckbox({ Name = "Custom cursor", Flag = "ui_cursor" })
+menuG:AddDropdown({ Name = "Notification side", Items = { "Left", "Right" }, Default = "Right", Flag = "ui_notifside" })
+menuG:AddDropdown({ Name = "DPI scale", Items = { "50%", "75%", "100%", "125%", "150%", "175%", "200%" }, Default = "100%", Flag = "ui_dpi" })
+menuG:AddSlider({ Name = "Corner radius", Min = 0, Max = 20, Default = 18, Flag = "ui_corner" })
+menuG:AddSlider({ Name = "Menu transparency", Min = 0, Max = 100, Default = 25, Suffix = "%", Flag = "ui_transparency" })
+menuG:AddSlider({ Name = "Background transparency", Min = 0, Max = 100, Default = 10, Suffix = "%", Flag = "ui_bgtransparency" })
+menuG:AddKeybind({ Name = "Menu keybind", Default = Enum.KeyCode.Insert, Flag = "ui_menukey" })
+menuG:AddButton({ Name = "Unload", Callback = function() Window:Destroy() end })
+
+-- INTERFACE group, placed directly below MENU
+local ifaceG = UIGen:AddGroup("INTERFACE", Icons.code, "Left", 260)
+ifaceG:AddColorPicker({ Name = "Accent color", Default = Theme.Accent, Flag = "m_accent" })
+ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan" }, Default = "Crimson",
+    Callback = function(v) Window:SetTheme(v) end, Flag = "m_theme" })
+ifaceG:AddDropdown({ Name = "Font", Items = FONT_LIST, Default = "Museo",
+    Callback = function(v) Window:SetFont(v) end, Flag = "m_font" })
+ifaceG:AddCheckbox({ Name = "Watermark", Default = true, Flag = "m_watermark" })
+ifaceG:AddCheckbox({ Name = "Keybind list", Default = true, Flag = "m_keybinds" })
+ifaceG:AddSlider({ Name = "Menu scale", Min = 50, Max = 150, Default = 100, Suffix = "%", Flag = "m_scale" })
+ifaceG:AddLabel("Menu key: Insert")
+
+-- CONFIGURATION group (config manager)
+local cfgG = UIGen:AddGroup("CONFIGURATION", Icons.save, "Right", 300)
+cfgG:AddDropdown({ Name = "Config", Items = { "default", "legit", "rage", "custom" }, Flag = "cfg_sel" })
+cfgG:AddTextbox({ Name = "Config name", Flag = "cfg_name" })
+cfgG:AddButton({ Name = "Create", Callback = function() print("config created") end })
+cfgG:AddButton({ Name = "Save", Callback = function() print("config saved") end })
+cfgG:AddButton({ Name = "Load", Callback = function() print("config loaded") end })
+cfgG:AddButton({ Name = "Delete", Callback = function() print("config deleted") end })
+cfgG:AddCheckbox({ Name = "Autoload on join", Default = true, Flag = "cfg_autoload" })
+cfgG:AddLabel("Configs are stored in the NEVERLOSE folder")
 
 return Library
