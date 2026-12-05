@@ -1228,7 +1228,22 @@ function Library:CreateWindow(cfg)
 
                 function G:AddDropdown(o)
                     local items = o.Items or {}
-                    local sel = o.Default or items[1]
+                    local multi = o.Multi and true or false
+                    local sel
+                    if multi then
+                        sel = o.Default or {}
+                        if typeof(sel) ~= "table" then sel = sel ~= nil and { [sel] = true } or {} end
+                    else
+                        sel = o.Default or items[1]
+                    end
+                    local function selText()
+                        if not multi then return tostring(sel or "") end
+                        local n = 0
+                        for _ in pairs(sel) do n += 1 end
+                        if n == 0 then return "None" end
+                        if n == 1 then for k in pairs(sel) do return tostring(k) end end
+                        return n .. " selected"
+                    end
                     local r = row(20, o.Name)
                     r.ZIndex = 5
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
@@ -1236,7 +1251,7 @@ function Library:CreateWindow(cfg)
                         Size = UDim2.fromOffset(130, 20), Position = UDim2.new(1, -130, 0, 0),
                         BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = r,
                     }, { Corner(8), Stroke() })
-                    local pv = Label({ Text = tostring(sel or ""), TextColor3 = Theme.TextDisabled, ClipsDescendants = true,
+                    local pv = Label({ Text = selText(), TextColor3 = Theme.TextDisabled, ClipsDescendants = true,
                         Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(4, 0), Parent = box })
                     local arrow = Label({ Text = "▼", TextSize = 9, TextXAlignment = Enum.TextXAlignment.Center,
                         Size = UDim2.fromOffset(14, 20), Position = UDim2.new(1, -17, 0, 0), Parent = box })
@@ -1248,19 +1263,34 @@ function Library:CreateWindow(cfg)
                         CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = gui,
                     }, { Corner(12), Stroke(), New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }) })
                     local obj, open = {}, false
+                    local function isSel(it)
+                        if multi then return sel[it] == true end
+                        return it == sel
+                    end
                     local function build()
                         for _, c in ipairs(popup:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
                         for i, it in ipairs(items) do
+                            local selected = isSel(it)
                             local b = New("TextButton", {
                                 Size = UDim2.new(1, 0, 0, 20), BackgroundColor3 = Theme.FrameActive,
-                                BackgroundTransparency = (it == sel) and 0.3 or 1, AutoButtonColor = false, ZIndex = 51,
-                                Text = "  " .. tostring(it), Font = Theme.Font, TextSize = Theme.TextSize,
-                                TextColor3 = (it == sel) and Theme.Text or Theme.TextDisabled,
+                                BackgroundTransparency = selected and 0.3 or 1, AutoButtonColor = false, ZIndex = 51,
+                                Text = (multi and (selected and "  [x] " or "  [ ] ") or "  ") .. tostring(it),
+                                Font = Theme.Font, TextSize = Theme.TextSize,
+                                TextColor3 = selected and Theme.Text or Theme.TextDisabled,
                                 TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = i, Parent = popup,
                             })
-                            b.MouseEnter:Connect(function() if it ~= sel then b.TextColor3 = Theme.Text end end)
-                            b.MouseLeave:Connect(function() if it ~= sel then b.TextColor3 = Theme.TextDisabled end end)
-                            b.MouseButton1Click:Connect(function() obj:Set(it); obj:Close() end)
+                            b.MouseEnter:Connect(function() if not isSel(it) then b.TextColor3 = Theme.Text end end)
+                            b.MouseLeave:Connect(function() if not isSel(it) then b.TextColor3 = Theme.TextDisabled end end)
+                            b.MouseButton1Click:Connect(function()
+                                if multi then
+                                    sel[it] = (not sel[it]) and true or nil
+                                    obj:Set(sel)
+                                    build()
+                                else
+                                    obj:Set(it)
+                                    obj:Close()
+                                end
+                            end)
                         end
                     end
                     function obj:Close()
@@ -1276,11 +1306,17 @@ function Library:CreateWindow(cfg)
                         Tween(popup, .2, { Size = UDim2.fromOffset(130, math.min(#items, 8) * 20) })
                     end
                     function obj:Set(v)
-                        sel = v; pv.Text = tostring(v)
-                        flag(o.Flag, v)
-                        if o.Callback then task.spawn(o.Callback, v) end
+                        if multi then
+                            if typeof(v) ~= "table" then v = {} end
+                            sel = v
+                        else
+                            sel = v
+                        end
+                        pv.Text = selText()
+                        flag(o.Flag, sel)
+                        if o.Callback then task.spawn(o.Callback, sel) end
                     end
-                    function obj:Refresh(newItems) items = newItems; if open then build() end end
+                    function obj:Refresh(newItems) items = newItems; pv.Text = selText(); if open then build() end end
                     function obj:Get() return sel end
                     box.MouseEnter:Connect(function() Tween(box, .2, { BackgroundColor3 = Theme.FrameInactive:Lerp(Theme.FrameActive, .5) }) end)
                     box.MouseLeave:Connect(function() Tween(box, .2, { BackgroundColor3 = Theme.FrameInactive }) end)
@@ -1978,5 +2014,1252 @@ if readAutoload() then
         end)
     end)
 end
+
+-- ==========================================================
+-- COMBAT MODULE
+-- Feature logic ported from URIEL and rebuilt on the native
+-- Neverlose widget API. No URIEL / Obsidian UI is used here:
+-- the menu stays exactly as the engine ships it and only a
+-- new COMBAT tab is appended.
+-- ==========================================================
+local function TSG_InitCombat(Window, Library, Icons)
+    local Players           = game:GetService("Players")
+    local Teams             = game:GetService("Teams")
+    local RunService        = game:GetService("RunService")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local UserInputService  = game:GetService("UserInputService")
+    local LocalPlayer       = Players.LocalPlayer
+
+    -- Set by the shield subsystem (not ported yet); Auto Swing pauses while true.
+    local ShieldAnimHeld = false
+
+    -- Element handles captured as upvalues by the feature loops below. They are
+    -- declared up front so the loops close over these locals instead of globals.
+    local kaToggle, kaTargetDD, kaSlotDD, orbitalToggle
+    local AimlockTargetPlayer = nil
+
+    -- ---------- helpers ----------
+    local function waitForChild(parent, name, timeout)
+        timeout = timeout or 10
+        local start = tick()
+        local child = parent:FindFirstChild(name)
+        while not child and tick() - start < timeout do
+            task.wait()
+            child = parent:FindFirstChild(name)
+        end
+        return child
+    end
+
+    local function resolvePath(parent, ...)
+        local current = parent
+        for _, name in ipairs({ ... }) do
+            current = waitForChild(current, name)
+            if not current then return nil end
+        end
+        return current
+    end
+
+    -- ---------- cached local character parts ----------
+    local CharCacheChar, CharCacheHumanoid, CharCacheRoot
+    local function refreshCharParts()
+        local character = LocalPlayer.Character
+        CharCacheChar = character
+        CharCacheHumanoid = character and character:FindFirstChildOfClass("Humanoid") or nil
+        CharCacheRoot = character and character:FindFirstChild("HumanoidRootPart") or nil
+    end
+    refreshCharParts()
+    LocalPlayer.CharacterAdded:Connect(refreshCharParts)
+
+    local function getHumanoid()
+        local character = LocalPlayer.Character
+        if character ~= CharCacheChar then
+            refreshCharParts()
+        elseif CharCacheHumanoid == nil and character ~= nil then
+            CharCacheHumanoid = character:FindFirstChildOfClass("Humanoid")
+        end
+        return CharCacheHumanoid
+    end
+
+    local function getRootPart()
+        local character = LocalPlayer.Character
+        if character ~= CharCacheChar then
+            refreshCharParts()
+        elseif CharCacheRoot == nil and character ~= nil then
+            CharCacheRoot = character:FindFirstChild("HumanoidRootPart")
+        end
+        return CharCacheRoot
+    end
+
+    local function isAlive()
+        local humanoid = getHumanoid()
+        return humanoid and humanoid.Health > 0
+    end
+
+    -- ---------- water detection ----------
+    local WaterRayParams = RaycastParams.new()
+    WaterRayParams.FilterType = Enum.RaycastFilterType.Exclude
+    WaterRayParams.IgnoreWater = false
+
+    local WaterHeightLookup = nil
+    task.spawn(function()
+        local gerstner = ReplicatedStorage:WaitForChild("Gerstner", 30)
+        local heightLookup = gerstner and gerstner:WaitForChild("HeightLookup", 30)
+        if not heightLookup then return end
+        local ok, result = pcall(require, heightLookup)
+        if ok and result then WaterHeightLookup = result end
+    end)
+
+    local function waterHeight(pos)
+        local lookup = WaterHeightLookup
+        if not lookup then return nil end
+        local ok, height = pcall(function() return lookup.Lookup(pos, "PRECISE", false) end)
+        if ok and typeof(height) == "number" then return height end
+        return nil
+    end
+
+    local function isInWater()
+        local character = LocalPlayer.Character
+        local humanoid = getHumanoid()
+        if humanoid and humanoid:GetState() == Enum.HumanoidStateType.Swimming then return true end
+        if character and character:GetAttribute("inWater") then return true end
+        local root = getRootPart()
+        if not root then return false end
+        local wh = waterHeight(root.Position)
+        if wh and root.Position.Y <= wh + 1 then return true end
+        WaterRayParams.FilterDescendantsInstances = { character }
+        local below = workspace:Raycast(root.Position, Vector3.new(0, -15, 0), WaterRayParams)
+        return below ~= nil and below.Material == Enum.Material.Water
+    end
+
+    -- ---------- cached held tool ----------
+    local HeldToolChar, HeldTool, HeldToolCached = nil, nil, false
+    local function refreshHeldTool()
+        local character = LocalPlayer.Character
+        HeldToolChar = character
+        HeldTool = character and character:FindFirstChildOfClass("Tool") or nil
+        HeldToolCached = true
+    end
+    local function watchHeldTool(character)
+        if not character then return end
+        character.ChildAdded:Connect(function(child) if child:IsA("Tool") then HeldToolCached = false end end)
+        character.ChildRemoved:Connect(function(child) if child:IsA("Tool") then HeldToolCached = false end end)
+    end
+    refreshHeldTool()
+    watchHeldTool(LocalPlayer.Character)
+    LocalPlayer.CharacterAdded:Connect(function(character)
+        refreshHeldTool()
+        watchHeldTool(character)
+    end)
+
+    local function isHoldingSelectedSlot(selectedSlot)
+        if not selectedSlot then return false end
+        local character = LocalPlayer.Character
+        if character ~= HeldToolChar or not HeldToolCached then refreshHeldTool() end
+        local tool = HeldTool
+        if not tool then return false end
+        local slotStr = tostring(selectedSlot)
+        local slotNum = tonumber(selectedSlot)
+        if tool.Name == slotStr then return true end
+        if slotNum and tonumber(tool.Name) == slotNum then return true end
+        if slotNum then
+            local attrSlot = tool:GetAttribute("slot") or tool:GetAttribute("Slot") or tool:GetAttribute("HotbarSlot")
+            if attrSlot and (attrSlot == slotNum or tostring(attrSlot) == slotStr) then return true end
+            if tool:FindFirstChild("toolModel") then
+                local tmSlot = tool.toolModel:GetAttribute("slot") or tool.toolModel:GetAttribute("Slot") or tool.toolModel:GetAttribute("HotbarSlot")
+                if tmSlot and (tmSlot == slotNum or tostring(tmSlot) == slotStr) then return true end
+            end
+        end
+        if tool.Name:match("^Slot%s*" .. slotStr .. "$") or tool.Name:match("^slot%s*" .. slotStr .. "$") then return true end
+        return false
+    end
+
+    local function slotAllows(val)
+        if val == nil then return false end
+        if typeof(val) == "table" then
+            for slotKey, isSelected in pairs(val) do
+                local targetSlot = nil
+                if isSelected == true then
+                    targetSlot = slotKey
+                elseif typeof(isSelected) == "string" or typeof(isSelected) == "number" then
+                    targetSlot = isSelected
+                end
+                if targetSlot ~= nil and isHoldingSelectedSlot(targetSlot) then return true end
+            end
+            return false
+        elseif typeof(val) == "string" or typeof(val) == "number" then
+            return isHoldingSelectedSlot(val)
+        end
+        return false
+    end
+
+    local function isAutoSwingSlotAllowed(val)
+        if val == nil then return true end
+        if typeof(val) == "table" then
+            if val["Normal"] == true or val["Free swing"] == true or table.find(val, "Normal") or table.find(val, "Free swing") then return true end
+            for slotKey, isSelected in pairs(val) do
+                if isSelected == true or (typeof(slotKey) == "number" and typeof(isSelected) == "string") then
+                    local targetSlot = (isSelected == true) and slotKey or isSelected
+                    if targetSlot ~= "Normal" and targetSlot ~= "Free swing" then
+                        if isHoldingSelectedSlot(targetSlot) then return true end
+                    end
+                end
+            end
+            return false
+        elseif typeof(val) == "string" then
+            if val == "Normal" or val == "Free swing" or val == "" then return true end
+            return isHoldingSelectedSlot(val)
+        end
+        return true
+    end
+
+    -- ---------- game modules & remotes ----------
+    local function getKeyedRemotes()
+        local keyed
+        pcall(function()
+            if typeof(filtergc) == "function" then
+                for _, fn in next, filtergc("function", { Constants = { "Destroy", "new" } }) do
+                    for _, upvalue in next, debug.getupvalues(fn) do
+                        if typeof(upvalue) == "table" and rawget(upvalue, "meleePlayer") then
+                            keyed = upvalue
+                            return
+                        end
+                    end
+                end
+            end
+        end)
+        if keyed then return keyed end
+        pcall(function()
+            for _, fn in next, getgc(true) do
+                if typeof(fn) == "function" and islclosure(fn) then
+                    local constants = debug.getconstants(fn)
+                    if rawget(constants, 1) == "Destroy" and rawget(constants, 2) == "new" then
+                        for _, upvalue in next, debug.getupvalues(fn) do
+                            if typeof(upvalue) == "table" and rawget(upvalue, "meleePlayer") then
+                                keyed = upvalue
+                                return
+                            end
+                        end
+                    end
+                end
+            end
+        end)
+        return keyed
+    end
+
+    local TSG = {}
+    local Crypt = nil
+    pcall(function() Crypt = require(ReplicatedStorage:WaitForChild("Crypt", 5)) end)
+    local AiController = nil
+    pcall(function()
+        local playerScripts = LocalPlayer:WaitForChild("PlayerScripts", 5)
+        if playerScripts then
+            AiController = require(playerScripts:WaitForChild("AIController", 5))
+        end
+    end)
+    pcall(function()
+        TSG.ClientData = require(resolvePath(ReplicatedStorage, "modules", "player", "ClientData"))
+        TSG.Items = require(resolvePath(ReplicatedStorage, "game", "Items"))
+    end)
+
+    local keyedRemotes = getKeyedRemotes()
+    local interactionsFolder = ReplicatedStorage:FindFirstChild("remoteInterface") and ReplicatedStorage.remoteInterface:FindFirstChild("interactions")
+    TSG.MeleeAnimalRemote = resolvePath(ReplicatedStorage, "remoteInterface", "interactions", "meleeAnimal")
+    TSG.MeleePlayerRemote = (keyedRemotes and rawget(keyedRemotes, "meleePlayer")) or (interactionsFolder and interactionsFolder:FindFirstChild("meleePlayer"))
+    TSG.MeleeAI = interactionsFolder and interactionsFolder:FindFirstChild("meleeAI")
+
+    -- ---------- connections + shared loop scheduler ----------
+    local Connections = {}
+    local function track(name, connection) Connections[name] = connection end
+    local function disconnect(name)
+        if Connections[name] then
+            Connections[name]:Disconnect()
+            Connections[name] = nil
+        end
+    end
+
+    local LoopSubs, LoopConn, LoopId = {}, nil, 0
+    local function LoopConnect(fn)
+        LoopId += 1
+        local id = LoopId
+        LoopSubs[id] = fn
+        if not LoopConn then
+            LoopConn = RunService.Heartbeat:Connect(function(dt)
+                for _, sub in pairs(LoopSubs) do
+                    if sub then sub(dt) end
+                end
+            end)
+        end
+        return {
+            Disconnect = function()
+                LoopSubs[id] = nil
+                if next(LoopSubs) == nil and LoopConn then
+                    LoopConn:Disconnect()
+                    LoopConn = nil
+                end
+            end,
+        }
+    end
+
+    -- ---------- shared player list ----------
+    local PlayerList = {}
+    local function refreshPlayerList()
+        local list = {}
+        local players = Players:GetPlayers()
+        for i = 1, #players do list[i] = players[i] end
+        PlayerList = list
+    end
+    refreshPlayerList()
+    Players.PlayerAdded:Connect(function(player) table.insert(PlayerList, player) end)
+    Players.PlayerRemoving:Connect(function(player)
+        for i = #PlayerList, 1, -1 do
+            if PlayerList[i] == player then table.remove(PlayerList, i) end
+        end
+    end)
+
+    -- ---------- targeting helpers ----------
+    local function isTeammate(otherPlayer)
+        if not otherPlayer or otherPlayer == LocalPlayer then return true end
+        if LocalPlayer.Team and otherPlayer.Team and LocalPlayer.Team == otherPlayer.Team then return true end
+        if LocalPlayer.TeamColor and otherPlayer.TeamColor and LocalPlayer.TeamColor == otherPlayer.TeamColor and LocalPlayer.TeamColor ~= BrickColor.new("White") then return true end
+        local success, kingdomMatch = pcall(function()
+            if TSG.ClientData and TSG.ClientData.getKingdom then
+                local myKingdom = TSG.ClientData.getKingdom()
+                local otherKingdom = otherPlayer:GetAttribute("Kingdom") or otherPlayer:GetAttribute("Clan") or otherPlayer:GetAttribute("Team")
+                if myKingdom and otherKingdom and myKingdom == otherKingdom then return true end
+            end
+            return false
+        end)
+        if success and kingdomMatch then return true end
+        local myClan = LocalPlayer:GetAttribute("Clan") or LocalPlayer:GetAttribute("Kingdom") or LocalPlayer:GetAttribute("Tribe") or LocalPlayer:GetAttribute("Team")
+        local theirClan = otherPlayer:GetAttribute("Clan") or otherPlayer:GetAttribute("Kingdom") or otherPlayer:GetAttribute("Tribe") or otherPlayer:GetAttribute("Team")
+        if myClan and theirClan and myClan ~= "" and myClan == theirClan then return true end
+        if LocalPlayer.Character and otherPlayer.Character then
+            local myCharClan = LocalPlayer.Character:GetAttribute("Clan") or LocalPlayer.Character:GetAttribute("Kingdom") or LocalPlayer.Character:GetAttribute("Tribe")
+            local theirCharClan = otherPlayer.Character:GetAttribute("Clan") or otherPlayer.Character:GetAttribute("Kingdom") or otherPlayer.Character:GetAttribute("Tribe")
+            if myCharClan and theirCharClan and myCharClan ~= "" and myCharClan == theirCharClan then return true end
+        end
+        return false
+    end
+
+    local function isCamlockBlacklisted(player)
+        if not player then return false end
+        local list = Library.Flags.cb_cl_players
+        if typeof(list) ~= "table" then return false end
+        return list[player.Name] == true
+    end
+
+    local function isCamlockListActive()
+        local list = Library.Flags.cb_cl_players
+        if typeof(list) ~= "table" then return false end
+        return next(list) ~= nil
+    end
+
+    local function isWaterBypassActive()
+        return false
+    end
+
+    -- ---------- combat logic ----------
+    local function getBestMeleeWeapon()
+        if not TSG.ClientData or not TSG.Items then return nil end
+        local bestId, bestDamage = nil, 0
+        for itemId in pairs(TSG.ClientData.getInventory()) do
+            local data = TSG.Items.getItemData(itemId)
+            if data and table.find(data.itemType, "Melee Weapon") then
+                local dmg = data.meleeDamage or 0
+                if dmg > bestDamage then
+                    bestDamage = dmg
+                    bestId = itemId
+                end
+            end
+        end
+        return bestId
+    end
+
+    local lastKillAuraHit = 0
+    local function attackNPC(slot, target)
+        if not target then return end
+        local isServerModel = false
+        local aiServer = workspace:FindFirstChild("AI_Server")
+        if aiServer and target:IsDescendantOf(aiServer) then isServerModel = true end
+        if isServerModel then
+            if TSG.MeleeAI then
+                pcall(TSG.MeleeAI.FireServer, TSG.MeleeAI, slot, target)
+            else
+                pcall(TSG.MeleeAnimalRemote.FireServer, TSG.MeleeAnimalRemote, slot, target)
+            end
+        else
+            if AiController and TSG.MeleeAI then
+                local serverModel = AiController:GetServerModelFromClientModel(target)
+                if serverModel then
+                    pcall(TSG.MeleeAI.FireServer, TSG.MeleeAI, slot, serverModel)
+                else
+                    pcall(TSG.MeleeAnimalRemote.FireServer, TSG.MeleeAnimalRemote, slot, target)
+                end
+            else
+                pcall(TSG.MeleeAnimalRemote.FireServer, TSG.MeleeAnimalRemote, slot, target)
+            end
+        end
+    end
+
+    local function killAuraLoop()
+        local delayVal = Library.Flags.cb_ka_speed or 0.2
+        if not isAlive() or tick() - lastKillAuraHit < delayVal then return end
+        local root = getRootPart()
+        if not root then return end
+
+        local slot = tonumber(Library.Flags.cb_ka_slot) or 1
+        local range = Library.Flags.cb_ka_range or 15
+        local pos = root.Position
+        local nearestDist = range
+        local nearestTarget = nil
+
+        local maxAngle = Library.Flags.cb_ka_angle or 90
+        local coneThreshold = math.cos(math.rad(maxAngle / 2))
+        local forward = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z).Unit
+
+        local function passesAngleCheck(targetPos)
+            local dir = Vector3.new(targetPos.X - pos.X, 0, targetPos.Z - pos.Z)
+            if dir.Magnitude <= 0 then return true end
+            return forward:Dot(dir.Unit) >= coneThreshold
+        end
+
+        local targetSetting = Library.Flags.cb_ka_target or "All"
+        local priority = Library.Flags.cb_ka_priority or "Normal"
+        local useLowestHP = priority == "Lowest HP Kill"
+        local useHighestHP = priority == "Highest HP Kill"
+        local useCrosshair = priority == "Closest to Crosshair"
+        local lowestHealth, lowestHPTarget = math.huge, nil
+        local highestHealth, highestHPTarget = -math.huge, nil
+        local crosshairCamera = useCrosshair and workspace.CurrentCamera or nil
+        local crosshairForward = crosshairCamera and crosshairCamera.CFrame.LookVector or nil
+        local crosshairCamPos = crosshairCamera and crosshairCamera.CFrame.Position or nil
+        local bestCrosshairDot, crosshairTarget = -math.huge, nil
+
+        for _, otherPlayer in ipairs(PlayerList) do
+            if otherPlayer ~= LocalPlayer and otherPlayer.Character then
+                local otherHum = otherPlayer.Character:FindFirstChildOfClass("Humanoid")
+                local otherRoot = otherPlayer.Character:FindFirstChild("HumanoidRootPart") or otherPlayer.Character.PrimaryPart
+                if otherHum and otherHum.Health > 0 and otherRoot then
+                    if targetSetting == "All" or otherPlayer.Name == targetSetting then
+                        local d = (otherRoot.Position - pos).Magnitude
+                        if d < range and passesAngleCheck(otherRoot.Position) then
+                            if useLowestHP then
+                                if otherHum.Health < lowestHealth then
+                                    lowestHealth = otherHum.Health
+                                    lowestHPTarget = otherPlayer.Character
+                                end
+                            elseif useHighestHP then
+                                if otherHum.Health > highestHealth then
+                                    highestHealth = otherHum.Health
+                                    highestHPTarget = otherPlayer.Character
+                                end
+                            elseif useCrosshair then
+                                if crosshairForward then
+                                    local dir = otherRoot.Position - crosshairCamPos
+                                    if dir.Magnitude > 0 then
+                                        local dot = crosshairForward:Dot(dir.Unit)
+                                        if dot > bestCrosshairDot then
+                                            bestCrosshairDot = dot
+                                            crosshairTarget = otherPlayer.Character
+                                        end
+                                    end
+                                end
+                            elseif d < nearestDist then
+                                nearestDist = d
+                                nearestTarget = otherPlayer.Character
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        if useLowestHP then nearestTarget = lowestHPTarget
+        elseif useHighestHP then nearestTarget = highestHPTarget
+        elseif useCrosshair then nearestTarget = crosshairTarget end
+
+        if not nearestTarget then return end
+
+        lastKillAuraHit = tick()
+        local targetPlayer = Players:GetPlayerFromCharacter(nearestTarget)
+        if targetPlayer then
+            if Crypt then
+                pcall(function()
+                    local k1, k2, k3 = Crypt.checkpublickeys()
+                    if k1 and k2 and k3 then
+                        local encryptedUserId = Crypt.crypt(k1, math.abs(targetPlayer.UserId) + k3, k2)
+                        TSG.MeleePlayerRemote:FireServer(slot, encryptedUserId)
+                    end
+                end)
+            else
+                pcall(TSG.MeleePlayerRemote.FireServer, TSG.MeleePlayerRemote, slot, targetPlayer)
+            end
+        else
+            attackNPC(slot, nearestTarget)
+        end
+    end
+
+    -- Orbital Rage (Phantom Mode)
+    local phantomVars = {
+        active = false,
+        orbitAngle = 0,
+        orbitRadius = 5,
+        orbitHeight = Library.Flags.cb_orbit_adjust or 2,
+        orbitSpeed = Library.Flags.cb_orbit_speed or 60,
+        targetPlayer = nil,
+    }
+
+    local function getClosestPlayerInRange()
+        local root = getRootPart()
+        if not root then return nil end
+        local range = Library.Flags.cb_ka_range or 15
+        local closestPlayer, closestDistance = nil, math.huge
+        local targetSetting = Library.Flags.cb_ka_target or "All"
+        for _, player in ipairs(PlayerList) do
+            if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
+                if targetSetting == "All" or player.Name == targetSetting then
+                    local targetRoot = player.Character.HumanoidRootPart
+                    local distance = (targetRoot.Position - root.Position).Magnitude
+                    if distance < closestDistance and distance <= range then
+                        closestPlayer = player
+                        closestDistance = distance
+                    end
+                end
+            end
+        end
+        return closestPlayer
+    end
+
+    local function getOrbitalRageTarget()
+        local targetSetting = Library.Flags.cb_ka_target or "All"
+        if typeof(targetSetting) == "string" and targetSetting ~= "" and targetSetting ~= "All" then
+            local player = Players:FindFirstChild(targetSetting)
+            if player and player ~= LocalPlayer and player.Character then
+                local hum = player.Character:FindFirstChildOfClass("Humanoid")
+                local root = player.Character:FindFirstChild("HumanoidRootPart")
+                if hum and hum.Health > 0 and root then return player end
+            end
+            return nil
+        end
+        return getClosestPlayerInRange()
+    end
+
+    local function phantomModeLoop(dt)
+        if not Library.Flags.cb_orbital or not isAlive() then return end
+        local myRoot = getRootPart()
+        if not myRoot then return end
+        local closestPlayer = getOrbitalRageTarget()
+        if closestPlayer and closestPlayer.Character and closestPlayer.Character:FindFirstChild("HumanoidRootPart") then
+            phantomVars.targetPlayer = closestPlayer
+            local targetRoot = closestPlayer.Character.HumanoidRootPart
+            local targetHum = closestPlayer.Character:FindFirstChildOfClass("Humanoid")
+            if targetHum and workspace.CurrentCamera then workspace.CurrentCamera.CameraSubject = targetHum end
+            phantomVars.orbitAngle += phantomVars.orbitSpeed * dt
+            local offsetX = math.cos(phantomVars.orbitAngle) * phantomVars.orbitRadius
+            local offsetZ = math.sin(phantomVars.orbitAngle) * phantomVars.orbitRadius
+            local orbitPosition = targetRoot.Position + Vector3.new(offsetX, phantomVars.orbitHeight, offsetZ)
+            myRoot.CFrame = CFrame.new(orbitPosition, targetRoot.Position)
+            if not Library.Flags.cb_killaura and kaToggle then kaToggle:Set(true) end
+            local bestWeaponId = getBestMeleeWeapon()
+            if bestWeaponId then
+                local wantedSlot = nil
+                local backpack = LocalPlayer:FindFirstChild("Backpack")
+                local char = LocalPlayer.Character
+                for i = 1, 10 do
+                    local slotStr = tostring(i)
+                    local slotTool = (backpack and backpack:FindFirstChild(slotStr)) or (char and char:FindFirstChild(slotStr))
+                    if slotTool and slotTool:FindFirstChild("toolModel") then
+                        local toolId = slotTool.toolModel:GetAttribute("itemId")
+                        if toolId == bestWeaponId then wantedSlot = slotStr break end
+                    end
+                end
+                if wantedSlot and kaSlotDD and Library.Flags.cb_ka_slot ~= wantedSlot then
+                    kaSlotDD:Set(wantedSlot)
+                end
+            end
+        else
+            phantomVars.targetPlayer = nil
+            local myHum = getHumanoid()
+            if myHum and workspace.CurrentCamera then workspace.CurrentCamera.CameraSubject = myHum end
+            local targetSetting = Library.Flags.cb_ka_target or "All"
+            if Library.Flags.cb_orbital and typeof(targetSetting) == "string" and targetSetting ~= "" and targetSetting ~= "All" then
+                if orbitalToggle then orbitalToggle:Set(false) end
+            end
+        end
+    end
+
+    -- Camlock
+    local camlockPlayers = {}
+    local camlockTarget = nil
+    local camlockNextPick = 0
+    local camlockWaterCache = false
+    local camlockWaterNext = 0
+    local CamlockBackLock = nil
+
+    local function refreshCamlockPlayers()
+        local list = {}
+        for _, p in ipairs(PlayerList) do
+            if p ~= LocalPlayer then table.insert(list, p) end
+        end
+        camlockPlayers = list
+    end
+
+    local function camlockInWater(character, root)
+        local h = character and character:FindFirstChildOfClass("Humanoid")
+        if h and h:GetState() == Enum.HumanoidStateType.Swimming then
+            camlockWaterCache = true
+            return true
+        end
+        local now = tick()
+        if now < camlockWaterNext then return camlockWaterCache end
+        camlockWaterNext = now + 0.2
+        camlockWaterCache = isInWater()
+        return camlockWaterCache
+    end
+
+    CamlockBackLock = function(camera, character, root)
+        local head = (character and character:FindFirstChild("Head")) or root
+        if not (camera and head) then return end
+        local look = root.CFrame.LookVector
+        local flat = Vector3.new(look.X, 0, look.Z)
+        if flat.Magnitude < 0.001 then
+            flat = Vector3.new(0, 0, -1)
+        else
+            flat = flat.Unit
+        end
+        local yaw = math.atan2(-flat.X, -flat.Z)
+        local pitch = math.asin(math.clamp(camera.CFrame.LookVector.Y, -1, 1))
+        local orient = CFrame.fromOrientation(pitch, yaw, 0)
+        local headPos = head.Position
+        local camDist = (headPos - camera.CFrame.Position).Magnitude
+        if camDist < 4 then camDist = 4 end
+        if camDist > 30 then camDist = 30 end
+        camera.CFrame = CFrame.new(headPos - orient.LookVector * camDist) * orient
+    end
+
+    local function camlockFrame(dt)
+        if not isAlive() then return end
+        local root = getRootPart()
+        local hum = getHumanoid()
+        if not root or not hum then return end
+
+        local inWater = camlockInWater(LocalPlayer.Character, root)
+
+        if AimlockTargetPlayer then
+            camlockTarget = nil
+            hum.AutoRotate = true
+            return
+        end
+
+        local maxDist = Library.Flags.cb_cl_studs or 20
+        local myPos = root.Position
+        local targetSetting = Library.Flags.cb_cl_target or "All"
+        local camlockPriority = Library.Flags.cb_cl_priority or "Normal"
+        local ignoreTeam = true
+        local ignoreAlly = Library.Flags.cb_cl_ignoreally
+        local excludedTeams = Library.Flags.cb_cl_ignoreteams or {}
+
+        local function isExcludedTeam(p)
+            if not ignoreAlly then return false end
+            if not p or not p.Team then return false end
+            local teamName = p.Team.Name
+            if not teamName then return false end
+            if typeof(excludedTeams) == "table" then
+                for name, selected in pairs(excludedTeams) do
+                    if selected == true and name == teamName then return true end
+                end
+            end
+            return false
+        end
+
+        local function isSameTeamOnly(p)
+            if LocalPlayer.Team and p.Team and LocalPlayer.Team == p.Team then return true end
+            if LocalPlayer.TeamColor and p.TeamColor and LocalPlayer.TeamColor == p.TeamColor and LocalPlayer.TeamColor ~= BrickColor.new("White") then return true end
+            return false
+        end
+
+        local function camlockTargetValid(p)
+            if not p or p == LocalPlayer then return false end
+            if isCamlockBlacklisted(p) then return false end
+            local c = p.Character
+            if not c then return false end
+            if ignoreTeam and isSameTeamOnly(p) then return false end
+            if isExcludedTeam(p) then return false end
+            if targetSetting ~= "All" and p.Name ~= targetSetting then return false end
+            local otherRoot = c:FindFirstChild("HumanoidRootPart")
+            local otherHum = c:FindFirstChildOfClass("Humanoid")
+            if not (otherRoot and otherHum and otherHum.Health > 0) then return false end
+            return true, otherRoot
+        end
+
+        if camlockTarget then
+            local ok, otherRoot = camlockTargetValid(camlockTarget)
+            if not ok or (otherRoot.Position - myPos).Magnitude > maxDist then camlockTarget = nil end
+        end
+
+        local camlockNow = os.clock()
+        if not camlockTarget or camlockNow >= camlockNextPick then
+            camlockNextPick = camlockNow + 0.1
+            local bestPlayer, bestDist, bestHealth, bestScore = nil, math.huge, nil, -math.huge
+            for _, otherPlayer in ipairs(camlockPlayers) do
+                local ok, otherRoot = camlockTargetValid(otherPlayer)
+                if ok then
+                    local dist = (otherRoot.Position - myPos).Magnitude
+                    if dist <= maxDist then
+                        if camlockPriority == "Lowest HP Kill" or camlockPriority == "Highest HP Kill" then
+                            local h = otherPlayer.Character and otherPlayer.Character:FindFirstChildOfClass("Humanoid")
+                            local hp = h and h.Health or math.huge
+                            if bestPlayer == nil
+                                or (camlockPriority == "Lowest HP Kill" and hp < bestHealth)
+                                or (camlockPriority == "Highest HP Kill" and hp > bestHealth) then
+                                bestPlayer, bestHealth = otherPlayer, hp
+                            end
+                        elseif camlockPriority == "Closest to Crosshair" then
+                            local cam = workspace.CurrentCamera
+                            if cam then
+                                local toTarget = otherRoot.Position - cam.CFrame.Position
+                                if toTarget.Magnitude > 0.001 then
+                                    local score = cam.CFrame.LookVector:Dot(toTarget.Unit)
+                                    if bestPlayer == nil or score > bestScore then
+                                        bestPlayer, bestScore = otherPlayer, score
+                                    end
+                                end
+                            end
+                        elseif dist < bestDist then
+                            bestDist = dist
+                            bestPlayer = otherPlayer
+                        end
+                    end
+                end
+            end
+            camlockTarget = bestPlayer
+        end
+
+        local closestPlayer = camlockTarget
+
+        -- Outline: keep other players from getting closer than "Studs"
+        local outlineActive = Library.Flags.cb_cl_outline
+        local minOutlineStuds = Library.Flags.cb_cl_outlinestuds or 7
+        if outlineActive and not inWater then
+            local outlineTargetSetting = Library.Flags.cb_cl_outlinetarget or "All"
+            for _, otherPlayer in ipairs(camlockPlayers) do
+                if otherPlayer ~= LocalPlayer and otherPlayer.Character then
+                    if (not ignoreTeam or not isSameTeamOnly(otherPlayer)) and not isExcludedTeam(otherPlayer) then
+                        local otherRoot = otherPlayer.Character:FindFirstChild("HumanoidRootPart")
+                        local otherHum = otherPlayer.Character:FindFirstChildOfClass("Humanoid")
+                        if otherRoot and otherHum and otherHum.Health > 0 then
+                            if outlineTargetSetting == "All" or otherPlayer.Name == outlineTargetSetting then
+                                local otherPos = otherRoot.Position
+                                local offset = myPos - otherPos
+                                local flatOffset = Vector3.new(offset.X, 0, offset.Z)
+                                local flatDist = flatOffset.Magnitude
+                                if flatDist < minOutlineStuds then
+                                    local pushDir
+                                    if flatDist > 0.001 then
+                                        pushDir = flatOffset.Unit
+                                    else
+                                        local backDir = -root.CFrame.LookVector
+                                        local flatBack = Vector3.new(backDir.X, 0, backDir.Z)
+                                        pushDir = flatBack.Magnitude > 0.001 and flatBack.Unit or Vector3.new(0, 0, 1)
+                                    end
+                                    myPos = Vector3.new(
+                                        otherPos.X + pushDir.X * minOutlineStuds,
+                                        myPos.Y,
+                                        otherPos.Z + pushDir.Z * minOutlineStuds
+                                    )
+                                    root.CFrame = CFrame.new(myPos, myPos + root.CFrame.LookVector)
+                                    pcall(function()
+                                        local vel = root.AssemblyLinearVelocity or root.Velocity
+                                        if vel then
+                                            local moveTowards = vel.X * (-pushDir.X) + vel.Z * (-pushDir.Z)
+                                            if moveTowards > 0 then
+                                                local correctedVel = Vector3.new(
+                                                    vel.X - (-pushDir.X * moveTowards),
+                                                    vel.Y,
+                                                    vel.Z - (-pushDir.Z * moveTowards)
+                                                )
+                                                root.AssemblyLinearVelocity = correctedVel
+                                                root.Velocity = correctedVel
+                                            end
+                                        end
+                                    end)
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        -- Slight pull in
+        local isPullActive = Library.Flags.cb_cl_pull
+        if isPullActive and closestPlayer and closestPlayer.Character and not inWater then
+            local targetRoot = closestPlayer.Character:FindFirstChild("HumanoidRootPart")
+            if targetRoot then
+                local targetPos = targetRoot.Position
+                local offset = targetPos - myPos
+                local flatOffset = Vector3.new(offset.X, 0, offset.Z)
+                local currentDist = flatOffset.Magnitude
+                local pullTriggerDist = Library.Flags.cb_cl_pulldist or 8
+                local stopBoundary = outlineActive and minOutlineStuds or 7
+                local pullDir = flatOffset.Magnitude > 0.0001 and flatOffset.Unit or Vector3.zero
+                local isMovingAway = false
+                if hum and hum.MoveDirection.Magnitude > 0.05 then
+                    if hum.MoveDirection:Dot(pullDir) < -0.05 then isMovingAway = true end
+                end
+                if not isMovingAway and (UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down)) then
+                    isMovingAway = true
+                end
+                local pullStrength = Library.Flags.cb_cl_pullstrength or 5
+                local maxStep = pullStrength * 0.08
+                local velMag = pullStrength * 2.8
+                if not isMovingAway and currentDist <= pullTriggerDist and currentDist > stopBoundary then
+                    local pullStep = math.min(currentDist - stopBoundary, maxStep)
+                    myPos = Vector3.new(
+                        myPos.X + pullDir.X * pullStep,
+                        myPos.Y,
+                        myPos.Z + pullDir.Z * pullStep
+                    )
+                    pcall(function()
+                        local maxVelAllowed = math.max(0, (currentDist - stopBoundary)) / 0.016
+                        local safeVelMag = math.min(velMag, maxVelAllowed)
+                        local curVel = root.AssemblyLinearVelocity or root.Velocity or Vector3.zero
+                        local flatCur = Vector3.new(curVel.X, 0, curVel.Z)
+                        local curTowards = flatCur:Dot(pullDir)
+                        local desiredTowards = math.max(curTowards, safeVelMag)
+                        local deltaTowards = desiredTowards - curTowards
+                        local newFlat = flatCur + pullDir * deltaTowards
+                        local newVel = Vector3.new(newFlat.X, curVel.Y, newFlat.Z)
+                        root.AssemblyLinearVelocity = newVel
+                        root.Velocity = newVel
+                    end)
+                elseif currentDist <= stopBoundary and pullDir.Magnitude > 0 then
+                    pcall(function()
+                        local curVel = root.AssemblyLinearVelocity or root.Velocity or Vector3.zero
+                        local flatCur = Vector3.new(curVel.X, 0, curVel.Z)
+                        local curTowards = flatCur:Dot(pullDir)
+                        if curTowards > 0 then
+                            local newFlat = flatCur - pullDir * curTowards
+                            local newVel = Vector3.new(newFlat.X, curVel.Y, newFlat.Z)
+                            root.AssemblyLinearVelocity = newVel
+                            root.Velocity = newVel
+                        end
+                    end)
+                end
+            end
+        end
+
+        if closestPlayer then
+            UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+            UserInputService.MouseIconEnabled = false
+            local targetRoot = closestPlayer.Character:FindFirstChild("HumanoidRootPart")
+            if targetRoot then
+                local targetPos = targetRoot.Position
+                local lookDir = Vector3.new(targetPos.X - myPos.X, 0, targetPos.Z - myPos.Z).Unit
+                if lookDir.Magnitude > 0 and not inWater then
+                    hum.AutoRotate = false
+                    local curLook = root.CFrame.LookVector
+                    local curYaw = math.atan2(-curLook.X, -curLook.Z)
+                    local flatDir = Vector3.new(lookDir.X, 0, lookDir.Z)
+                    if flatDir.Magnitude > 0.001 then
+                        local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
+                        local yawDelta = ((targetYaw - curYaw + math.pi) % (2 * math.pi)) - math.pi
+                        local turnSpeed = Library.Flags.cb_cl_turnsmooth or 0.2
+                        local turnAlpha = 1 - math.exp(-math.clamp(turnSpeed, 0.01, 1) * 60 * dt)
+                        local newYaw = curYaw + yawDelta * turnAlpha
+                        root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, newYaw, 0)
+                    else
+                        root.CFrame = CFrame.new(root.Position) * CFrame.Angles(0, curYaw, 0)
+                    end
+                elseif not inWater then
+                    root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
+                end
+
+                local camera = workspace.CurrentCamera
+                local camLerp = Library.Flags.cb_cl_camlerp
+                local camHead = (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Head")) or root
+                if camera and camHead and (inWater or camLerp) then
+                    local aimPartName = Library.Flags.cb_cl_aimpart or "Head"
+                    local aimPart = closestPlayer.Character:FindFirstChild(aimPartName) or closestPlayer.Character:FindFirstChild("HumanoidRootPart") or targetRoot
+                    if inWater and aimPart then
+                        local aimPos = aimPart.Position
+                        local targetVel = targetRoot.AssemblyLinearVelocity or targetRoot.Velocity or Vector3.zero
+                        aimPos = aimPos + (targetVel * 0.2)
+                        local smoothness = Library.Flags.cb_cl_smooth or 0.2
+                        local lerpFactor = math.clamp(smoothness, 0.01, 1)
+                        local curCF = camera.CFrame
+                        local curPitch = math.asin(math.clamp(curCF.LookVector.Y, -1, 1))
+                        local toTarget = aimPos - curCF.Position
+                        local flatDir = Vector3.new(toTarget.X, 0, toTarget.Z)
+                        if flatDir.Magnitude > 0.001 then
+                            local targetYaw = math.atan2(-flatDir.X, -flatDir.Z)
+                            local desiredPitch = math.atan2(aimPos.Y - curCF.Position.Y, flatDir.Magnitude)
+                            local pitch = curPitch + (desiredPitch - curPitch) * lerpFactor
+                            local orient = CFrame.fromOrientation(pitch, targetYaw, 0)
+                            local headPos = camHead.Position
+                            local camDist = (headPos - curCF.Position).Magnitude
+                            if camDist < 4 then camDist = 4 end
+                            if camDist > 30 then camDist = 30 end
+                            camera.CFrame = CFrame.new(headPos - orient.LookVector * camDist) * orient
+                        end
+                    elseif camLerp then
+                        CamlockBackLock(camera, LocalPlayer.Character, root)
+                    end
+                end
+            end
+        else
+            local camLerp = Library.Flags.cb_cl_camlerp
+            local keepLock = inWater or camLerp
+            UserInputService.MouseBehavior = keepLock and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
+            UserInputService.MouseIconEnabled = not keepLock
+            hum.AutoRotate = true
+            if outlineActive and not inWater and (root.Position - myPos).Magnitude > 0.01 then
+                root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
+            end
+        end
+    end
+
+    -- Aimlock (used by the Camlock "Player list" blacklist)
+    -- (AimlockTargetPlayer is declared at the top of this function: camlockFrame
+    -- reads it, so aimlockStep must write that same upvalue.)
+    local aimlockMouseLocked = false
+    local aimlockTarget = nil
+    local aimlockNextPick = 0
+    local aimlockConnected = false
+    local AimlockPlayers = {}
+    local function refreshAimlockPlayers()
+        local list = {}
+        for _, p in ipairs(PlayerList) do
+            if p ~= LocalPlayer then table.insert(list, p) end
+        end
+        AimlockPlayers = list
+    end
+    refreshAimlockPlayers()
+    Players.PlayerAdded:Connect(refreshAimlockPlayers)
+    Players.PlayerRemoving:Connect(refreshAimlockPlayers)
+
+    local function aimlockReleaseMouse()
+        if not aimlockMouseLocked then return end
+        aimlockMouseLocked = false
+        UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+        UserInputService.MouseIconEnabled = true
+    end
+
+    local function aimlockPickClosest()
+        local root = getRootPart()
+        if not root then return nil end
+        local maxDist = Library.Flags.cb_cl_studs or 20
+        local listActive = isCamlockListActive()
+        local bestPlayer, bestDist = nil, maxDist
+        for _, otherPlayer in ipairs(AimlockPlayers) do
+            local allowed
+            if listActive then
+                allowed = isCamlockBlacklisted(otherPlayer)
+            else
+                allowed = not isTeammate(otherPlayer)
+            end
+            if otherPlayer ~= LocalPlayer and otherPlayer.Character and allowed then
+                local otherRoot = otherPlayer.Character:FindFirstChild("HumanoidRootPart")
+                local otherHum = otherPlayer.Character:FindFirstChildOfClass("Humanoid")
+                if otherRoot and otherHum and otherHum.Health > 0 then
+                    local dist = (otherRoot.Position - root.Position).Magnitude
+                    if dist <= bestDist then
+                        bestPlayer, bestDist = otherPlayer, dist
+                    end
+                end
+            end
+        end
+        return bestPlayer
+    end
+
+    local function aimlockStep()
+        if not (isWaterBypassActive() or isCamlockListActive()) then
+            AimlockTargetPlayer = nil
+            aimlockTarget = nil
+            aimlockNextPick = 0
+            aimlockReleaseMouse()
+            return
+        end
+        if not isAlive() then
+            AimlockTargetPlayer = nil
+            return
+        end
+        local root = getRootPart()
+        if not root then return end
+
+        aimlockMouseLocked = true
+        UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+        UserInputService.MouseIconEnabled = false
+
+        local now = tick()
+        if now >= aimlockNextPick then
+            aimlockNextPick = now + 0.15
+            aimlockTarget = aimlockPickClosest()
+        end
+        local closest = aimlockTarget
+        if not closest or not closest.Character then
+            AimlockTargetPlayer = nil
+            return
+        end
+        AimlockTargetPlayer = closest
+
+        local targetRoot = closest.Character:FindFirstChild("HumanoidRootPart")
+        local aimPartName = Library.Flags.cb_cl_aimpart or "Head"
+        local aimPart = closest.Character:FindFirstChild(aimPartName) or targetRoot
+        local camera = workspace.CurrentCamera
+        if not (aimPart and camera) then return end
+        local smoothness = Library.Flags.cb_cl_smooth or 0.2
+        local lerpFactor = math.clamp(smoothness, 0.01, 1)
+        camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPart.Position), lerpFactor)
+    end
+
+    local function aimlockSync()
+        local should = isCamlockListActive()
+        if should == aimlockConnected then return end
+        aimlockConnected = should
+        disconnect("Aimlock")
+        if should then
+            track("Aimlock", RunService.RenderStepped:Connect(aimlockStep))
+        else
+            AimlockTargetPlayer = nil
+            aimlockTarget = nil
+            aimlockNextPick = 0
+            aimlockReleaseMouse()
+        end
+    end
+
+    -- ================= UI =================
+    Window:AddCategory("Combat")
+    local CombatTab = Window:AddTab("COMBAT", Icons.dagger)
+    local CombatSub = CombatTab:AddSubtab("Combat")
+
+    local KA_SLOTS = {}
+    for i = 1, 10 do KA_SLOTS[i] = tostring(i) end
+
+    -- (kaToggle/kaTargetDD/kaSlotDD/orbitalToggle are declared at the top of this
+    -- function so the feature loops close over them; assign here, do not re-declare.)
+    local autoSwingToggle, smartSwingToggle
+    local camlockToggle, clTargetDD, clOutlineTargetDD, clIgnoreTeamsDD, clPlayerListDD
+
+    -- KILL AURA -------------------------------------------------
+    local kaG = CombatSub:AddGroup("KILL AURA", Icons.crosshairs, "Left", 330)
+    kaToggle = kaG:AddCheckbox({
+        Name = "Kill Aura", Flag = "cb_killaura", Notify = false,
+        Callback = function(v)
+            disconnect("KillAura")
+            if v then
+                if not TSG.MeleePlayerRemote and not TSG.MeleeAnimalRemote then
+                    Window:Notify("Combat remotes not found. Your executor may not support this feature.", "Kill Aura")
+                    if kaToggle then kaToggle:Set(false) end
+                    return
+                end
+                track("KillAura", LoopConnect(killAuraLoop))
+                Window:Notify("Enabled", "Kill Aura")
+            end
+        end,
+    })
+    kaTargetDD = kaG:AddDropdown({ Name = "Target", Items = { "All" }, Flag = "cb_ka_target" })
+    kaG:AddSlider({ Name = "Range", Min = 5, Max = 30, Default = 15, Suffix = "m", Flag = "cb_ka_range" })
+    kaG:AddDropdown({ Name = "Priority", Items = { "Normal", "Lowest HP Kill", "Highest HP Kill", "Closest to Crosshair" }, Flag = "cb_ka_priority" })
+    kaSlotDD = kaG:AddDropdown({ Name = "Slot", Items = KA_SLOTS, Default = "1", Flag = "cb_ka_slot" })
+    kaG:AddSlider({ Name = "Angle", Min = 15, Max = 180, Default = 90, Suffix = "°", Flag = "cb_ka_angle" })
+    kaG:AddSlider({ Name = "Speed", Min = 0.1, Max = 2, Default = 0.2, Decimals = 1, Flag = "cb_ka_speed" })
+
+    -- ORBITAL RAGE ----------------------------------------------
+    local orbG = CombatSub:AddGroup("ORBITAL RAGE", Icons.ghost, "Left", 190)
+    orbitalToggle = orbG:AddCheckbox({
+        Name = "Orbital Rage", Flag = "cb_orbital", Notify = false,
+        Callback = function(v)
+            disconnect("PhantomMode")
+            if v then
+                if not Library.Flags.cb_killaura and kaToggle then kaToggle:Set(true) end
+                local target = getOrbitalRageTarget()
+                phantomVars.targetPlayer = target
+                local myRoot = getRootPart()
+                if target and target.Character and target.Character:FindFirstChild("HumanoidRootPart") and myRoot then
+                    local tRoot = target.Character.HumanoidRootPart
+                    local offset = Vector3.new(phantomVars.orbitRadius, phantomVars.orbitHeight, 0)
+                    myRoot.CFrame = CFrame.new(tRoot.Position + offset, tRoot.Position)
+                end
+                track("PhantomMode", LoopConnect(phantomModeLoop))
+                Window:Notify("Enabled", "Orbital Rage")
+            else
+                phantomVars.targetPlayer = nil
+                local myHum = getHumanoid()
+                if myHum and workspace.CurrentCamera then workspace.CurrentCamera.CameraSubject = myHum end
+                if Library.Flags.cb_killaura and kaToggle then kaToggle:Set(false) end
+                Window:Notify("Disabled", "Orbital Rage")
+            end
+        end,
+    })
+    orbG:AddSlider({ Name = "Orbit adjust", Min = -10, Max = 15, Default = 2, Flag = "cb_orbit_adjust",
+        Callback = function(v) phantomVars.orbitHeight = v end })
+    orbG:AddSlider({ Name = "Orbit speed", Min = 1, Max = 60, Default = 60, Flag = "cb_orbit_speed",
+        Callback = function(v) phantomVars.orbitSpeed = v end })
+
+    -- AUTO SWING ------------------------------------------------
+    local asG = CombatSub:AddGroup("AUTO SWING", Icons.axe_battle, "Left", 300)
+    local lastAutoSwing, lastSmartSwing = 0, 0
+
+    autoSwingToggle = asG:AddCheckbox({
+        Name = "Auto Swing", Flag = "cb_autoswing", Notify = false,
+        Callback = function(v)
+            disconnect("AutoSwing")
+            if v then
+                _G.T = true
+                track("AutoSwing", LoopConnect(function()
+                    local speedVal = Library.Flags.cb_as_speed or 10
+                    local delay = 1 / math.max(0.1, speedVal)
+                    if ShieldAnimHeld then return end
+                    if _G.T and tick() - lastAutoSwing >= delay then
+                        local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+                        if tool and isAutoSwingSlotAllowed(Library.Flags.cb_as_slot) then
+                            tool:Activate()
+                            lastAutoSwing = tick()
+                        end
+                    end
+                end))
+                Window:Notify("Enabled", "Auto Swing")
+            else
+                _G.T = false
+            end
+        end,
+    })
+    asG:AddDropdown({ Name = "Slot", Multi = true, Items = { "Normal", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { Normal = true }, Flag = "cb_as_slot" })
+    asG:AddSlider({ Name = "Speed", Min = 0.5, Max = 10, Default = 10, Decimals = 1, Flag = "cb_as_speed" })
+
+    smartSwingToggle = asG:AddCheckbox({
+        Name = "Smart Swing", Flag = "cb_smartswing", Notify = false,
+        Callback = function(v)
+            disconnect("SmartSwing")
+            if v then
+                track("SmartSwing", LoopConnect(function()
+                    if not isAlive() then return end
+                    local root = getRootPart()
+                    if not root then return end
+                    local speedVal = Library.Flags.cb_as_speed or 10
+                    local delay = 1 / math.max(0.1, speedVal)
+                    if tick() - lastSmartSwing < delay then return end
+                    local pos = root.Position
+                    if not isAutoSwingSlotAllowed(Library.Flags.cb_as_slot) then return end
+                    local maxDist = Library.Flags.cb_as_studs or 20
+                    local ignoreTeam = Library.Flags.cb_ss_ignoreteam
+                    local playerNearby = false
+                    for _, otherPlayer in ipairs(PlayerList) do
+                        if otherPlayer ~= LocalPlayer and otherPlayer.Character then
+                            if not ignoreTeam or not isTeammate(otherPlayer) then
+                                local otherRoot = otherPlayer.Character:FindFirstChild("HumanoidRootPart") or otherPlayer.Character.PrimaryPart
+                                local otherHum = otherPlayer.Character:FindFirstChildOfClass("Humanoid")
+                                if otherRoot and otherHum and otherHum.Health > 0 then
+                                    local dist = (otherRoot.Position - pos).Magnitude
+                                    if dist <= maxDist then playerNearby = true break end
+                                end
+                            end
+                        end
+                    end
+                    if playerNearby then
+                        local tool = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Tool")
+                        if tool then
+                            tool:Activate()
+                            lastSmartSwing = tick()
+                        end
+                    end
+                end))
+                Window:Notify("Enabled", "Smart Swing")
+            end
+        end,
+    })
+    asG:AddSlider({ Name = "Player studs", Min = 1, Max = 100, Default = 20, Flag = "cb_as_studs" })
+    asG:AddCheckbox({ Name = "Smart swing ignore team", Default = true, Flag = "cb_ss_ignoreteam" })
+
+    -- CAMLOCK ---------------------------------------------------
+    local clG = CombatSub:AddGroup("CAMLOCK", Icons.mouse, "Right", 540)
+    camlockToggle = clG:AddCheckbox({
+        Name = "Camlock", Flag = "cb_camlock", Notify = false,
+        Callback = function(v)
+            disconnect("Camlock")
+            disconnect("CamlockPlayerAdded")
+            disconnect("CamlockPlayerRemoving")
+            if v then
+                refreshCamlockPlayers()
+                track("CamlockPlayerAdded", Players.PlayerAdded:Connect(refreshCamlockPlayers))
+                track("CamlockPlayerRemoving", Players.PlayerRemoving:Connect(refreshCamlockPlayers))
+                camlockTarget = nil
+                camlockNextPick = 0
+                track("Camlock", RunService.RenderStepped:Connect(camlockFrame))
+                Window:Notify("Enabled", "Camlock")
+            else
+                UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+                UserInputService.MouseIconEnabled = true
+                local hum = getHumanoid()
+                if hum then hum.AutoRotate = true end
+            end
+        end,
+    })
+    clG:AddCheckbox({ Name = "Camera lock", Default = true, Flag = "cb_cl_camlerp" })
+    clTargetDD = clG:AddDropdown({ Name = "Target", Items = { "All" }, Flag = "cb_cl_target" })
+    clG:AddDropdown({ Name = "Priority", Items = { "Normal", "Lowest HP Kill", "Highest HP Kill", "Closest to Crosshair" }, Flag = "cb_cl_priority" })
+    clG:AddSlider({ Name = "Studs", Min = 1, Max = 100, Default = 20, Flag = "cb_cl_studs" })
+    clG:AddDropdown({ Name = "Aim part", Items = { "Head", "HumanoidRootPart", "UpperTorso" }, Default = "Head", Flag = "cb_cl_aimpart" })
+    clG:AddSlider({ Name = "Smoothness", Min = 0.01, Max = 1, Default = 0.2, Decimals = 2, Flag = "cb_cl_smooth" })
+    clG:AddSlider({ Name = "Turn smoothness", Min = 0.01, Max = 1, Default = 0.2, Decimals = 2, Flag = "cb_cl_turnsmooth" })
+    clG:AddSeparator()
+    clG:AddCheckbox({ Name = "Outline", Flag = "cb_cl_outline" })
+    clOutlineTargetDD = clG:AddDropdown({ Name = "Outline target", Items = { "All" }, Flag = "cb_cl_outlinetarget" })
+    clG:AddSlider({ Name = "Outline studs", Min = 1, Max = 50, Default = 7, Flag = "cb_cl_outlinestuds" })
+    clG:AddSeparator()
+    clG:AddCheckbox({ Name = "Slight pull in", Default = true, Flag = "cb_cl_pull" })
+    clG:AddSlider({ Name = "Pull distance", Min = 1, Max = 20, Default = 8, Flag = "cb_cl_pulldist" })
+    clG:AddSlider({ Name = "Pull strength", Min = 0.01, Max = 5, Default = 5, Decimals = 2, Flag = "cb_cl_pullstrength" })
+    clG:AddSeparator()
+    clG:AddCheckbox({ Name = "Ignore ally teams", Flag = "cb_cl_ignoreally" })
+    clIgnoreTeamsDD = clG:AddDropdown({ Name = "Ignore teams", Multi = true, Items = {}, Flag = "cb_cl_ignoreteams" })
+    clPlayerListDD = clG:AddDropdown({
+        Name = "Player list", Multi = true, Items = {}, Flag = "cb_cl_players",
+        Callback = function() aimlockSync() end,
+    })
+
+    -- ---------- dynamic target / team dropdown refresh ----------
+    local function syncSingle(dd, names)
+        local cur = dd:Get()
+        dd:Refresh(names)
+        local found = false
+        for _, n in ipairs(names) do
+            if n == cur then found = true break end
+        end
+        dd:Set(found and cur or names[1])
+    end
+
+    local function refreshTargetLists()
+        local names = { "All" }
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer then table.insert(names, p.Name) end
+        end
+        syncSingle(kaTargetDD, names)
+        syncSingle(clTargetDD, names)
+        syncSingle(clOutlineTargetDD, names)
+
+        local plist = {}
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer then table.insert(plist, p.Name) end
+        end
+        clPlayerListDD:Refresh(plist)
+    end
+
+    local function refreshTeamList()
+        local list = {}
+        for _, t in ipairs(Teams:GetTeams()) do table.insert(list, t.Name) end
+        clIgnoreTeamsDD:Refresh(list)
+    end
+
+    refreshTargetLists()
+    refreshTeamList()
+    Players.PlayerAdded:Connect(refreshTargetLists)
+    Players.PlayerRemoving:Connect(refreshTargetLists)
+    Teams.TeamAdded:Connect(refreshTeamList)
+    Teams.TeamRemoved:Connect(refreshTeamList)
+end
+
+TSG_InitCombat(Window, Library, Icons)
 
 return Library
