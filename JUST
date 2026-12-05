@@ -695,6 +695,69 @@ function Library:CreateWindow(cfg)
         end
     end)
 
+    -- Overlay layer that holds the "Cyberpunk" paint splashes (drawn above the menu, below toasts)
+    local splashLayer = New("Frame", {
+        Name = "PaintSplashes",
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        ZIndex = 30,
+        Parent = main,
+    })
+
+    -- "Cyberpunk" theme only: fling a blue paint splash across the menu every 3 seconds
+    local function spawnPaintSplash()
+        task.spawn(function()
+            local blue = Color3.fromRGB(70, 150, 255)
+            local root = New("Frame", {
+                Size = UDim2.fromOffset(1, 1),
+                AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromOffset(math.random(80, WIDTH - 80), math.random(50, HEIGHT - 50)),
+                BackgroundTransparency = 1,
+                ZIndex = 30,
+                Parent = splashLayer,
+            })
+            local scl = New("UIScale", { Scale = 0.1, Parent = root })
+
+            local blobs = {}
+            local function blob(dx, dy, size, trans)
+                table.insert(blobs, New("Frame", {
+                    Size = UDim2.fromOffset(size, size),
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromOffset(dx, dy),
+                    BackgroundColor3 = blue,
+                    BackgroundTransparency = trans,
+                    BorderSizePixel = 0,
+                    ZIndex = 30,
+                    Parent = root,
+                }, { Corner(100) }))
+            end
+
+            -- main blob plus a few heavy drops
+            blob(0, 0, 88, 0.12)
+            blob(30, -20, 54, 0.24)
+            blob(-34, 16, 46, 0.2)
+            blob(10, 34, 40, 0.34)
+            blob(-24, -28, 34, 0.28)
+            -- scattered thin droplets that fly outward
+            for _ = 1, 7 do
+                local a = math.random() * math.pi * 2
+                local d = math.random(58, 100)
+                blob(math.cos(a) * d, math.sin(a) * d, math.random(8, 20), 0.3)
+            end
+
+            Tween(scl, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
+            task.delay(0.45, function()
+                if not root.Parent then return end
+                Tween(scl, 0.95, { Scale = 1.3 })
+                for _, c in ipairs(blobs) do
+                    Tween(c, 0.95, { BackgroundTransparency = 1 })
+                end
+                task.wait(1.0)
+                root:Destroy()
+            end)
+        end)
+    end
+
     -- "Hacker" theme only: scramble the text (and tab icons) every 3 seconds
     task.spawn(function()
         while gui.Parent do
@@ -733,6 +796,8 @@ function Library:CreateWindow(cfg)
                     e.obj.ImageTransparency = e.trans
                     e.obj.ImageColor3 = e.color
                 end
+            elseif currentTheme == "Cyberpunk" then
+                spawnPaintSplash()
             end
         end
     end)
