@@ -219,8 +219,15 @@ function Library:CreateWindow(cfg)
     -- Entire menu drawn as one rounded panel (more curved corners)
     Panel(0, 0, WIDTH, HEIGHT, 0, 0, 0, 0, 0.03, CORNER)
 
-    -- Tabs sit as a fully detached icon rail (no card/bubble of its own), nudged left
-    local RAIL_X, RAIL_W = 6, 54
+    -- The tab rail lives in its own detached menu panel, nudged to the right
+    local RAIL_X, RAIL_W = 20, 54
+    local RAIL_PAD = 9
+    local RAIL_H = 392
+    local railMenu = New("Frame", {
+        Size = UDim2.fromOffset(RAIL_W, RAIL_H),
+        Position = UDim2.fromOffset(RAIL_X, math.floor((HEIGHT - RAIL_H) / 2)),
+        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.08, BorderSizePixel = 0, Parent = main,
+    }, { Corner(26), Stroke(Theme.Border, 0.88) })
 
     -- Faint divider under the header
     New("Frame", { Size = UDim2.fromOffset(WIDTH - 94, 1), Position = UDim2.fromOffset(80, 62), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.92, BorderSizePixel = 0, Parent = main })
@@ -286,8 +293,8 @@ function Library:CreateWindow(cfg)
     end)
 
     local tabList = New("Frame", {
-        Size = UDim2.fromOffset(RAIL_W, HEIGHT - 120), Position = UDim2.fromOffset(RAIL_X, 60),
-        BackgroundTransparency = 1, Parent = main,
+        Size = UDim2.new(1, 0, 1, -RAIL_PAD * 2), Position = UDim2.fromOffset(0, RAIL_PAD),
+        BackgroundTransparency = 1, Parent = railMenu,
     }, { New("UIListLayout", {
         Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder,
         HorizontalAlignment = Enum.HorizontalAlignment.Center,
@@ -295,6 +302,26 @@ function Library:CreateWindow(cfg)
     }) })
     local order = 0
     local function nextOrder() order += 1 return order end
+
+    -- Live pulsing-ring animation for the circular tab buttons
+    task.spawn(function()
+        local clock = 0
+        while railMenu.Parent do
+            clock += task.wait(0.03)
+            local wave = (math.sin(clock * 2.6) + 1) * 0.5
+            for _, t in ipairs(Window.Tabs) do
+                if t.Ring then
+                    if Window.CurrentTab == t then
+                        t.Ring.Transparency = 0.1 + (1 - wave) * 0.5
+                        t.Ring.Thickness = 1.5 + wave * 1.5
+                    else
+                        t.Ring.Transparency = 0.75 + wave * 0.15
+                        t.Ring.Thickness = 1.5
+                    end
+                end
+            end
+        end
+    end)
 
     local subHolder = New("Frame", { Size = UDim2.fromOffset(WIDTH - 94, 26), Position = UDim2.fromOffset(80, 74), BackgroundTransparency = 1, Parent = main })
 
@@ -424,6 +451,11 @@ function Library:CreateWindow(cfg)
             Size = UDim2.fromOffset(40, 40), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
             AutoButtonColor = false, Text = "", LayoutOrder = nextOrder(), Parent = tabList,
         }, { Corner(100) })
+        -- Animated ring that hugs the circular tab symbol
+        local ring = New("UIStroke", {
+            Color = Theme.Accent, Transparency = 0.85, Thickness = 1.5,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = btn,
+        })
         local btnScale = New("UIScale", { Scale = 1, Parent = btn })
         local iconLbl = Icon(icon or "", 20, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = btn })
         btn.MouseEnter:Connect(function()
@@ -437,7 +469,7 @@ function Library:CreateWindow(cfg)
             Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, Visible = false, Parent = subHolder,
         }, { Corner(6), Stroke(), New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }) })
 
-        Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name = btn, subBar, iconLbl, btnScale, name
+        Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name, Tab.Ring = btn, subBar, iconLbl, btnScale, name, ring
 
         local function layoutSubs()
             local n = #Tab.Subtabs
