@@ -75,6 +75,56 @@ local Theme = {
     TextSize      = 13,
 }
 
+-- Selectable themes. "Crimson" is the default look the menu ships with.
+local THEME_COLOR_KEYS = {
+    "Accent", "Text", "TextDisabled", "Border", "FrameInactive", "FrameActive",
+    "Button", "ButtonHovered", "ButtonActive", "GroupBoxBg", "WindowBg",
+}
+local Themes = {
+    Crimson = {
+        Accent        = Color3.fromRGB(220, 20, 60),
+        Text          = Color3.fromRGB(255, 255, 255),
+        TextDisabled  = Color3.fromRGB(158, 122, 130),
+        Border        = Color3.fromRGB(255, 255, 255),
+        FrameInactive = Color3.fromRGB(24, 9, 13),
+        FrameActive   = Color3.fromRGB(48, 15, 23),
+        Button        = Color3.fromRGB(30, 11, 16),
+        ButtonHovered = Color3.fromRGB(50, 17, 24),
+        ButtonActive  = Color3.fromRGB(70, 23, 32),
+        GroupBoxBg    = Color3.fromRGB(20, 8, 11),
+        WindowBg      = Color3.fromRGB(10, 4, 6),
+    },
+    Golden = {
+        Accent        = Color3.fromRGB(255, 191, 64),
+        Text          = Color3.fromRGB(255, 250, 235),
+        TextDisabled  = Color3.fromRGB(176, 150, 100),
+        Border        = Color3.fromRGB(255, 225, 160),
+        FrameInactive = Color3.fromRGB(30, 24, 10),
+        FrameActive   = Color3.fromRGB(58, 46, 18),
+        Button        = Color3.fromRGB(36, 28, 12),
+        ButtonHovered = Color3.fromRGB(58, 46, 20),
+        ButtonActive  = Color3.fromRGB(80, 63, 28),
+        GroupBoxBg    = Color3.fromRGB(24, 19, 8),
+        WindowBg      = Color3.fromRGB(14, 11, 5),
+    },
+    Icy = {
+        Accent        = Color3.fromRGB(90, 200, 255),
+        Text          = Color3.fromRGB(240, 252, 255),
+        TextDisabled  = Color3.fromRGB(140, 170, 190),
+        Border        = Color3.fromRGB(200, 235, 255),
+        FrameInactive = Color3.fromRGB(10, 22, 30),
+        FrameActive   = Color3.fromRGB(18, 40, 54),
+        Button        = Color3.fromRGB(13, 27, 36),
+        ButtonHovered = Color3.fromRGB(20, 44, 60),
+        ButtonActive  = Color3.fromRGB(28, 60, 80),
+        GroupBoxBg    = Color3.fromRGB(8, 18, 25),
+        WindowBg      = Color3.fromRGB(5, 11, 16),
+    },
+}
+local function colorKey(c)
+    return math.floor(c.R * 255 + 0.5) .. "_" .. math.floor(c.G * 255 + 0.5) .. "_" .. math.floor(c.B * 255 + 0.5)
+end
+
 local function New(class, props, children)
     local o = Instance.new(class)
     for k, v in pairs(props or {}) do
@@ -209,25 +259,73 @@ function Library:CreateWindow(cfg)
             Size = UDim2.fromOffset(w, h), Position = UDim2.fromOffset(x, y),
             BackgroundTransparency = 1, ClipsDescendants = true, BorderSizePixel = 0, Parent = main,
         })
-        New("Frame", {
+        local bg = New("Frame", {
             Size = UDim2.fromOffset(w + ew, h + eh), Position = UDim2.fromOffset(ox, oy),
             BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = alpha, BorderSizePixel = 0, Parent = clip,
         }, { Corner(radius or CORNER) })
-        return clip
+        return clip, bg
     end
 
     -- Entire menu drawn as one rounded panel (more curved corners)
-    Panel(0, 0, WIDTH, HEIGHT, 0, 0, 0, 0, 0.03, CORNER)
+    local _, menuBg = Panel(0, 0, WIDTH, HEIGHT, 0, 0, 0, 0, 0.03, CORNER)
+    local menuStroke = New("UIStroke", {
+        Color = Theme.Accent, Transparency = 0.55, Thickness = 1.5,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = menuBg,
+    })
 
-    -- The tab rail lives in its own detached menu panel, nudged to the right
-    local RAIL_X, RAIL_W = 20, 54
-    local RAIL_PAD = 9
-    local RAIL_H = 392
-    local railMenu = New("Frame", {
-        Size = UDim2.fromOffset(RAIL_W, RAIL_H),
-        Position = UDim2.fromOffset(RAIL_X, math.floor((HEIGHT - RAIL_H) / 2)),
-        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.08, BorderSizePixel = 0, Parent = main,
-    }, { Corner(26), Stroke(Theme.Border, 0.88) })
+    -- Pulsing glow around the menu's rounded corners
+    task.spawn(function()
+        local clock = 0
+        while main.Parent do
+            clock += task.wait(0.03)
+            local wave = (math.sin(clock * 2.0) + 1) * 0.5
+            menuStroke.Transparency = 0.35 + (1 - wave) * 0.5
+            menuStroke.Thickness = 1.5 + wave * 1.5
+        end
+    end)
+
+    -- Swap the whole palette live (rebuilds colours on every existing element)
+    local function recolorInstance(inst, map)
+        if inst:IsA("GuiObject") then
+            local bg = map[colorKey(inst.BackgroundColor3)]; if bg then inst.BackgroundColor3 = bg end
+        end
+        if inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox") then
+            local tc = map[colorKey(inst.TextColor3)]; if tc then inst.TextColor3 = tc end
+        end
+        if inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
+            local ic = map[colorKey(inst.ImageColor3)]; if ic then inst.ImageColor3 = ic end
+        end
+        if inst:IsA("TextBox") then
+            local pc = map[colorKey(inst.PlaceholderColor3)]; if pc then inst.PlaceholderColor3 = pc end
+        end
+        if inst:IsA("ScrollingFrame") then
+            local sc = map[colorKey(inst.ScrollBarImageColor3)]; if sc then inst.ScrollBarImageColor3 = sc end
+        end
+        if inst:IsA("UIStroke") then
+            local c = map[colorKey(inst.Color)]; if c then inst.Color = c end
+        end
+    end
+
+    function Window:SetTheme(name)
+        local t = Themes[name]
+        if not t then return end
+        local map = {}
+        for _, k in ipairs(THEME_COLOR_KEYS) do
+            local oldC, newC = Theme[k], t[k]
+            if typeof(oldC) == "Color3" and typeof(newC) == "Color3" then
+                local kk = colorKey(oldC)
+                if map[kk] == nil then map[kk] = newC end
+            end
+        end
+        for _, k in ipairs(THEME_COLOR_KEYS) do
+            if t[k] then Theme[k] = t[k] end
+        end
+        for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
+    end
+    Window.Themes = Themes
+
+    -- Tabs sit as a detached icon rail (no card/bubble of its own)
+    local RAIL_X, RAIL_W = 6, 54
 
     -- Faint divider under the header
     New("Frame", { Size = UDim2.fromOffset(WIDTH - 94, 1), Position = UDim2.fromOffset(80, 62), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.92, BorderSizePixel = 0, Parent = main })
@@ -293,8 +391,8 @@ function Library:CreateWindow(cfg)
     end)
 
     local tabList = New("Frame", {
-        Size = UDim2.new(1, 0, 1, -RAIL_PAD * 2), Position = UDim2.fromOffset(0, RAIL_PAD),
-        BackgroundTransparency = 1, Parent = railMenu,
+        Size = UDim2.fromOffset(RAIL_W, HEIGHT - 120), Position = UDim2.fromOffset(RAIL_X, 60),
+        BackgroundTransparency = 1, Parent = main,
     }, { New("UIListLayout", {
         Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder,
         HorizontalAlignment = Enum.HorizontalAlignment.Center,
@@ -306,7 +404,7 @@ function Library:CreateWindow(cfg)
     -- Live pulsing-ring animation for the circular tab buttons
     task.spawn(function()
         local clock = 0
-        while railMenu.Parent do
+        while tabList.Parent do
             clock += task.wait(0.03)
             local wave = (math.sin(clock * 2.6) + 1) * 0.5
             for _, t in ipairs(Window.Tabs) do
@@ -1097,7 +1195,8 @@ m1:AddSlider({ Name = "Field of view", Min = 70, Max = 120, Default = 70, Suffix
 m1:AddKeybind({ Name = "Zoom key", Default = Enum.KeyCode.V, Flag = "m_zoom" })
 local m2 = MGen:AddGroup("Interface", Icons.code, "Right")
 m2:AddColorPicker({ Name = "Accent color", Default = Theme.Accent, Flag = "m_accent" })
-m2:AddDropdown({ Name = "Theme", Items = { "Dark", "Darker", "Midnight", "Ocean" }, Flag = "m_theme" })
+m2:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy" }, Default = "Crimson",
+    Callback = function(v) Window:SetTheme(v) end, Flag = "m_theme" })
 m2:AddCheckbox({ Name = "Watermark", Default = true, Flag = "m_watermark" })
 m2:AddCheckbox({ Name = "Keybind list", Default = true, Flag = "m_keybinds" })
 m2:AddSlider({ Name = "Menu scale", Min = 50, Max = 150, Default = 100, Suffix = "%", Flag = "m_scale" })
