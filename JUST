@@ -159,7 +159,7 @@ local Themes = {
         GroupBoxBg    = Color3.fromRGB(8, 24, 28),
         WindowBg      = Color3.fromRGB(5, 14, 17),
     },
-    Green = {
+    Hacker = {
         Accent        = Color3.fromRGB(46, 204, 113),
         Text          = Color3.fromRGB(235, 255, 242),
         TextDisabled  = Color3.fromRGB(126, 168, 142),
@@ -299,6 +299,8 @@ function Library:CreateWindow(cfg)
     local uiScale = New("UIScale", { Scale = 1, Parent = main })
 
     local menuOpen, baseScale, menuAnimating = false, 1, false
+    local userScale, dpiScale = 1, 1
+    local function effScale() return baseScale * userScale * dpiScale end
     local function computeScale()
         local cam = workspace.CurrentCamera
         local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
@@ -306,7 +308,7 @@ function Library:CreateWindow(cfg)
     end
     local function fitToScreen()
         baseScale = computeScale()
-        if menuOpen and not menuAnimating then uiScale.Scale = baseScale end
+        if menuOpen and not menuAnimating then uiScale.Scale = effScale() end
     end
     local function setMenu(open)
         if menuOpen == open then return end
@@ -316,14 +318,14 @@ function Library:CreateWindow(cfg)
             baseScale = computeScale()
             main.Visible = true
             main.GroupTransparency = 1
-            uiScale.Scale = baseScale * 0.85
+            uiScale.Scale = effScale() * 0.85
             Tween(main, .6, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-            Tween(uiScale, .72, { Scale = baseScale }, Enum.EasingStyle.Back).Completed:Connect(function()
+            Tween(uiScale, .72, { Scale = effScale() }, Enum.EasingStyle.Back).Completed:Connect(function()
                 menuAnimating = false
             end)
         else
             Tween(main, .28, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            Tween(uiScale, .34, { Scale = baseScale * 0.85 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In).Completed:Connect(function()
+            Tween(uiScale, .34, { Scale = effScale() * 0.85 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In).Completed:Connect(function()
                 if not menuOpen then main.Visible = false; main.GroupTransparency = 0 end
                 menuAnimating = false
             end)
@@ -331,9 +333,59 @@ function Library:CreateWindow(cfg)
     end
     Window.SetMenu = setMenu
     fitToScreen()
-    uiScale.Scale = baseScale
+    uiScale.Scale = effScale()
     local camera = workspace.CurrentCamera
     if camera then camera:GetPropertyChangedSignal("ViewportSize"):Connect(fitToScreen) end
+
+    -- Menu scale (slider) and DPI scale (drop list) both resize the whole window
+    local function applyScale()
+        if menuOpen and not menuAnimating then Tween(uiScale, .25, { Scale = effScale() }, Enum.EasingStyle.Quint) end
+    end
+    function Window:SetMenuScale(pct) userScale = (tonumber(pct) or 100) / 100; applyScale() end
+    function Window:SetDpiScale(pct) dpiScale = (tonumber(pct) or 100) / 100; applyScale() end
+
+    -- Themed toast alerts (slide in from the right, then fade out)
+    local toastHolder = New("Frame", {
+        Name = "Toasts", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -18, 1, -18),
+        Size = UDim2.fromOffset(262, 320), BackgroundTransparency = 1, ZIndex = 50, Parent = gui,
+    }, {
+        New("UIListLayout", {
+            Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder,
+            HorizontalAlignment = Enum.HorizontalAlignment.Right,
+            VerticalAlignment = Enum.VerticalAlignment.Bottom,
+        }),
+    })
+    local toastOrder = 0
+    function Window:Notify(text, titleTxt)
+        toastOrder += 1
+        local wrap = New("Frame", {
+            Size = UDim2.fromOffset(262, 46), BackgroundTransparency = 1,
+            LayoutOrder = toastOrder, ZIndex = 50, Parent = toastHolder,
+        })
+        local card = New("CanvasGroup", {
+            Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(52, 0),
+            BackgroundColor3 = Theme.Button, GroupTransparency = 1, ZIndex = 50, Parent = wrap,
+        }, { Corner(10), Stroke(Theme.Accent, 0.35) })
+        New("Frame", {
+            Size = UDim2.fromOffset(4, 26), Position = UDim2.fromOffset(11, 10),
+            BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ZIndex = 51, Parent = card,
+        }, { Corner(2) })
+        Label({ Text = titleTxt or "Enabled", Font = Theme.FontBold, TextSize = 15, TextColor3 = Theme.Text,
+            Size = UDim2.new(1, -34, 0, 16), Position = UDim2.fromOffset(25, 7), ZIndex = 51, Parent = card })
+        Label({ Text = text, Font = Theme.Font, TextSize = 13, TextColor3 = Theme.TextDisabled,
+            Size = UDim2.new(1, -34, 0, 16), Position = UDim2.fromOffset(25, 25), ZIndex = 51, Parent = card })
+        local pop = New("UIScale", { Scale = 0.6, Parent = card })
+        Tween(pop, .4, { Scale = 1 }, Enum.EasingStyle.Back)
+        Tween(card, .3, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
+        Tween(card, .4, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Back)
+        task.delay(2.6, function()
+            if not card.Parent then return end
+            Tween(card, .3, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            Tween(card, .3, { Position = UDim2.fromOffset(52, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            task.wait(.34)
+            wrap:Destroy()
+        end)
+    end
 
     local CORNER = 18
     local function Panel(x, y, w, h, ox, oy, ew, eh, alpha, radius)
@@ -351,7 +403,7 @@ function Library:CreateWindow(cfg)
     -- Entire menu drawn as one rounded panel (more curved corners)
     local _, menuBg = Panel(0, 0, WIDTH, HEIGHT, 0, 0, 0, 0, 0.03, CORNER)
     local menuStroke = New("UIStroke", {
-        Color = Theme.Accent, Transparency = 0.5, Thickness = 2,
+        Color = Theme.Accent, Transparency = 0.82, Thickness = 2,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = menuBg,
     })
     -- Edge lightning: a bright band that chases around a rounded border (themed live)
@@ -382,17 +434,6 @@ function Library:CreateWindow(cfg)
         return g
     end
     makeGlow(menuStroke)
-
-    -- Pulsing glow around the menu's rounded corners
-    task.spawn(function()
-        local clock = 0
-        while main.Parent do
-            clock += task.wait(0.03)
-            local wave = (math.sin(clock * 2.0) + 1) * 0.5
-            menuStroke.Transparency = 0.25 + (1 - wave) * 0.35
-            menuStroke.Thickness = 2 + wave * 1.5
-        end
-    end)
 
     local currentTheme = "Crimson"
 
@@ -438,14 +479,35 @@ function Library:CreateWindow(cfg)
     end
     Window.Themes = Themes
 
-    -- Tabs sit in their own rounded bubble, spaced out vertically
+    -- Tabs sit in their own rounded bubble, spaced out vertically.
+    -- A profile bubble sits at the very top of the tab column, above the tabs.
     local RAIL_X, RAIL_W, RAIL_H = 6, 64, HEIGHT - 72
+    local PROFILE_SIZE = 44
     local tabBubbleStroke = Stroke(Theme.Border, 0.85)
     local tabBubble = New("Frame", {
         Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 60),
         BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.35, Parent = main,
     }, { Corner(18), tabBubbleStroke })
     makeGlow(tabBubbleStroke)
+
+    -- Profile picture in its own circular bubble at the top of the tab section
+    local profileStroke = Stroke(Theme.Accent, 0.55)
+    local profileBubble = New("Frame", {
+        Size = UDim2.fromOffset(PROFILE_SIZE, PROFILE_SIZE),
+        Position = UDim2.fromOffset(RAIL_X + (RAIL_W - PROFILE_SIZE) / 2, 66),
+        BackgroundColor3 = Theme.Button, Parent = main,
+    }, { Corner(100), profileStroke })
+    makeGlow(profileStroke)
+    local avatarImg = cfg.Avatar or Icons.avatar
+    local profilePic = New("ImageLabel", {
+        Size = UDim2.fromOffset(PROFILE_SIZE - 12, PROFILE_SIZE - 12), AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Theme.FrameActive, Image = avatarImg, Parent = profileBubble,
+    }, { Corner(100), Stroke(Theme.Accent, 0.4) })
+    if avatarImg == "rbxassetid://0" then
+        pcall(function()
+            profilePic.Image = Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
+        end)
+    end
 
     -- Pulsing glow around the tab bubble
     task.spawn(function()
@@ -464,24 +526,15 @@ function Library:CreateWindow(cfg)
 
     local title = cfg.Title or "URIEL"
 
-    -- Profile picture + title inside a bubble (top-left)
+    -- Title inside a bubble (top-left); the profile picture now lives in the tab column
     local titleStroke = Stroke(Theme.Accent, 0.55)
     local bubble = New("Frame", {
-        Size = UDim2.fromOffset(142, 42), Position = UDim2.fromOffset(80, 12),
+        Size = UDim2.fromOffset(112, 42), Position = UDim2.fromOffset(80, 12),
         BackgroundColor3 = Theme.Button, Parent = main,
     }, { Corner(21), titleStroke })
     makeGlow(titleStroke)
-    local av = New("ImageLabel", {
-        Size = UDim2.fromOffset(30, 30), Position = UDim2.fromOffset(6, 6),
-        BackgroundColor3 = Theme.FrameActive, Image = cfg.Avatar or Icons.avatar, Parent = bubble,
-    }, { Corner(100), Stroke(Theme.Accent, 0.4) })
-    if (cfg.Avatar or Icons.avatar) == "rbxassetid://0" then
-        pcall(function()
-            av.Image = Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
-        end)
-    end
-    Label({ Text = title, Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
-        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.fromOffset(96, 26), Position = UDim2.fromOffset(42, 8), Parent = bubble })
+    local titleLabel = Label({ Text = title, Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
+        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(16, 0), Parent = bubble })
 
     -- Travels the edge-lightning band around every themed border
     task.spawn(function()
@@ -493,9 +546,15 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    -- Shows only the tab the user is currently on
+    -- Shows only the tab the user is currently on (in its own bubble)
+    local tabTitleStroke = Stroke(Theme.Accent, 0.55)
+    local tabTitleBubble = New("Frame", {
+        Size = UDim2.fromOffset(230, 42), Position = UDim2.fromOffset(200, 12),
+        BackgroundColor3 = Theme.Button, Parent = main,
+    }, { Corner(21), tabTitleStroke })
+    makeGlow(tabTitleStroke)
     local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
-        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.fromOffset(200, 32), Position = UDim2.fromOffset(238, 16), Parent = main })
+        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(16, 0), Parent = tabTitleBubble })
 
     -- Search bar for the current tab (bigger, with a breathing glow)
     local searchStroke = Stroke()
@@ -539,7 +598,7 @@ function Library:CreateWindow(cfg)
         for _, d in ipairs(gui:GetDescendants()) do
             if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then applyFont(d, reg) end
         end
-        applyFont(title, bold)
+        applyFont(titleLabel, bold)
         applyFont(tabTitle, bold)
         applyFont(searchInput, reg)
     end
@@ -564,11 +623,14 @@ function Library:CreateWindow(cfg)
 
     local tabList = New("Frame", {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = tabBubble,
-    }, { New("UIListLayout", {
-        Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder,
-        HorizontalAlignment = Enum.HorizontalAlignment.Center,
-        VerticalAlignment = Enum.VerticalAlignment.Center,
-    }) })
+    }, {
+        New("UIListLayout", {
+            Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder,
+            HorizontalAlignment = Enum.HorizontalAlignment.Center,
+            VerticalAlignment = Enum.VerticalAlignment.Center,
+        }),
+        New("UIPadding", { PaddingTop = UDim.new(0, 56), PaddingBottom = UDim.new(0, 4) }),
+    })
     local order = 0
     local function nextOrder() order += 1 return order end
 
@@ -592,15 +654,21 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    -- "Green" theme only: scramble the text every 3 seconds
+    -- "Hacker" theme only: scramble the text (and tab icons) every 3 seconds
     task.spawn(function()
         while gui.Parent do
             task.wait(3)
-            if currentTheme == "Green" then
+            if currentTheme == "Hacker" then
                 local targets = {}
                 for _, d in ipairs(gui:GetDescendants()) do
                     if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
                         table.insert(targets, { obj = d, pos = d.Position, trans = d.TextTransparency })
+                    end
+                end
+                local icons = {}
+                for _, t in ipairs(Window.Tabs) do
+                    if t.IconLbl then
+                        table.insert(icons, { obj = t.IconLbl, pos = t.IconLbl.Position, trans = t.IconLbl.ImageTransparency, color = t.IconLbl.ImageColor3 })
                     end
                 end
                 for i = 1, 6 do
@@ -608,11 +676,21 @@ function Library:CreateWindow(cfg)
                         e.obj.Position = e.pos + UDim2.fromOffset(math.random(-2, 2), math.random(-1, 1))
                         e.obj.TextTransparency = (i % 2 == 0) and 0.45 or 0
                     end
+                    for _, e in ipairs(icons) do
+                        e.obj.Position = e.pos + UDim2.fromOffset(math.random(-3, 3), math.random(-3, 3))
+                        e.obj.ImageTransparency = (i % 2 == 0) and 0.5 or 0
+                        e.obj.ImageColor3 = (i % 2 == 0) and Color3.new(1, 1, 1) or e.color
+                    end
                     task.wait(0.03)
                 end
                 for _, e in ipairs(targets) do
                     e.obj.Position = e.pos
                     e.obj.TextTransparency = e.trans
+                end
+                for _, e in ipairs(icons) do
+                    e.obj.Position = e.pos
+                    e.obj.ImageTransparency = e.trans
+                    e.obj.ImageColor3 = e.color
                 end
             end
         end
@@ -735,7 +813,7 @@ function Library:CreateWindow(cfg)
 
     function Window:AddCategory(name)
         if order > 0 then
-            New("Frame", { Size = UDim2.fromOffset(RAIL_W, 14), BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = tabList })
+            New("Frame", { Size = UDim2.fromOffset(RAIL_W, 10), BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = tabList })
         end
     end
 
@@ -897,7 +975,11 @@ function Library:CreateWindow(cfg)
                         if o.Callback then task.spawn(o.Callback, v) end
                     end
                     function obj:Get() return state end
-                    sw.MouseButton1Click:Connect(function() obj:Set(not state) end)
+                    sw.MouseButton1Click:Connect(function()
+                        local nv = not state
+                        obj:Set(nv)
+                        if nv and Window.Notify then Window:Notify(o.Name, "Enabled") end
+                    end)
                     if state then
                         sw.BackgroundColor3 = Theme.Accent
                         knob.Position = UDim2.new(0, 28, 0.5, 0); knob.BackgroundColor3 = Theme.Text
@@ -1254,6 +1336,30 @@ function Library:CreateWindow(cfg)
         gui:Destroy()
     end
 
+    -- Launch loader: a huge "URIEL" splash on top of everything, shown for ~2 seconds
+    do
+        local splash = New("CanvasGroup", {
+            Name = "LaunchSplash", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+            Size = UDim2.fromOffset(640, 180), BackgroundTransparency = 1, GroupTransparency = 1,
+            ZIndex = 200, Parent = gui,
+        })
+        local splashScale = New("UIScale", { Scale = 0.55, Parent = splash })
+        local splashTitle = Label({ Text = "URIEL", Font = Theme.FontBold, TextSize = 100, TextColor3 = Theme.Accent,
+            TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
+            Size = UDim2.fromScale(1, 1), ZIndex = 201, Parent = splash })
+        New("UIStroke", { Color = Theme.Accent, Transparency = 0.25, Thickness = 2, Parent = splashTitle })
+        New("UIStroke", { Color = Theme.Accent, Transparency = 0.6, Thickness = 6, Parent = splashTitle })
+        New("UIGradient", { Color = glowSequence(Theme.Accent), Rotation = 0, Parent = splashTitle })
+        Tween(splash, 0.45, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
+        Tween(splashScale, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
+        task.delay(2, function()
+            Tween(splash, 0.5, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            Tween(splashScale, 0.5, { Scale = 1.2 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            task.wait(0.55)
+            splash:Destroy()
+        end)
+    end
+
     task.defer(function() setMenu(true) end)
 
     return Window
@@ -1412,7 +1518,8 @@ local menuG = UIGen:AddGroup("MENU", Icons.hammer, "Left", 300)
 menuG:AddCheckbox({ Name = "Open keybind list", Default = true, Flag = "ui_keybindlist" })
 menuG:AddCheckbox({ Name = "Custom cursor", Flag = "ui_cursor" })
 menuG:AddDropdown({ Name = "Notification side", Items = { "Left", "Right" }, Default = "Right", Flag = "ui_notifside" })
-menuG:AddDropdown({ Name = "DPI scale", Items = { "50%", "75%", "100%", "125%", "150%", "175%", "200%" }, Default = "100%", Flag = "ui_dpi" })
+menuG:AddDropdown({ Name = "DPI scale", Items = { "50%", "75%", "100%", "125%", "150%", "175%", "200%" }, Default = "100%", Flag = "ui_dpi",
+    Callback = function(v) Window:SetDpiScale(tonumber(string.match(v, "%d+")) or 100) end })
 menuG:AddSlider({ Name = "Corner radius", Min = 0, Max = 20, Default = 18, Flag = "ui_corner" })
 menuG:AddSlider({ Name = "Menu transparency", Min = 0, Max = 100, Default = 25, Suffix = "%", Flag = "ui_transparency" })
 menuG:AddSlider({ Name = "Background transparency", Min = 0, Max = 100, Default = 10, Suffix = "%", Flag = "ui_bgtransparency" })
@@ -1422,13 +1529,14 @@ menuG:AddButton({ Name = "Unload", Callback = function() Window:Destroy() end })
 -- INTERFACE group, placed directly below MENU
 local ifaceG = UIGen:AddGroup("INTERFACE", Icons.code, "Left", 260)
 ifaceG:AddColorPicker({ Name = "Accent color", Default = Theme.Accent, Flag = "m_accent" })
-ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Green" }, Default = "Crimson",
+ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker" }, Default = "Crimson",
     Callback = function(v) Window:SetTheme(v) end, Flag = "m_theme" })
 ifaceG:AddDropdown({ Name = "Font", Items = FONT_LIST, Default = "Museo",
     Callback = function(v) Window:SetFont(v) end, Flag = "m_font" })
 ifaceG:AddCheckbox({ Name = "Watermark", Default = true, Flag = "m_watermark" })
 ifaceG:AddCheckbox({ Name = "Keybind list", Default = true, Flag = "m_keybinds" })
-ifaceG:AddSlider({ Name = "Menu scale", Min = 50, Max = 150, Default = 100, Suffix = "%", Flag = "m_scale" })
+ifaceG:AddSlider({ Name = "Menu scale", Min = 50, Max = 150, Default = 100, Suffix = "%", Flag = "m_scale",
+    Callback = function(v) Window:SetMenuScale(v) end })
 ifaceG:AddLabel("Menu key: Insert")
 
 -- CONFIGURATION group (config manager ported from the URIEL/Obsidian config addon)
