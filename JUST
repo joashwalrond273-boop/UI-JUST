@@ -198,6 +198,19 @@ local Themes = {
         GroupBoxBg    = Color3.fromRGB(16, 8, 28),
         WindowBg      = Color3.fromRGB(8, 4, 16),
     },
+    Comic = {
+        Accent        = Color3.fromRGB(255, 205, 0),
+        Text          = Color3.fromRGB(26, 22, 30),
+        TextDisabled  = Color3.fromRGB(150, 142, 156),
+        Border        = Color3.fromRGB(28, 24, 34),
+        FrameInactive = Color3.fromRGB(250, 246, 236),
+        FrameActive   = Color3.fromRGB(255, 234, 190),
+        Button        = Color3.fromRGB(255, 214, 90),
+        ButtonHovered = Color3.fromRGB(255, 228, 130),
+        ButtonActive  = Color3.fromRGB(255, 198, 60),
+        GroupBoxBg    = Color3.fromRGB(255, 250, 240),
+        WindowBg      = Color3.fromRGB(255, 255, 250),
+    },
 }
 
 -- Fonts offered by the INTERFACE menu's "Font" drop list (bold is used for titles).
@@ -704,58 +717,83 @@ function Library:CreateWindow(cfg)
         Parent = main,
     })
 
-    -- "Cyberpunk" theme only: fling a blue paint splash across the menu every 3 seconds
+    -- Vivid paint palette used for the Cyberpunk splatters
+    local PAINT_COLORS = {
+        Color3.fromRGB(70, 150, 255),   -- blue
+        Color3.fromRGB(255, 70, 120),   -- magenta
+        Color3.fromRGB(80, 240, 255),   -- cyan
+        Color3.fromRGB(180, 90, 255),   -- purple
+        Color3.fromRGB(70, 255, 170),   -- mint
+        Color3.fromRGB(255, 210, 60),   -- yellow
+        Color3.fromRGB(255, 120, 60),   -- orange
+    }
+    local activeSplashes = {}
+
+    -- "Cyberpunk" theme only: fling a coloured paint splatter onto the menu every 3 seconds.
+    -- The paint stays; the oldest splatters are cleaned up so the UI never gets fully covered.
     local function spawnPaintSplash()
-        task.spawn(function()
-            local blue = Color3.fromRGB(70, 150, 255)
-            local root = New("Frame", {
-                Size = UDim2.fromOffset(1, 1),
+        local root = New("Frame", {
+            Size = UDim2.fromOffset(1, 1),
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromOffset(math.random(100, WIDTH - 100), math.random(70, HEIGHT - 70)),
+            BackgroundTransparency = 1,
+            Rotation = math.random(-45, 45),
+            ZIndex = 30,
+            Parent = splashLayer,
+        })
+        local scl = New("UIScale", { Scale = 1.5, Parent = root })
+        local c = PAINT_COLORS[math.random(#PAINT_COLORS)]
+
+        local function dot(dx, dy, size)
+            New("Frame", {
+                Size = UDim2.fromOffset(size, size),
                 AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromOffset(math.random(80, WIDTH - 80), math.random(50, HEIGHT - 50)),
-                BackgroundTransparency = 1,
+                Position = UDim2.fromOffset(dx, dy),
+                BackgroundColor3 = c,
+                BorderSizePixel = 0,
                 ZIndex = 30,
-                Parent = splashLayer,
-            })
-            local scl = New("UIScale", { Scale = 0.1, Parent = root })
+                Parent = root,
+            }, { Corner(100) })
+        end
 
-            local blobs = {}
-            local function blob(dx, dy, size, trans)
-                table.insert(blobs, New("Frame", {
-                    Size = UDim2.fromOffset(size, size),
-                    AnchorPoint = Vector2.new(0.5, 0.5),
-                    Position = UDim2.fromOffset(dx, dy),
-                    BackgroundColor3 = blue,
-                    BackgroundTransparency = trans,
-                    BorderSizePixel = 0,
-                    ZIndex = 30,
-                    Parent = root,
-                }, { Corner(100) }))
-            end
+        -- Irregular body: overlapping circles of random size give a torn, splattered edge
+        for _ = 1, 9 do
+            local a = math.random() * math.pi * 2
+            local d = math.random(0, 34)
+            dot(math.cos(a) * d, math.sin(a) * d, math.random(26, 64))
+        end
+        -- Satellite droplets thrown outward, smaller the further they land
+        for _ = 1, 14 do
+            local a = math.random() * math.pi * 2
+            local d = math.random(42, 120)
+            dot(math.cos(a) * d, math.sin(a) * d, math.clamp(22 - d * 0.1, 5, 22))
+        end
+        -- A few drips running downward
+        for _ = 1, math.random(2, 4) do
+            New("Frame", {
+                Size = UDim2.fromOffset(math.random(6, 12), math.random(34, 80)),
+                AnchorPoint = Vector2.new(0.5, 0),
+                Position = UDim2.fromOffset(math.random(-42, 42), 8),
+                BackgroundColor3 = c,
+                BorderSizePixel = 0,
+                ZIndex = 30,
+                Parent = root,
+            }, { Corner(100) })
+        end
 
-            -- main blob plus a few heavy drops
-            blob(0, 0, 88, 0.12)
-            blob(30, -20, 54, 0.24)
-            blob(-34, 16, 46, 0.2)
-            blob(10, 34, 40, 0.34)
-            blob(-24, -28, 34, 0.28)
-            -- scattered thin droplets that fly outward
-            for _ = 1, 7 do
-                local a = math.random() * math.pi * 2
-                local d = math.random(58, 100)
-                blob(math.cos(a) * d, math.sin(a) * d, math.random(8, 20), 0.3)
-            end
+        -- Splat-in: the blob lands oversized then snaps down, like paint hitting the surface
+        Tween(scl, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
 
-            Tween(scl, 0.4, { Scale = 1 }, Enum.EasingStyle.Back)
-            task.delay(0.45, function()
-                if not root.Parent then return end
-                Tween(scl, 0.95, { Scale = 1.3 })
-                for _, c in ipairs(blobs) do
-                    Tween(c, 0.95, { BackgroundTransparency = 1 })
+        table.insert(activeSplashes, root)
+        while #activeSplashes > 10 do
+            local old = table.remove(activeSplashes, 1)
+            if old and old.Parent then
+                for _, d in ipairs(old:GetDescendants()) do
+                    if d:IsA("Frame") then Tween(d, 1.2, { BackgroundTransparency = 1 }) end
                 end
-                task.wait(1.0)
-                root:Destroy()
-            end)
-        end)
+                task.delay(1.3, function() old:Destroy() end)
+            end
+        end
     end
 
     -- "Hacker" theme only: scramble the text (and tab icons) every 3 seconds
@@ -1716,7 +1754,7 @@ menuG:AddButton({ Name = "Unload", Callback = function() Window:Destroy() end })
 -- INTERFACE group, placed directly below MENU
 local ifaceG = UIGen:AddGroup("INTERFACE", Icons.code, "Left", 260)
 ifaceG:AddColorPicker({ Name = "Accent color", Default = Theme.Accent, Flag = "m_accent" })
-ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker", "Angel", "Cyberpunk" }, Default = "Crimson",
+ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker", "Angel", "Cyberpunk", "Comic" }, Default = "Crimson",
     Callback = function(v) Window:SetTheme(v) end, Flag = "m_theme" })
 ifaceG:AddDropdown({ Name = "Font", Items = FONT_LIST, Default = "Museo",
     Callback = function(v) Window:SetFont(v) end, Flag = "m_font" })
