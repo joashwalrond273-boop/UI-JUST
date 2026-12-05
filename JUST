@@ -615,7 +615,9 @@ function Library:CreateWindow(cfg)
         BackgroundColor3 = Theme.Button, Parent = main,
     }, { Corner(28), titleStroke })
     local titleLabel = Label({ Text = title, Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
-        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(16, 0), Parent = bubble })
+        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -42, 1, 0), Position = UDim2.fromOffset(34, 0), Parent = bubble })
+    Icon(Icons.crown, 18, Theme.Accent, {
+        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), Parent = bubble })
 
     -- Travels the edge-lightning band around every themed border
     task.spawn(function()
@@ -1022,7 +1024,7 @@ function Library:CreateWindow(cfg)
 
         local function layoutSubs()
             local n = #Tab.Subtabs
-            subBar.Visible = n > 0 and Window.CurrentTab == Tab
+            subBar.Visible = n > 1 and Window.CurrentTab == Tab
             for _, s in ipairs(Tab.Subtabs) do s.Button.Size = UDim2.new(1 / math.max(n, 1), 0, 1, 0) end
         end
 
@@ -1109,10 +1111,12 @@ function Library:CreateWindow(cfg)
                     New("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
                     New("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10) }),
                 })
+                G.Box, G.Holder, G.List = box, holder, list
                 local n = 0
                 local function row(h, text)
                     n += 1
                     local f = New("Frame", { Size = UDim2.new(1, 0, 0, h), BackgroundTransparency = 1, LayoutOrder = n, Parent = list })
+                    G.LastRow = f
                     if text and text ~= "" then
                         table.insert(Window.Searchables, { obj = f, text = string.lower(text), page = page })
                     end
@@ -1154,7 +1158,7 @@ function Library:CreateWindow(cfg)
                     sw.MouseButton1Click:Connect(function()
                         local nv = not state
                         obj:Set(nv)
-                        if nv and Window.Notify then Window:Notify(o.Name, "Enabled") end
+                        if nv and Window.Notify and o.Notify ~= false then Window:Notify(o.Name, "Enabled") end
                     end)
                     if state then
                         sw.BackgroundColor3 = Theme.Accent
@@ -1605,6 +1609,10 @@ function Library:CreateWindow(cfg)
     return Window
 end
 
+-- NOTE: the original Neverlose demo menu below is kept for reference but is
+-- disabled. The Obsidian compatibility layer at the end of this file builds the
+-- real menu when a script (e.g. URIEL) calls Library:CreateWindow().
+if false then
 local Window = Library:CreateWindow({
     Title = "URIEL",
     User  = "Barlas",
@@ -1976,5 +1984,680 @@ if readAutoload() then
         end)
     end)
 end
+
+end -- end of the disabled Neverlose demo menu
+
+--------------------------------------------------------------------------------
+-- Obsidian compatibility layer
+--------------------------------------------------------------------------------
+-- Lets scripts written against the Obsidian UI library (e.g. URIEL) run
+-- unchanged on top of the Neverlose engine: the Obsidian API is emulated here
+-- and rendered with the Neverlose visuals. The native Neverlose API is kept.
+
+Library = Library -- (guard against typos in older scripts)
+Library.Options = Library.Options or {}
+Library.Toggles = Library.Toggles or {}
+Library.Registry = Library.Registry or {}
+Library.Flags = Library.Flags or {}
+Library.KeybindFrame = Library.KeybindFrame or { Visible = false }
+Library.ShowCustomCursor = Library.ShowCustomCursor or false
+Library.ShowToggleFrameInKeybinds = false
+Library.ForceCheckbox = false
+Library.CornerRadius = Library.CornerRadius or 20
+Library.Font = Library.Font or Enum.Font.Fantasy
+Library.NotifySide = Library.NotifySide or "Right"
+Library._OnUnload = Library._OnUnload or {}
+
+Library.Scheme = Library.Scheme or {
+    FontColor        = Color3.fromRGB(216, 221, 233),
+    MainColor        = Color3.fromRGB(26, 42, 52),
+    AccentColor      = Color3.fromRGB(24, 224, 224),
+    BackgroundColor  = Color3.fromRGB(22, 35, 42),
+    OutlineColor     = Color3.fromRGB(11, 32, 36),
+    RedColor         = Color3.fromRGB(255, 70, 70),
+    DestructiveColor = Color3.fromRGB(255, 70, 70),
+    DarkColor        = Color3.fromRGB(15, 15, 15),
+    WhiteColor       = Color3.fromRGB(255, 255, 255),
+}
+
+-- lucide / Obsidian icon names -> Neverlose asset ids
+local OBSIDIAN_ICONS = {
+    ["layout-template"] = Icons.ad,       ["user"] = Icons.user,      ["user-round"] = Icons.user,
+    ["swords"] = Icons.dagger,            ["sword"] = Icons.dagger,   ["wind"] = Icons.feather,
+    ["drill"] = Icons.hammer,             ["hammer"] = Icons.hammer,  ["signpost"] = Icons.mouse,
+    ["binoculars"] = Icons.crosshairs,    ["scan-eye"] = Icons.crosshairs, ["crosshair"] = Icons.crosshairs,
+    ["sliders-horizontal"] = Icons.pallet,["palette"] = Icons.pallet, ["paintbrush"] = Icons.pallet,
+    ["settings"] = Icons.hammer,          ["wrench"] = Icons.hammer,  ["save"] = Icons.save,
+    ["shield"] = Icons.ghost,             ["ghost"] = Icons.ghost,    ["repeat"] = Icons.feather,
+    ["code"] = Icons.code,                ["crown"] = Icons.crown,    ["baby"] = Icons.baby,
+    ["axe"] = Icons.axe_battle,           ["megaphone"] = Icons.ad,
+}
+local function obsidianIcon(name)
+    if name == nil then return nil end
+    if typeof(name) == "string" and name:match("^rbxassetid://") then return name end
+    return OBSIDIAN_ICONS[name] or Icons.hammer
+end
+
+local function fireChanged(el, v)
+    for _, fn in ipairs(el._changed or {}) do
+        local ok, err = pcall(fn, v)
+        if not ok then warn("[obsidian] option callback error: " .. tostring(err)) end
+    end
+end
+
+---------------------------------------------------------------- Library API --
+function Library:AddToRegistry(instance, properties)
+    if instance then self.Registry[instance] = properties or {} end
+end
+
+function Library:UpdateColorsUsingRegistry()
+    local scheme = self.Scheme or {}
+    if typeof(scheme.AccentColor) == "Color3" then Theme.Accent = scheme.AccentColor end
+    if typeof(scheme.FontColor) == "Color3" then Theme.Text = scheme.FontColor end
+    if typeof(scheme.BackgroundColor) == "Color3" then
+        Theme.WindowBg = scheme.BackgroundColor
+        Theme.GroupBoxBg = scheme.BackgroundColor
+    end
+    if typeof(scheme.OutlineColor) == "Color3" then Theme.Border = scheme.OutlineColor end
+    for instance, properties in self.Registry do
+        if instance and instance.Parent then
+            for prop, key in properties do
+                local color = scheme[key]
+                if typeof(color) == "Color3" then
+                    pcall(function() instance[prop] = color end)
+                end
+            end
+        end
+    end
+end
+
+function Library:Notify(a, b)
+    local win = self.Window
+    if not (win and win.Notify) then return end
+    if typeof(a) == "table" then
+        win:Notify(tostring(a.Description or a.Content or ""), tostring(a.Title or a.Name or ""))
+    else
+        win:Notify(a, b)
+    end
+end
+
+function Library:SetNotifySide(side) self.NotifySide = side end
+function Library:SetDPIScale(n)
+    if self.Window and self.Window.SetDpiScale then self.Window:SetDpiScale(n) end
+end
+function Library:SetFont(font)
+    self.Font = font
+    if self.Window and self.Window.SetFont then
+        local name = typeof(font) == "EnumItem" and font.Name or tostring(font)
+        pcall(function() self.Window:SetFont(name) end)
+    end
+end
+function Library:SetBackgroundImage(value) self.BackgroundImage = value end
+function Library:SetIconModule(module) self.IconModule = module end
+function Library:OnUnload(fn)
+    if type(fn) == "function" then table.insert(self._OnUnload, fn) end
+end
+function Library:Unload()
+    for _, fn in ipairs(self._OnUnload) do pcall(fn) end
+    local win = self.Window
+    if win and win.Gui then pcall(function() win.Gui:Destroy() end) end
+end
+
+-------------------------------------------------------------- groupbox API --
+local function makeGroupbox(g, sub)
+    local GB = { _g = g }
+    Library:AddToRegistry(g.Box, { BackgroundColor3 = "BackgroundColor" })
+
+    local function register(key, el, isToggle)
+        if key ~= nil and key ~= "" then
+            Library.Options[key] = el
+            if isToggle then Library.Toggles[key] = el end
+        end
+        return el
+    end
+
+    local function wrap(raw, kind, o, holder)
+        local el = {}
+        el.Type = kind
+        el.Options = o or {}
+        el.Holder = holder
+        el._changed = {}
+        el.Destroyed = false
+        el.Value = (raw and raw.Get) and raw:Get() or nil
+
+        function el:Set(v, ...)
+            if raw and raw.Set then raw:Set(v, ...) end
+            self.Value = (raw and raw.Get) and raw:Get() or v
+        end
+        function el:Get() return (raw and raw.Get) and raw:Get() or self.Value end
+        function el:SetValue(v, ...) self:Set(v, ...) end
+        function el:GetValue() return self:Get() end
+        function el:OnChanged(fn) if type(fn) == "function" then table.insert(self._changed, fn) end end
+        function el:SetVisible(v) if self.Holder then self.Holder.Visible = v and true or false end end
+        function el:SetValues(vals) if raw and raw.Refresh then raw:Refresh(vals) end end
+        function el:SetText(t) if raw then raw.Text = t end end
+        function el:AddColorPicker(key, o2) return GB:AddColorPicker(key, o2) end
+        function el:AddKeyPicker(key, o2) return GB:AddKeyPicker(key, o2) end
+        return el
+    end
+
+    function GB:AddToggle(key, o)
+        o = o or {}
+        local el
+        local nv = g:AddCheckbox({
+            Name = o.Text or o.Name or key,
+            Default = o.Default and true or false,
+            Notify = false,
+            Flag = key,
+            Icon = o.Icon and obsidianIcon(o.Icon) or nil,
+            Callback = function(v) if el then el.Value = v; fireChanged(el, v) end end,
+        })
+        el = wrap(nv, "Toggle", o, g.LastRow)
+        el.Value = nv:Get()
+        if o.Callback then el:OnChanged(o.Callback) end
+        return register(key, el, true)
+    end
+    GB.AddCheckbox = GB.AddToggle
+
+    function GB:AddSlider(key, o)
+        o = o or {}
+        local el
+        local nv = g:AddSlider({
+            Name = o.Text or o.Name or key,
+            Min = o.Min or 0,
+            Max = o.Max or 100,
+            Default = o.Default,
+            Suffix = o.Suffix or "",
+            Decimals = o.Rounding or 0,
+            Flag = key,
+            Callback = function(v) if el then el.Value = v; fireChanged(el, v) end end,
+        })
+        el = wrap(nv, "Slider", o, g.LastRow)
+        el.Value = nv:Get()
+        if o.Callback then el:OnChanged(o.Callback) end
+        return register(key, el)
+    end
+
+    function GB:AddInput(key, o)
+        o = o or {}
+        local el
+        local nv = g:AddTextbox({
+            Name = o.Text or o.Name or key,
+            Default = o.Default or "",
+            Placeholder = o.Placeholder or "",
+            Flag = key,
+            Callback = function(v) if el then el.Value = v; fireChanged(el, v) end end,
+        })
+        el = wrap(nv, "Input", o, g.LastRow)
+        el.Value = nv:Get()
+        if o.Callback then el:OnChanged(o.Callback) end
+        return register(key, el)
+    end
+
+    local function addMultiDropdown(key, o, displays)
+        local screenGui = (Library.Window and Library.Window.Gui) or GetParentGui()
+        local holder = New("Frame", { Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1,
+            LayoutOrder = #g.List:GetChildren() + 1, Parent = g.List })
+        Label({ Text = o.Text or o.Name or key, TextColor3 = Theme.TextDisabled,
+            Size = UDim2.new(1, -135, 1, 0), Parent = holder })
+        local box = New("TextButton", { Size = UDim2.fromOffset(130, 20), Position = UDim2.new(1, -130, 0, 0),
+            BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = holder }, { Corner(8), Stroke() })
+        local pv = Label({ Text = "", TextColor3 = Theme.TextDisabled, ClipsDescendants = true,
+            Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(4, 0), Parent = box })
+        Label({ Text = "▼", TextSize = 9, TextXAlignment = Enum.TextXAlignment.Center,
+            Size = UDim2.fromOffset(14, 20), Position = UDim2.new(1, -17, 0, 0), Parent = box })
+        local popup = New("ScrollingFrame", { Visible = false, ZIndex = 50, Size = UDim2.fromOffset(130, 0),
+            BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.1, BorderSizePixel = 0, ScrollBarThickness = 2,
+            CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = screenGui },
+            { Corner(12), Stroke(), New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }) })
+
+        local el = {}
+        el.Type = "Dropdown"
+        el.Options = o
+        el.Holder = holder
+        el._changed = {}
+        el.Value = {}
+        local open = false
+
+        local function refreshDisplay()
+            local parts = {}
+            for _, d in ipairs(displays) do if el.Value[d] then table.insert(parts, d) end end
+            pv.Text = table.concat(parts, ", ")
+        end
+        local function build()
+            for _, c in ipairs(popup:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+            for i, d in ipairs(displays) do
+                local on = el.Value[d] and true or false
+                local b = New("TextButton", {
+                    Size = UDim2.new(1, 0, 0, 20), BackgroundColor3 = Theme.FrameActive,
+                    BackgroundTransparency = on and 0.3 or 1, AutoButtonColor = false, ZIndex = 51,
+                    Text = "  " .. d, Font = Theme.Font, TextSize = Theme.TextSize,
+                    TextColor3 = on and Theme.Text or Theme.TextDisabled,
+                    TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = i, Parent = popup,
+                })
+                b.MouseButton1Click:Connect(function()
+                    if el.Value[d] then el.Value[d] = nil else el.Value[d] = true end
+                    b.BackgroundTransparency = el.Value[d] and 0.3 or 1
+                    b.TextColor3 = el.Value[d] and Theme.Text or Theme.TextDisabled
+                    refreshDisplay()
+                    fireChanged(el, el.Value)
+                end)
+            end
+        end
+        function el:Close()
+            open = false
+            Tween(popup, .15, { Size = UDim2.fromOffset(130, 0) }).Completed:Connect(function() if not open then popup.Visible = false end end)
+        end
+        function el:Open()
+            open = true
+            build()
+            local ap = box.AbsolutePosition
+            popup.Position = UDim2.fromOffset(ap.X, ap.Y + 22)
+            popup.Visible = true
+            Tween(popup, .2, { Size = UDim2.fromOffset(130, math.min(#displays, 8) * 20) })
+        end
+        function el:Get() return self.Value end
+        function el:GetValue() return self.Value end
+        function el:SetValue(v)
+            local set = {}
+            if typeof(v) == "table" then
+                for k2, on2 in pairs(v) do if on2 then set[k2] = true end end
+            elseif typeof(v) == "string" and v ~= "" then
+                set[v] = true
+            end
+            self.Value = set
+            refreshDisplay()
+            if open then build() end
+            fireChanged(self, self.Value)
+        end
+        el.Set = el.SetValue
+        function el:OnChanged(fn) table.insert(self._changed, fn) end
+        function el:SetVisible(v) if self.Holder then self.Holder.Visible = v and true or false end end
+        function el:SetValues(vals)
+            displays = {}
+            for _, v2 in ipairs(vals or {}) do table.insert(displays, tostring(v2)) end
+            if open then build() end
+        end
+        box.MouseButton1Click:Connect(function() if open then el:Close() else el:Open() end end)
+        UserInputService.InputBegan:Connect(function(i)
+            if open and i.UserInputType == Enum.UserInputType.MouseButton1 then
+                local m, p, sz = i.Position, popup.AbsolutePosition, popup.AbsoluteSize
+                local bx = box.AbsolutePosition
+                local inPop = m.X >= p.X and m.X <= p.X + sz.X and m.Y >= p.Y and m.Y <= p.Y + sz.Y
+                local inBox = m.X >= bx.X and m.X <= bx.X + 130 and m.Y >= bx.Y and m.Y <= bx.Y + 20
+                if not inPop and not inBox then el:Close() end
+            end
+        end)
+        if o.Default ~= nil then el:SetValue(o.Default) else refreshDisplay() end
+        if o.Callback then el:OnChanged(o.Callback) end
+        return register(key, el)
+    end
+
+    function GB:AddDropdown(key, o)
+        o = o or {}
+        local values = o.Values or {}
+        local displays, valueByDisplay, displayByValue = {}, {}, {}
+        if #values > 0 then
+            for _, v in ipairs(values) do
+                local d = tostring(v)
+                table.insert(displays, d)
+                valueByDisplay[d] = v
+                displayByValue[v] = d
+            end
+        else
+            for k2, v in pairs(values) do
+                local d = tostring(k2)
+                table.insert(displays, d)
+                valueByDisplay[d] = v
+                displayByValue[v] = d
+            end
+            table.sort(displays)
+        end
+
+        if o.Multi then return addMultiDropdown(key, o, displays) end
+
+        local function mapValue(d)
+            if d == nil then return nil end
+            local v = valueByDisplay[d]
+            if v ~= nil then return v end
+            return d
+        end
+
+        local el
+        local nv = g:AddDropdown({
+            Name = o.Text or o.Name or key,
+            Items = displays,
+            Default = (o.Default ~= nil) and tostring(o.Default) or nil,
+            Flag = key,
+            Callback = function(d)
+                if not el then return end
+                local v = mapValue(d)
+                el.Value = v
+                fireChanged(el, v)
+            end,
+        })
+        el = wrap(nv, "Dropdown", o, g.LastRow)
+        el.Value = mapValue(nv:Get())
+        el.Set = function(self, v)
+            if v == nil and o.AllowNull then
+                nv:Set(nil)
+                self.Value = nil
+                fireChanged(self, nil)
+                return
+            end
+            local d = displayByValue[v]
+            if d == nil then d = (v ~= nil) and tostring(v) or nil end
+            nv:Set(d)
+        end
+        el.SetValue = el.Set
+        el.SetValues = function(self, vals)
+            displays, valueByDisplay, displayByValue = {}, {}, {}
+            for _, v2 in ipairs(vals or {}) do
+                local d = tostring(v2)
+                table.insert(displays, d)
+                valueByDisplay[d] = v2
+                displayByValue[v2] = d
+            end
+            nv:Refresh(displays)
+        end
+        if o.Callback then el:OnChanged(o.Callback) end
+        return register(key, el)
+    end
+
+    function GB:AddColorPicker(key, o)
+        o = o or {}
+        local el
+        local nv = g:AddColorPicker({
+            Name = o.Text or o.Title or key,
+            Default = o.Default or Color3.new(1, 1, 1),
+            Alpha = o.Alpha,
+            Flag = key,
+            Callback = function(c) if el then el.Value = c; fireChanged(el, c) end end,
+        })
+        el = wrap(nv, "ColorPicker", o, g.LastRow)
+        el.Value = nv:Get()
+        if o.Callback then el:OnChanged(o.Callback) end
+        return register(key, el)
+    end
+
+    function GB:AddKeyPicker(key, o)
+        o = o or {}
+        local defaultName = o.Default
+        local code
+        if defaultName then
+            local ok, resolved = pcall(function() return Enum.KeyCode[defaultName] end)
+            code = ok and resolved or nil
+        end
+        local nv = g:AddKeybind({
+            Name = o.Text or o.Name or key,
+            Default = code,
+            Flag = key,
+            Callback = function() end,
+        })
+        local el = {}
+        el.Type = "KeyPicker"
+        el.Options = o
+        el.Holder = g.LastRow
+        el._changed = {}
+        el.Value = defaultName
+        function el:Get() return self.Value end
+        function el:GetValue() return self.Value end
+        function el:Set(v)
+            self.Value = v
+            local kc
+            if v then local ok, r = pcall(function() return Enum.KeyCode[v] end); kc = ok and r or nil end
+            nv:Set(kc)
+            fireChanged(self, self.Value)
+        end
+        function el:SetValue(v) self:Set(v) end
+        function el:OnChanged(fn) table.insert(self._changed, fn) end
+        function el:SetVisible(v) if self.Holder then self.Holder.Visible = v and true or false end end
+        return register(key, el)
+    end
+
+    function GB:AddButton(a, b)
+        local text, cb
+        if typeof(a) == "table" then text = a.Text or a.Name; cb = a.Func or a.Callback
+        else text = a; cb = b end
+        return g:AddButton({ Name = tostring(text or ""), Callback = cb })
+    end
+
+    function GB:AddLabel(a, b)
+        local text, wrapFlag
+        if typeof(a) == "table" then text = a.Text; wrapFlag = a.DoesWrap
+        else text = a; wrapFlag = b end
+        local raw = g:AddLabel(tostring(text or ""))
+        local el = {}
+        el.Type = "Label"
+        el.Holder = g.LastRow
+        el.TextLabel = raw
+        el.Destroyed = false
+        el._changed = {}
+        el.Text = tostring(text or "")
+        function el:SetText(t) self.Text = t; if self.TextLabel then self.TextLabel.Text = t end end
+        function el:SetVisible(v) if self.Holder then self.Holder.Visible = v and true or false end end
+        function el:Get() return self.Text end
+        function el:OnChanged(fn) if type(fn) == "function" then table.insert(self._changed, fn) end end
+        function el:AddColorPicker(key, o2) return GB:AddColorPicker(key, o2) end
+        function el:AddKeyPicker(key, o2) return GB:AddKeyPicker(key, o2) end
+        return el
+    end
+
+    function GB:AddDivider() g:AddSeparator() end
+    GB.AddSeparator = GB.AddDivider
+
+    function GB:AddViewport(key, o)
+        o = o or {}
+        local height = o.Height or 200
+        local holder = New("Frame", { Size = UDim2.new(1, 0, 0, height + 26), BackgroundTransparency = 1,
+            LayoutOrder = #g.List:GetChildren() + 1, Parent = g.List })
+        Label({ Text = o.Text or key, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, 0, 0, 16), Parent = holder })
+        local frame = New("Frame", { Size = UDim2.new(1, 0, 1, -20), Position = UDim2.fromOffset(0, 20),
+            BackgroundColor3 = Theme.FrameInactive, BorderSizePixel = 0, Parent = holder }, { Corner(10), Stroke() })
+        local vp = New("ViewportFrame", { Size = UDim2.new(1, -8, 1, -8), Position = UDim2.fromOffset(4, 4),
+            BackgroundTransparency = 1, ImageTransparency = 1, Ambient = Color3.fromRGB(180, 180, 180),
+            LightColor = Color3.fromRGB(255, 255, 255), Parent = frame })
+        local world = New("WorldModel", { Parent = vp })
+        local camera = New("Camera", { Parent = vp })
+        camera.CFrame = CFrame.new(Vector3.new(0, 2, 8), Vector3.new(0, 0, 0))
+        vp.CurrentCamera = camera
+
+        local el = {}
+        el.Type = "Viewport"
+        el.Options = o
+        el.Holder = holder
+        el.Camera = camera
+        el.CurrentCamera = camera
+        el.Object = nil
+        el._changed = {}
+        function el:SetObject(obj, clone)
+            for _, c in ipairs(world:GetChildren()) do c:Destroy() end
+            if obj then
+                local inst = clone and obj:Clone() or obj
+                inst.Parent = world
+                self.Object = inst
+            end
+        end
+        function el:GetObject() return self.Object end
+        function el:OnChanged(fn) if type(fn) == "function" then table.insert(self._changed, fn) end end
+        function el:SetVisible(v) holder.Visible = v and true or false end
+        if o.Object then pcall(function() el:SetObject(o.Object, o.Clone) end) end
+        return register(key, el)
+    end
+
+    return GB
+end
+
+--------------------------------------------------------------- tabbox / tab --
+local function obsidianifyTabbox(sub, side)
+    local column = (side == "Right") and sub.Right or sub.Left
+    local strip = New("Frame", { Size = UDim2.new(1, 0, 0, 24), BackgroundTransparency = 1, LayoutOrder = -1000, Parent = column },
+        { New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }) })
+    local box = { _tabs = {}, _current = nil }
+
+    function box:_select(entry)
+        self._current = entry
+        for _, e in ipairs(self._tabs) do
+            if e.g and e.g.Holder then e.g.Holder.Visible = (e == entry) end
+            if e.btn then
+                e.btn.BackgroundTransparency = (e == entry) and 0.2 or 0.75
+                e.btn.TextColor3 = (e == entry) and Theme.Text or Theme.TextDisabled
+            end
+        end
+    end
+
+    function box:AddTab(tname, iconName)
+        local g = sub:AddGroup(tname or "", obsidianIcon(iconName), side)
+        local entry = { g = g, name = tname }
+        local btn = New("TextButton", {
+            Size = UDim2.fromOffset(96, 24), BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.75,
+            AutoButtonColor = false, Text = tostring(tname or ""), Font = Theme.Font, TextSize = Theme.TextSize,
+            TextColor3 = Theme.TextDisabled, LayoutOrder = #self._tabs + 1, Parent = strip,
+        }, { Corner(12), Stroke() })
+        btn.MouseButton1Click:Connect(function() box:_select(entry) end)
+        entry.btn = btn
+        table.insert(self._tabs, entry)
+        if self._current == nil then self:_select(entry) end
+        if self._current ~= entry and entry.g and entry.g.Holder then entry.g.Holder.Visible = false end
+        return makeGroupbox(g, sub)
+    end
+    return box
+end
+
+local function obsidianifyTab(Tab, Window, name)
+    local sub
+    local function getSub()
+        if not sub then sub = Tab:AddSubtab(name or "Main") end
+        return sub
+    end
+
+    function Tab:AddLeftGroupbox(gname, iconName)
+        local s = getSub()
+        return makeGroupbox(s:AddGroup(gname or "", obsidianIcon(iconName), "Left"), s)
+    end
+    function Tab:AddRightGroupbox(gname, iconName)
+        local s = getSub()
+        return makeGroupbox(s:AddGroup(gname or "", obsidianIcon(iconName), "Right"), s)
+    end
+    function Tab:AddGroupbox(opts)
+        opts = opts or {}
+        local side = (opts.Side == "Right") and "Right" or "Left"
+        local s = getSub()
+        return makeGroupbox(s:AddGroup(opts.Name or "", obsidianIcon(opts.IconName), side), s)
+    end
+    function Tab:AddLeftTabbox() return obsidianifyTabbox(getSub(), "Left") end
+    function Tab:AddRightTabbox() return obsidianifyTabbox(getSub(), "Right") end
+end
+
+------------------------------------------------------------------- dialogs --
+local function createDialog(Window, index, options)
+    options = options or {}
+    local gui = Window.Gui or GetParentGui()
+    local overlay = New("TextButton", { Name = "ObsidianDialog", Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.6, AutoButtonColor = false,
+        Text = "", ZIndex = 300, Parent = gui })
+    local cardScale = New("UIScale", { Scale = 0.9, Parent = overlay })
+    local card = New("CanvasGroup", { AnchorPoint = Vector2.new(.5, .5), Position = UDim2.fromScale(.5, .5),
+        Size = UDim2.fromOffset(340, 170), BackgroundColor3 = Theme.FrameInactive, ZIndex = 301, Parent = overlay },
+        { Corner(16), Stroke() })
+    New("UIScale", { Scale = 0.9, Parent = card })
+    Label({ Text = options.Title or "", Font = Theme.FontBold, TextSize = 16, TextColor3 = Theme.Text,
+        TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.new(1, -20, 0, 20),
+        Position = UDim2.fromOffset(10, 18), ZIndex = 302, Parent = card })
+    Label({ Text = options.Description or "", TextSize = 13, TextColor3 = Theme.TextDisabled, TextWrapped = true,
+        TextYAlignment = Enum.TextYAlignment.Top, Size = UDim2.new(1, -24, 1, -90),
+        Position = UDim2.fromOffset(12, 44), ZIndex = 302, Parent = card })
+
+    local dialog = { Overlay = overlay, Frame = card, Destroyed = false }
+    function dialog:Dismiss()
+        self.Destroyed = true
+        Tween(card, .2, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        Tween(overlay, .2, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+        task.delay(.25, function() overlay:Destroy() end)
+    end
+    function dialog:Show() overlay.Visible = true end
+
+    local btns = {}
+    for _, b in pairs(options.FooterButtons or {}) do table.insert(btns, b) end
+    table.sort(btns, function(a, b) return (a.Order or 0) < (b.Order or 0) end)
+    local n = math.max(#btns, 1)
+    local bw = math.min(150, (316 - (n + 1) * 6) / n)
+    for i, b in ipairs(btns) do
+        local bg = (b.Variant == "Destructive") and Color3.fromRGB(150, 40, 50)
+            or (b.Variant == "Ghost") and Theme.FrameInactive or Theme.Button
+        local btn = New("TextButton", {
+            Size = UDim2.fromOffset(bw, 32), Position = UDim2.fromOffset(12 + (i - 1) * (bw + 6), 120),
+            BackgroundColor3 = bg, AutoButtonColor = false, Text = tostring(b.Title or ""),
+            Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.Text, ZIndex = 302, Parent = card,
+        }, { Corner(10), Stroke() })
+        btn.MouseButton1Click:Connect(function()
+            if type(b.Callback) == "function" then
+                local ok, err = pcall(b.Callback, dialog)
+                if not ok then warn("[obsidian] dialog callback error: " .. tostring(err)) end
+            end
+        end)
+    end
+    Tween(cardScale, .35, { Scale = 1 }, Enum.EasingStyle.Back)
+    if options.AutoDismiss then
+        task.delay((options.AutoDismiss == true) and 6 or options.AutoDismiss, function()
+            if not dialog.Destroyed then dialog:Dismiss() end
+        end)
+    end
+    return dialog
+end
+
+------------------------------------------------------------ window override --
+local nativeCreateWindow = Library.CreateWindow
+
+function Library:CreateWindow(cfg)
+    cfg = cfg or {}
+    local Window = nativeCreateWindow(self, { Title = cfg.Title or "URIEL", User = cfg.Footer or "" })
+
+    Window.MainFrame = Window.Main
+    Library.Window = Window
+    Library.WindowContainer = Window.Main
+
+    if cfg.CornerRadius then Window.CornerRadius = cfg.CornerRadius; Library.CornerRadius = cfg.CornerRadius end
+    if cfg.NotifySide then self:SetNotifySide(cfg.NotifySide) end
+    if cfg.ShowCustomCursor ~= nil then Library.ShowCustomCursor = cfg.ShowCustomCursor end
+    Library:UpdateColorsUsingRegistry()
+
+    local nativeAddTab = Window.AddTab
+    function Window:AddTab(tabName, iconName)
+        local Tab = nativeAddTab(self, tabName, obsidianIcon(iconName))
+        obsidianifyTab(Tab, self, tabName)
+        return Tab
+    end
+
+    local nativeNotify = Window.Notify
+    function Window:Notify(a, b)
+        if typeof(a) == "table" then
+            nativeNotify(self, tostring(a.Description or a.Content or ""), tostring(a.Title or a.Name or ""))
+        else
+            nativeNotify(self, a, b)
+        end
+    end
+
+    function Window:IsOpen() return (self.Main and self.Main.Visible) and true or false end
+    function Window:SetCornerRadius(r) self.CornerRadius = r; Library.CornerRadius = r end
+    function Window:AddDialog(index, options) return createDialog(Window, index, options) end
+    function Window:Destroy() if self.Gui then self.Gui:Destroy() end end
+
+    return Window
+end
+
+-- Menu keybind (Obsidian style: a key NAME string). Falls back to Insert.
+UserInputService.InputBegan:Connect(function(input, gameProcessed)
+    if gameProcessed then return end
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then return end
+    local kp = Library.ToggleKeybind
+    local win = Library.Window
+    if kp and kp.Value and win and win.Main then
+        local ok, code = pcall(function() return Enum.KeyCode[kp.Value] end)
+        if ok and code and input.KeyCode == code then
+            win.SetMenu(not win:IsOpen())
+        end
+    end
+end)
 
 return Library
