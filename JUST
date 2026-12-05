@@ -219,12 +219,8 @@ function Library:CreateWindow(cfg)
     -- Entire menu drawn as one rounded panel (more curved corners)
     Panel(0, 0, WIDTH, HEIGHT, 0, 0, 0, 0, 0.03, CORNER)
 
-    -- Detached, floating tab rail: its own rounded card, inset to the right
-    local RAIL_X, RAIL_W = 14, 54
-    local rail = New("Frame", {
-        Size = UDim2.fromOffset(RAIL_W, HEIGHT - 28), Position = UDim2.fromOffset(RAIL_X, 14),
-        BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.1, BorderSizePixel = 0, Parent = main,
-    }, { Corner(22), Stroke(Theme.Border, 0.9) })
+    -- Tabs sit as a fully detached icon rail (no card/bubble of its own), nudged left
+    local RAIL_X, RAIL_W = 6, 54
 
     -- Faint divider under the header
     New("Frame", { Size = UDim2.fromOffset(WIDTH - 94, 1), Position = UDim2.fromOffset(80, 62), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.92, BorderSizePixel = 0, Parent = main })
@@ -290,9 +286,13 @@ function Library:CreateWindow(cfg)
     end)
 
     local tabList = New("Frame", {
-        Size = UDim2.fromOffset(RAIL_W, HEIGHT - 88), Position = UDim2.fromOffset(RAIL_X, 60),
+        Size = UDim2.fromOffset(RAIL_W, HEIGHT - 120), Position = UDim2.fromOffset(RAIL_X, 60),
         BackgroundTransparency = 1, Parent = main,
-    }, { New("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder, HorizontalAlignment = Enum.HorizontalAlignment.Center }) })
+    }, { New("UIListLayout", {
+        Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder,
+        HorizontalAlignment = Enum.HorizontalAlignment.Center,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+    }) })
     local order = 0
     local function nextOrder() order += 1 return order end
 
@@ -341,13 +341,49 @@ function Library:CreateWindow(cfg)
         Name = "MenuToggle",
         Size = UDim2.fromOffset(46, 46),
         AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0, 35, 0, 35),
+        Position = UDim2.new(0, 100, 0, 110),
         BackgroundColor3 = Theme.Button,
         AutoButtonColor = false,
         Text = "",
         Parent = gui,
     }, { Corner(100), Stroke(Theme.Accent, 0.35) })
     Icon(Icons.crown, 24, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = toggleBtn })
+    local tbStroke = toggleBtn:FindFirstChildOfClass("UIStroke")
+    local tbScale = New("UIScale", { Scale = 1, Parent = toggleBtn })
+
+    -- Halo behind the button, used for the touch "glow pulse"
+    local tbGlow = New("Frame", {
+        Name = "Glow", Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Theme.Accent,
+        BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, Parent = toggleBtn,
+    }, { Corner(100) })
+
+    local function pulse()
+        tbGlow.Size = UDim2.fromScale(0.85, 0.85)
+        tbGlow.BackgroundTransparency = 0.5
+        Tween(tbGlow, 0.55, { Size = UDim2.fromScale(2.1, 2.1), BackgroundTransparency = 1 }, Enum.EasingStyle.Quint)
+        if tbStroke then
+            tbStroke.Transparency = 0.05
+            tbStroke.Thickness = 2
+            Tween(tbStroke, 0.55, { Transparency = 0.35, Thickness = 1 }, Enum.EasingStyle.Quint)
+        end
+    end
+    toggleBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            pulse()
+        end
+    end)
+
+    -- Idle breathing animation so the button feels alive
+    task.spawn(function()
+        while toggleBtn.Parent do
+            Tween(tbScale, 1.3, { Scale = 1.07 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+            task.wait(1.3)
+            Tween(tbScale, 1.3, { Scale = 1 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+            task.wait(1.3)
+        end
+    end)
+
     toggleBtn.MouseEnter:Connect(function() Tween(toggleBtn, .15, { BackgroundColor3 = Theme.ButtonHovered }) end)
     toggleBtn.MouseLeave:Connect(function() Tween(toggleBtn, .15, { BackgroundColor3 = Theme.Button }) end)
 
@@ -377,7 +413,7 @@ function Library:CreateWindow(cfg)
 
     function Window:AddCategory(name)
         if order > 0 then
-            New("Frame", { Size = UDim2.fromOffset(64, 10), BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = tabList })
+            New("Frame", { Size = UDim2.fromOffset(RAIL_W, 6), BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = tabList })
         end
     end
 
