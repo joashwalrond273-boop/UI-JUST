@@ -198,18 +198,18 @@ local Themes = {
         GroupBoxBg    = Color3.fromRGB(16, 8, 28),
         WindowBg      = Color3.fromRGB(8, 4, 16),
     },
-    Comic = {
-        Accent        = Color3.fromRGB(228, 48, 54),
-        Text          = Color3.fromRGB(22, 20, 26),
-        TextDisabled  = Color3.fromRGB(150, 143, 152),
-        Border        = Color3.fromRGB(22, 20, 26),
-        FrameInactive = Color3.fromRGB(255, 250, 236),
-        FrameActive   = Color3.fromRGB(214, 228, 255),
-        Button        = Color3.fromRGB(255, 208, 60),
-        ButtonHovered = Color3.fromRGB(255, 226, 110),
-        ButtonActive  = Color3.fromRGB(246, 192, 40),
-        GroupBoxBg    = Color3.fromRGB(255, 252, 242),
-        WindowBg      = Color3.fromRGB(255, 255, 249),
+    Christmas = {
+        Accent        = Color3.fromRGB(214, 30, 40),
+        Text          = Color3.fromRGB(240, 246, 240),
+        TextDisabled  = Color3.fromRGB(148, 172, 152),
+        Border        = Color3.fromRGB(235, 245, 235),
+        FrameInactive = Color3.fromRGB(14, 40, 26),
+        FrameActive   = Color3.fromRGB(24, 66, 42),
+        Button        = Color3.fromRGB(20, 56, 36),
+        ButtonHovered = Color3.fromRGB(32, 82, 52),
+        ButtonActive  = Color3.fromRGB(44, 104, 66),
+        GroupBoxBg    = Color3.fromRGB(10, 32, 20),
+        WindowBg      = Color3.fromRGB(6, 20, 13),
     },
 }
 
@@ -710,113 +710,61 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    -- "Comic" theme overlay: Ben-Day halftone dots plus bold ink action lines
-    local comicLayer = New("Frame", {
-        Name = "ComicFX", Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, ZIndex = 2, Parent = main,
+    -- "Christmas" theme overlay: candy canes leaning against the left and right edges
+    local caneLayer = New("Frame", {
+        Name = "CandyCanes", Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, ZIndex = 25, Parent = main,
     })
-    do
-        local ink = Color3.fromRGB(24, 22, 28)
-        local SP = 36
-        for gy = 0, math.floor(HEIGHT / SP) do
-            for gx = 0, math.floor(WIDTH / SP) do
-                New("Frame", {
-                    Size = UDim2.fromOffset(4, 4),
-                    AnchorPoint = Vector2.new(0.5, 0.5),
-                    Position = UDim2.fromOffset(gx * SP + (gy % 2 == 0 and 0 or SP / 2), gy * SP),
-                    BackgroundColor3 = ink, BackgroundTransparency = 0.84,
-                    BorderSizePixel = 0, ZIndex = 2, Parent = comicLayer,
-                }, { Corner(100) })
-            end
-        end
-        -- bold ink action lines streaking in from each corner
-        for _, l in ipairs({
-            { Vector2.new(0, 0), 38 }, { Vector2.new(1, 0), -38 },
-            { Vector2.new(0, 1), -38 }, { Vector2.new(1, 1), 38 },
-        }) do
+
+    -- A candy-cane rod: a rounded bar painted with diagonal red-and-white stripes
+    local function candyBar(parent, w, h, px, py)
+        local bar = New("Frame", {
+            Size = UDim2.fromOffset(w, h),
+            Position = UDim2.fromOffset(px, py),
+            BackgroundColor3 = Color3.fromRGB(250, 248, 245),
+            BorderSizePixel = 0, ClipsDescendants = true, Parent = parent,
+        }, { Corner(math.min(w, h) * 0.5) })
+        local step = 14
+        for i = -1, math.ceil((h + w) / step) + 1 do
             New("Frame", {
-                Size = UDim2.fromOffset(340, 3),
-                AnchorPoint = l[1],
-                Position = UDim2.fromScale(l[1].X, l[1].Y),
-                BackgroundColor3 = ink, BackgroundTransparency = 0.62,
-                Rotation = l[2], BorderSizePixel = 0, ZIndex = 2, Parent = comicLayer,
+                Size = UDim2.fromOffset(w + h, 7),
+                Position = UDim2.fromOffset(-h / 2, i * step),
+                BackgroundColor3 = Color3.fromRGB(214, 30, 40),
+                BorderSizePixel = 0, Rotation = -35, Parent = bar,
             })
         end
+        return bar
     end
+
+    local function makeCandyCane(x, y, hookDir)
+        local cane = New("Frame", {
+            Size = UDim2.fromOffset(1, 1), Position = UDim2.fromOffset(x, y),
+            BackgroundTransparency = 1, Parent = caneLayer,
+        })
+        candyBar(cane, 16, 126, 0, 14)                                    -- straight rod
+        candyBar(cane, 34, 16, hookDir > 0 and 0 or -18, 0)               -- top of the hook
+        candyBar(cane, 16, 30, hookDir > 0 and 18 or -18, 0)              -- short down-stroke
+    end
+
+    makeCandyCane(2, HEIGHT / 2 - 78, 1)
+    makeCandyCane(WIDTH - 17, HEIGHT / 2 - 78, -1)
 
     task.spawn(function()
         while gui.Parent do
-            comicLayer.Visible = (currentTheme == "Comic")
+            caneLayer.Visible = (currentTheme == "Christmas")
             task.wait(0.2)
         end
     end)
 
-    -- "Cyberpunk" theme only: blue paint drips running straight down off the "URIEL" title
-    local DRIP_BLUE = Color3.fromRGB(40, 130, 255)
-    local dripLayer = New("Frame", {
-        Name = "TitleDrips", Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 20, Parent = main,
-    })
-    local activeDrips = {}
-    local function spawnTitleDrip()
-        local w = math.random(4, 7)
-        local len = math.random(70, 190)
-        local streak = New("Frame", {
-            Size = UDim2.fromOffset(w, 0),
-            Position = UDim2.fromOffset(math.random(88, 184), 52),   -- along the title bubble's width
-            AnchorPoint = Vector2.new(0.5, 0),
-            BackgroundColor3 = DRIP_BLUE, BorderSizePixel = 0, ZIndex = 20, Parent = dripLayer,
-        }, {
-            Corner(100),
-            New("UIGradient", {
-                Rotation = 90,
-                Color = ColorSequence.new(DRIP_BLUE:Lerp(Color3.new(0, 0, 0), 0.3), DRIP_BLUE),
-            }),
-        })
-        -- Bulb of paint that rides the tip of the run
-        New("Frame", {
-            Size = UDim2.fromOffset(w + 4, w + 4),
-            Position = UDim2.new(0.5, 0, 1, 0), AnchorPoint = Vector2.new(0.5, 0.5),
-            BackgroundColor3 = DRIP_BLUE, BorderSizePixel = 0, ZIndex = 20, Parent = streak,
-        }, { Corner(100) })
-
-        Tween(streak, len / 120, { Size = UDim2.fromOffset(w, len) }, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
-
-        table.insert(activeDrips, streak)
-        while #activeDrips > 14 do
-            local old = table.remove(activeDrips, 1)
-            if old and old.Parent then
-                for _, d in ipairs(old:GetDescendants()) do
-                    if d:IsA("Frame") then Tween(d, 1, { BackgroundTransparency = 1 }) end
-                end
-                Tween(old, 1, { BackgroundTransparency = 1 })
-                task.delay(1.1, function() old:Destroy() end)
-            end
-        end
-    end
-
-    task.spawn(function()
-        while gui.Parent do
-            task.wait(math.random(15, 30) / 10)   -- a fresh drip every 1.5 - 3.0s
-            if currentTheme == "Cyberpunk" then
-                spawnTitleDrip()
-            elseif #activeDrips > 0 then
-                -- leaving Cyberpunk: wash the drips away
-                for _, s in ipairs(activeDrips) do
-                    if s.Parent then
-                        for _, d in ipairs(s:GetDescendants()) do
-                            if d:IsA("Frame") then Tween(d, 0.6, { BackgroundTransparency = 1 }) end
-                        end
-                        Tween(s, 0.6, { BackgroundTransparency = 1 })
-                        task.delay(0.7, function() s:Destroy() end)
-                    end
-                end
-                activeDrips = {}
-            end
-        end
-    end)
-
     -- "Hacker" theme only: scramble the text (and tab icons) every 3 seconds
+    local function binaryLike(s)
+        local out = {}
+        for i = 1, #s do
+            local ch = string.sub(s, i, i)
+            out[i] = (ch == " ") and " " or tostring(math.random(0, 1))
+        end
+        return table.concat(out)
+    end
     task.spawn(function()
         while gui.Parent do
             task.wait(3)
@@ -824,7 +772,7 @@ function Library:CreateWindow(cfg)
                 local targets = {}
                 for _, d in ipairs(gui:GetDescendants()) do
                     if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
-                        table.insert(targets, { obj = d, pos = d.Position, trans = d.TextTransparency })
+                        table.insert(targets, { obj = d, pos = d.Position, trans = d.TextTransparency, text = d.Text, isBox = d:IsA("TextBox") })
                     end
                 end
                 local icons = {}
@@ -837,6 +785,9 @@ function Library:CreateWindow(cfg)
                     for _, e in ipairs(targets) do
                         e.obj.Position = e.pos + UDim2.fromOffset(math.random(-2, 2), math.random(-1, 1))
                         e.obj.TextTransparency = (i % 2 == 0) and 0.45 or 0
+                        if not e.isBox then
+                            e.obj.Text = binaryLike(e.text)
+                        end
                     end
                     for _, e in ipairs(icons) do
                         e.obj.Position = e.pos + UDim2.fromOffset(math.random(-3, 3), math.random(-3, 3))
@@ -848,6 +799,9 @@ function Library:CreateWindow(cfg)
                 for _, e in ipairs(targets) do
                     e.obj.Position = e.pos
                     e.obj.TextTransparency = e.trans
+                    if not e.isBox then
+                        e.obj.Text = e.text
+                    end
                 end
                 for _, e in ipairs(icons) do
                     e.obj.Position = e.pos
@@ -1796,7 +1750,7 @@ menuG:AddButton({ Name = "Unload", Callback = function() Window:Destroy() end })
 -- INTERFACE group, placed directly below MENU
 local ifaceG = UIGen:AddGroup("INTERFACE", Icons.code, "Left", 260)
 ifaceG:AddColorPicker({ Name = "Accent color", Default = Theme.Accent, Flag = "m_accent" })
-ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker", "Angel", "Cyberpunk", "Comic" }, Default = "Crimson",
+ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker", "Angel", "Cyberpunk", "Christmas" }, Default = "Crimson",
     Callback = function(v) Window:SetTheme(v) end, Flag = "m_theme" })
 ifaceG:AddDropdown({ Name = "Font", Items = FONT_LIST, Default = "Museo",
     Callback = function(v) Window:SetFont(v) end, Flag = "m_font" })
