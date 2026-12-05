@@ -172,6 +172,32 @@ local Themes = {
         GroupBoxBg    = Color3.fromRGB(8, 26, 15),
         WindowBg      = Color3.fromRGB(5, 15, 9),
     },
+    Angel = {
+        Accent        = Color3.fromRGB(212, 175, 55),
+        Text          = Color3.fromRGB(38, 38, 48),
+        TextDisabled  = Color3.fromRGB(140, 140, 155),
+        Border        = Color3.fromRGB(255, 255, 255),
+        FrameInactive = Color3.fromRGB(228, 228, 236),
+        FrameActive   = Color3.fromRGB(212, 212, 224),
+        Button        = Color3.fromRGB(238, 238, 245),
+        ButtonHovered = Color3.fromRGB(224, 224, 234),
+        ButtonActive  = Color3.fromRGB(208, 208, 222),
+        GroupBoxBg    = Color3.fromRGB(248, 248, 252),
+        WindowBg      = Color3.fromRGB(255, 255, 255),
+    },
+    Cyberpunk = {
+        Accent        = Color3.fromRGB(255, 40, 160),
+        Text          = Color3.fromRGB(240, 235, 255),
+        TextDisabled  = Color3.fromRGB(150, 120, 185),
+        Border        = Color3.fromRGB(90, 240, 255),
+        FrameInactive = Color3.fromRGB(22, 12, 38),
+        FrameActive   = Color3.fromRGB(40, 20, 64),
+        Button        = Color3.fromRGB(28, 14, 48),
+        ButtonHovered = Color3.fromRGB(46, 22, 74),
+        ButtonActive  = Color3.fromRGB(64, 30, 100),
+        GroupBoxBg    = Color3.fromRGB(16, 8, 28),
+        WindowBg      = Color3.fromRGB(8, 4, 16),
+    },
 }
 
 -- Fonts offered by the INTERFACE menu's "Font" drop list (bold is used for titles).
@@ -574,7 +600,7 @@ function Library:CreateWindow(cfg)
     -- Search bar for the current tab (bigger, with a breathing glow)
     local searchStroke = Stroke()
     local searchFrame = New("Frame", {
-        Size = UDim2.fromOffset(340, 42), Position = UDim2.fromOffset(WIDTH - 354, 12),
+        Size = UDim2.fromOffset(340, 42), Position = UDim2.fromOffset(WIDTH - 404, 12),
         BackgroundColor3 = Theme.FrameInactive, Parent = main,
     }, { Corner(28), searchStroke })
     New("Frame", { Size = UDim2.fromOffset(13, 13), Position = UDim2.fromOffset(15, 15),
@@ -738,6 +764,23 @@ function Library:CreateWindow(cfg)
             end
         end
         dragArea.InputBegan:Connect(begin)
+
+        -- Move handle sitting just to the right of the search bar (drag here to move the script)
+        local moveHandle = New("TextButton", {
+            Name = "MoveHandle", Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(WIDTH - 56, 12),
+            BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = main,
+        }, { Corner(14), Stroke() })
+        local moveGlyph = New("Frame", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Parent = moveHandle })
+        for _, d in ipairs({ { 0, -9, 0 }, { 9, 0, 90 }, { 0, 9, 180 }, { -9, 0, 270 } }) do
+            Label({ Text = "▲", TextSize = 11, TextColor3 = Theme.Text, TextXAlignment = Enum.TextXAlignment.Center,
+                TextYAlignment = Enum.TextYAlignment.Center, Size = UDim2.fromOffset(12, 12),
+                AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) + UDim2.fromOffset(d[1], d[2]),
+                Rotation = d[3], Parent = moveGlyph })
+        end
+        moveHandle.InputBegan:Connect(begin)
+        moveHandle.MouseEnter:Connect(function() Tween(moveHandle, .2, { BackgroundColor3 = Theme.FrameActive }, Enum.EasingStyle.Quint) end)
+        moveHandle.MouseLeave:Connect(function() Tween(moveHandle, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end)
         UserInputService.InputChanged:Connect(function(input)
             if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 local d = input.Position - dragStart
@@ -1016,11 +1059,18 @@ function Library:CreateWindow(cfg)
                         Size = UDim2.fromOffset(92, 4), Position = UDim2.new(1, -130, 0, 6),
                         BackgroundColor3 = Theme.FrameActive, AutoButtonColor = false, Text = "", Parent = r,
                     }, { Corner(5) })
-                    local fill = New("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = bar }, { Corner(5) })
+                    local fillGlow = Stroke(Theme.Accent, 0.55); fillGlow.Thickness = 3
+                    local fill = New("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = bar }, { Corner(5), fillGlow })
+                    local grabGlow = Stroke(Theme.Accent, 0.35); grabGlow.Thickness = 3
                     local grab = New("Frame", {
                         Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, -2, 0.5, 0),
                         BackgroundColor3 = Theme.Accent, Parent = bar,
-                    }, { Corner(6) })
+                    }, { Corner(6), grabGlow })
+                    -- Soft halo that travels with the knob for a glowing look
+                    New("Frame", {
+                        Size = UDim2.fromScale(2.1, 2.1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+                        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.78, BorderSizePixel = 0, ZIndex = 0, Parent = grab,
+                    }, { Corner(100) })
                     local box = New("Frame", {
                         Size = UDim2.fromOffset(30, 17), Position = UDim2.new(1, -30, 0, 1),
                         BackgroundColor3 = Theme.FrameInactive, Parent = r,
@@ -1601,7 +1651,7 @@ menuG:AddButton({ Name = "Unload", Callback = function() Window:Destroy() end })
 -- INTERFACE group, placed directly below MENU
 local ifaceG = UIGen:AddGroup("INTERFACE", Icons.code, "Left", 260)
 ifaceG:AddColorPicker({ Name = "Accent color", Default = Theme.Accent, Flag = "m_accent" })
-ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker" }, Default = "Crimson",
+ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker", "Angel", "Cyberpunk" }, Default = "Crimson",
     Callback = function(v) Window:SetTheme(v) end, Flag = "m_theme" })
 ifaceG:AddDropdown({ Name = "Font", Items = FONT_LIST, Default = "Museo",
     Callback = function(v) Window:SetFont(v) end, Flag = "m_font" })
