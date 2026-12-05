@@ -159,6 +159,19 @@ local Themes = {
         GroupBoxBg    = Color3.fromRGB(8, 24, 28),
         WindowBg      = Color3.fromRGB(5, 14, 17),
     },
+    Green = {
+        Accent        = Color3.fromRGB(46, 204, 113),
+        Text          = Color3.fromRGB(235, 255, 242),
+        TextDisabled  = Color3.fromRGB(126, 168, 142),
+        Border        = Color3.fromRGB(170, 240, 195),
+        FrameInactive = Color3.fromRGB(10, 30, 18),
+        FrameActive   = Color3.fromRGB(18, 48, 30),
+        Button        = Color3.fromRGB(13, 36, 22),
+        ButtonHovered = Color3.fromRGB(20, 54, 34),
+        ButtonActive  = Color3.fromRGB(28, 72, 46),
+        GroupBoxBg    = Color3.fromRGB(8, 26, 15),
+        WindowBg      = Color3.fromRGB(5, 15, 9),
+    },
 }
 
 -- Fonts offered by the INTERFACE menu's "Font" drop list (bold is used for titles).
@@ -268,7 +281,9 @@ function Library:CreateWindow(cfg)
     })
     Window.Gui = gui
 
-    local WIDTH, HEIGHT = 760, 500
+    local WIDTH, HEIGHT = 840, 500
+    local CONTENT_W = WIDTH - 94
+    local COL_W = math.floor((CONTENT_W - 8) / 2)
 
     local main = New("CanvasGroup", {
         Name = "Main",
@@ -336,20 +351,45 @@ function Library:CreateWindow(cfg)
     -- Entire menu drawn as one rounded panel (more curved corners)
     local _, menuBg = Panel(0, 0, WIDTH, HEIGHT, 0, 0, 0, 0, 0.03, CORNER)
     local menuStroke = New("UIStroke", {
-        Color = Theme.Accent, Transparency = 0.55, Thickness = 1.5,
+        Color = Theme.Accent, Transparency = 0.5, Thickness = 2,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = menuBg,
     })
+    -- Edge lightning: a bright band chases around the entire menu border
+    local function glowSequence(accent)
+        return ColorSequence.new({
+            ColorSequenceKeypoint.new(0.00, accent),
+            ColorSequenceKeypoint.new(0.42, accent),
+            ColorSequenceKeypoint.new(0.50, accent:Lerp(Color3.new(1, 1, 1), 0.75)),
+            ColorSequenceKeypoint.new(0.58, accent),
+            ColorSequenceKeypoint.new(1.00, accent),
+        })
+    end
+    local menuGlow = New("UIGradient", {
+        Rotation = 0,
+        Color = glowSequence(Theme.Accent),
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0.00, 0.7),
+            NumberSequenceKeypoint.new(0.42, 0.7),
+            NumberSequenceKeypoint.new(0.50, 0.0),
+            NumberSequenceKeypoint.new(0.58, 0.7),
+            NumberSequenceKeypoint.new(1.00, 0.7),
+        }),
+        Parent = menuStroke,
+    })
 
-    -- Pulsing glow around the menu's rounded corners
+    -- Pulsing glow + traveling edge lightning around the menu's rounded corners
     task.spawn(function()
         local clock = 0
         while main.Parent do
             clock += task.wait(0.03)
             local wave = (math.sin(clock * 2.0) + 1) * 0.5
-            menuStroke.Transparency = 0.35 + (1 - wave) * 0.5
-            menuStroke.Thickness = 1.5 + wave * 1.5
+            menuStroke.Transparency = 0.25 + (1 - wave) * 0.35
+            menuStroke.Thickness = 2 + wave * 1.5
+            menuGlow.Rotation = (clock * 120) % 360
         end
     end)
+
+    local currentTheme = "Crimson"
 
     -- Swap the whole palette live (rebuilds colours on every existing element)
     local function recolorInstance(inst, map)
@@ -376,6 +416,7 @@ function Library:CreateWindow(cfg)
     function Window:SetTheme(name)
         local t = Themes[name]
         if not t then return end
+        currentTheme = name
         local map = {}
         for _, k in ipairs(THEME_COLOR_KEYS) do
             local oldC, newC = Theme[k], t[k]
@@ -387,16 +428,30 @@ function Library:CreateWindow(cfg)
         for _, k in ipairs(THEME_COLOR_KEYS) do
             if t[k] then Theme[k] = t[k] end
         end
+        menuGlow.Color = glowSequence(Theme.Accent)
         for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
     end
     Window.Themes = Themes
 
     -- Tabs sit in their own rounded bubble, spaced out vertically
     local RAIL_X, RAIL_W, RAIL_H = 6, 64, HEIGHT - 72
+    local tabBubbleStroke = Stroke(Theme.Border, 0.85)
     local tabBubble = New("Frame", {
         Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 60),
         BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.35, Parent = main,
-    }, { Corner(18), Stroke(Theme.Border, 0.85) })
+    }, { Corner(18), tabBubbleStroke })
+
+    -- Pulsing glow around the tab bubble
+    task.spawn(function()
+        local clock = 0
+        while tabBubble.Parent do
+            clock += task.wait(0.03)
+            local wave = (math.sin(clock * 2.2) + 1) * 0.5
+            tabBubbleStroke.Transparency = 0.4 + (1 - wave) * 0.5
+            tabBubbleStroke.Thickness = 1 + wave * 1.5
+            tabBubble.BackgroundTransparency = 0.35 - wave * 0.12
+        end
+    end)
 
     -- Faint divider under the header
     New("Frame", { Size = UDim2.fromOffset(WIDTH - 94, 1), Position = UDim2.fromOffset(80, 62), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.92, BorderSizePixel = 0, Parent = main })
@@ -461,6 +516,7 @@ function Library:CreateWindow(cfg)
 
     Window.Searchables = {}
     Window.SearchQuery = ""
+    Window.Elements = {}
     local function runSearch()
         local q = (Window.SearchQuery or ""):lower()
         local page = Window.CurrentTab and Window.CurrentTab.Current and Window.CurrentTab.Current.Page
@@ -501,6 +557,32 @@ function Library:CreateWindow(cfg)
                         t.Ring.Transparency = 0.75 + wave * 0.15
                         t.Ring.Thickness = 1.5
                     end
+                end
+            end
+        end
+    end)
+
+    -- "Green" theme only: scramble the text every 3 seconds
+    task.spawn(function()
+        while gui.Parent do
+            task.wait(3)
+            if currentTheme == "Green" then
+                local targets = {}
+                for _, d in ipairs(gui:GetDescendants()) do
+                    if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
+                        table.insert(targets, { obj = d, pos = d.Position, trans = d.TextTransparency })
+                    end
+                end
+                for i = 1, 6 do
+                    for _, e in ipairs(targets) do
+                        e.obj.Position = e.pos + UDim2.fromOffset(math.random(-2, 2), math.random(-1, 1))
+                        e.obj.TextTransparency = (i % 2 == 0) and 0.45 or 0
+                    end
+                    task.wait(0.03)
+                end
+                for _, e in ipairs(targets) do
+                    e.obj.Position = e.pos
+                    e.obj.TextTransparency = e.trans
                 end
             end
         end
@@ -695,12 +777,12 @@ function Library:CreateWindow(cfg)
             local page = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = fade })
             local function column(x)
                 return New("ScrollingFrame", {
-                    Size = UDim2.fromOffset(329, 377), Position = UDim2.fromOffset(x, 0),
+                    Size = UDim2.fromOffset(COL_W, 377), Position = UDim2.fromOffset(x, 0),
                     BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
                     CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = page,
                 }, { New("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }) })
             end
-            Sub.Left, Sub.Right = column(0), column(337)
+            Sub.Left, Sub.Right = column(0), column(COL_W + 8)
             Sub.Button, Sub.Page = sb, page
 
             function Sub:Select()
@@ -722,7 +804,7 @@ function Library:CreateWindow(cfg)
                 local col = (side == "Right") and Sub.Right or Sub.Left
                 local G = {}
                 local holder = New("Frame", {
-                    Size = UDim2.fromOffset(329, height or 377), BackgroundTransparency = 1,
+                    Size = UDim2.fromOffset(COL_W, height or 377), BackgroundTransparency = 1,
                     LayoutOrder = #col:GetChildren(), Parent = col,
                 })
                 local tx = 12
@@ -753,6 +835,7 @@ function Library:CreateWindow(cfg)
                     return f
                 end
                 local function flag(f, v) if f then Library.Flags[f] = v end end
+                local function reg(f, obj) if f then Window.Elements[f] = obj end end
 
                 function G:AddCheckbox(o)
                     o = type(o) == "string" and { Name = o } or o
@@ -792,6 +875,7 @@ function Library:CreateWindow(cfg)
                         stroke.Color = Theme.Accent; stroke.Transparency = 0.5
                     end
                     flag(o.Flag, state)
+                    reg(o.Flag, obj)
                     return obj
                 end
 
@@ -841,6 +925,7 @@ function Library:CreateWindow(cfg)
                         if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then update(i.Position.X) end
                     end)
                     obj:Set(val, true)
+                    reg(o.Flag, obj)
                     return obj
                 end
 
@@ -913,6 +998,7 @@ function Library:CreateWindow(cfg)
                         end
                     end)
                     flag(o.Flag, sel)
+                    reg(o.Flag, obj)
                     return obj
                 end
                 G.AddCombo = G.AddDropdown
@@ -941,7 +1027,9 @@ function Library:CreateWindow(cfg)
                         if o.Callback then task.spawn(o.Callback, tb.Text, enter) end
                     end)
                     flag(o.Flag, tb.Text)
-                    return { Set = function(_, v) tb.Text = v; flag(o.Flag, v) end, Get = function() return tb.Text end }
+                    local obj = { Set = function(_, v) tb.Text = v; flag(o.Flag, v) end, Get = function() return tb.Text end }
+                    reg(o.Flag, obj)
+                    return obj
                 end
                 G.AddInput = G.AddTextbox
 
@@ -1040,6 +1128,7 @@ function Library:CreateWindow(cfg)
                         end
                     end)
                     refresh()
+                    reg(o.Flag, obj)
                     return obj
                 end
 
@@ -1080,19 +1169,26 @@ function Library:CreateWindow(cfg)
                         AutoButtonColor = false, Text = key and key.Name or "None", Font = Theme.Font, TextSize = 13,
                         TextColor3 = Theme.TextDisabled, Parent = r,
                     }, { Corner(3), Stroke() })
+                    local obj = {}
+                    function obj:Set(v)
+                        key = v
+                        b.Text = key and key.Name or "None"
+                        flag(o.Flag, key)
+                    end
+                    function obj:Get() return key end
                     local listening = false
                     b.MouseButton1Click:Connect(function() listening = true; b.Text = "..." end)
                     UserInputService.InputBegan:Connect(function(i, gp)
                         if listening and i.UserInputType == Enum.UserInputType.Keyboard then
                             listening = false
-                            key = (i.KeyCode ~= Enum.KeyCode.Escape) and i.KeyCode or nil
-                            b.Text = key and key.Name or "None"
-                            flag(o.Flag, key)
+                            obj:Set((i.KeyCode ~= Enum.KeyCode.Escape) and i.KeyCode or nil)
                         elseif not gp and key and i.KeyCode == key and o.Callback then
                             task.spawn(o.Callback, key)
                         end
                     end)
+                    reg(o.Flag, obj)
                     flag(o.Flag, key)
+                    return obj
                 end
 
                 function G:AddSeparator()
@@ -1296,7 +1392,7 @@ menuG:AddButton({ Name = "Unload", Callback = function() Window:Destroy() end })
 -- INTERFACE group, placed directly below MENU
 local ifaceG = UIGen:AddGroup("INTERFACE", Icons.code, "Left", 260)
 ifaceG:AddColorPicker({ Name = "Accent color", Default = Theme.Accent, Flag = "m_accent" })
-ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan" }, Default = "Crimson",
+ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Green" }, Default = "Crimson",
     Callback = function(v) Window:SetTheme(v) end, Flag = "m_theme" })
 ifaceG:AddDropdown({ Name = "Font", Items = FONT_LIST, Default = "Museo",
     Callback = function(v) Window:SetFont(v) end, Flag = "m_font" })
@@ -1305,15 +1401,202 @@ ifaceG:AddCheckbox({ Name = "Keybind list", Default = true, Flag = "m_keybinds" 
 ifaceG:AddSlider({ Name = "Menu scale", Min = 50, Max = 150, Default = 100, Suffix = "%", Flag = "m_scale" })
 ifaceG:AddLabel("Menu key: Insert")
 
--- CONFIGURATION group (config manager)
-local cfgG = UIGen:AddGroup("CONFIGURATION", Icons.save, "Right", 300)
-cfgG:AddDropdown({ Name = "Config", Items = { "default", "legit", "rage", "custom" }, Flag = "cfg_sel" })
-cfgG:AddTextbox({ Name = "Config name", Flag = "cfg_name" })
-cfgG:AddButton({ Name = "Create", Callback = function() print("config created") end })
-cfgG:AddButton({ Name = "Save", Callback = function() print("config saved") end })
-cfgG:AddButton({ Name = "Load", Callback = function() print("config loaded") end })
-cfgG:AddButton({ Name = "Delete", Callback = function() print("config deleted") end })
-cfgG:AddCheckbox({ Name = "Autoload on join", Default = true, Flag = "cfg_autoload" })
-cfgG:AddLabel("Configs are stored in the NEVERLOSE folder")
+-- CONFIGURATION group (config manager ported from the URIEL/Obsidian config addon)
+local HttpService = game:GetService("HttpService")
+local CONFIG_FOLDER = "NEVERLOSE/configs"
+
+local function ensureConfigFolder()
+    if not (isfolder and makefolder) then return false end
+    pcall(function()
+        if not isfolder("NEVERLOSE") then makefolder("NEVERLOSE") end
+        if not isfolder(CONFIG_FOLDER) then makefolder(CONFIG_FOLDER) end
+    end)
+    return isfolder and isfolder(CONFIG_FOLDER) or false
+end
+
+local function encodeValue(v)
+    local t = typeof(v)
+    if t == "Color3" then return { __type = "Color3", r = v.R, g = v.G, b = v.B } end
+    if t == "EnumItem" then return { __type = "Enum", enum = tostring(v.EnumType), name = v.Name } end
+    if t == "Vector2" then return { __type = "Vector2", x = v.X, y = v.Y } end
+    if t == "string" or t == "number" or t == "boolean" then return v end
+    return nil
+end
+
+local function decodeValue(v)
+    if type(v) == "table" then
+        if v.__type == "Color3" then return Color3.new(v.r, v.g, v.b) end
+        if v.__type == "Vector2" then return Vector2.new(v.x, v.y) end
+        if v.__type == "Enum" then
+            local ok, item = pcall(function()
+                local e = Enum[v.enum]
+                return e and e[v.name] or nil
+            end)
+            if ok then return item end
+        end
+        return nil
+    end
+    return v
+end
+
+local function collectFlags()
+    local out = {}
+    for k, v in pairs(Library.Flags) do
+        if type(k) == "string" and not string.match(k, "^cfg_") then
+            local e = encodeValue(v)
+            if e ~= nil then out[k] = e end
+        end
+    end
+    return out
+end
+
+local function applyFlags(data)
+    for k, raw in pairs(data) do
+        if type(k) == "string" and not string.match(k, "^cfg_") then
+            local v = decodeValue(raw)
+            local el = Window.Elements[k]
+            if el and el.Set then
+                pcall(function() el:Set(v) end)
+            elseif v ~= nil then
+                Library.Flags[k] = v
+            end
+        end
+    end
+end
+
+local function listConfigs()
+    local out = {}
+    if ensureConfigFolder() and listfiles then
+        local ok, files = pcall(listfiles, CONFIG_FOLDER)
+        if ok and type(files) == "table" then
+            for _, f in ipairs(files) do
+                local name = string.match(f, "([^/\\]+)%.json$")
+                if name then table.insert(out, name) end
+            end
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+local function configPath(name) return CONFIG_FOLDER .. "/" .. name .. ".json" end
+local function autoloadPath() return CONFIG_FOLDER .. "/autoload.txt" end
+
+local function readAutoload()
+    if not readfile then return nil end
+    local ok, name = pcall(readfile, autoloadPath())
+    if ok and type(name) == "string" then
+        name = string.gsub(name, "%s+", "")
+        if name ~= "" then return name end
+    end
+    return nil
+end
+
+local function writeAutoload(name)
+    if not (writefile and ensureConfigFolder()) then return false end
+    return pcall(function() writefile(autoloadPath(), name or "") end)
+end
+
+local function saveConfig(name)
+    name = name and string.gsub(name, "%s+", "") or ""
+    if name == "" then return false, "enter a config name" end
+    if not (writefile and ensureConfigFolder()) then return false, "file access unavailable" end
+    local ok = pcall(function() writefile(configPath(name), HttpService:JSONEncode(collectFlags())) end)
+    if not ok then return false, "could not write config" end
+    return true, name
+end
+
+local function loadConfig(name)
+    name = name and string.gsub(name, "%s+", "") or ""
+    if name == "" then return false, "select a config" end
+    if not (isfile and isfile(configPath(name))) then return false, "config not found" end
+    local ok, data = pcall(function() return HttpService:JSONDecode(readfile(configPath(name))) end)
+    if not ok or type(data) ~= "table" then return false, "config is corrupted" end
+    applyFlags(data)
+    return true, name
+end
+
+local cfgG = UIGen:AddGroup("CONFIGURATION", Icons.save, "Right", 640)
+local cfgStatus = cfgG:AddLabel("Configs are stored in the NEVERLOSE folder")
+local function cfgNotify(msg) cfgStatus.Text = tostring(msg) end
+
+local cfgNameBox = cfgG:AddTextbox({ Name = "Config name", Placeholder = "my config", Flag = "cfg_name" })
+local cfgListBox, cfgAutoloadLabel
+
+local function refreshConfigList(sel)
+    local items = listConfigs()
+    if #items == 0 then items = { "" } end
+    cfgListBox:Refresh(items)
+    cfgListBox:Set(sel or items[1])
+end
+
+local function refreshAutoloadLabel()
+    if cfgAutoloadLabel then cfgAutoloadLabel.Text = "Current autoload config: " .. (readAutoload() or "none") end
+end
+
+cfgG:AddButton({ Name = "Create config", Callback = function()
+    local ok, res = saveConfig(cfgNameBox:Get())
+    if ok then refreshConfigList(res); cfgNotify("Created config: " .. res)
+    else cfgNotify("Create failed: " .. tostring(res)) end
+end })
+cfgG:AddSeparator()
+cfgListBox = cfgG:AddDropdown({ Name = "Config list", Items = listConfigs(), Flag = "cfg_sel" })
+cfgG:AddButton({ Name = "Load config", Callback = function()
+    local ok, res = loadConfig(cfgListBox:Get())
+    if ok then cfgNotify("Loaded config: " .. res) else cfgNotify("Load failed: " .. tostring(res)) end
+end })
+cfgG:AddButton({ Name = "Overwrite config", Callback = function()
+    local ok, res = saveConfig(cfgListBox:Get())
+    if ok then refreshConfigList(res); cfgNotify("Saved config: " .. res)
+    else cfgNotify("Save failed: " .. tostring(res)) end
+end })
+cfgG:AddButton({ Name = "Delete config", Callback = function()
+    local name = cfgListBox:Get()
+    if not (name and name ~= "") then cfgNotify("Select a config") return end
+    if not (delfile and isfile and isfile(configPath(name))) then cfgNotify("Could not delete config") return end
+    pcall(delfile, configPath(name))
+    if readAutoload() == name then writeAutoload(""); refreshAutoloadLabel() end
+    refreshConfigList()
+    cfgNotify("Deleted config: " .. name)
+end })
+cfgG:AddButton({ Name = "Refresh list", Callback = function() refreshConfigList(); cfgNotify("Refreshed config list") end })
+cfgG:AddButton({ Name = "Set as autoload", Callback = function()
+    local name = cfgListBox:Get()
+    if not (name and name ~= "") then cfgNotify("Select a config") return end
+    if writeAutoload(name) then refreshAutoloadLabel(); cfgNotify("Autoload set: " .. name)
+    else cfgNotify("File access unavailable") end
+end })
+cfgG:AddButton({ Name = "Reset autoload", Callback = function()
+    writeAutoload(""); refreshAutoloadLabel(); cfgNotify("Autoload reset")
+end })
+cfgAutoloadLabel = cfgG:AddLabel("Current autoload config: " .. (readAutoload() or "none"))
+cfgG:AddSeparator()
+local cfgJsonBox = cfgG:AddTextbox({ Name = "Config JSON", Placeholder = "paste config json", Flag = "cfg_json" })
+cfgG:AddButton({ Name = "Import config", Callback = function()
+    local ok, data = pcall(function() return HttpService:JSONDecode(cfgJsonBox:Get()) end)
+    if not ok or type(data) ~= "table" then cfgNotify("Import failed: invalid json") return end
+    applyFlags(data)
+    cfgNotify("Imported config from JSON")
+end })
+cfgG:AddButton({ Name = "Export current config", Callback = function()
+    local encoded = HttpService:JSONEncode(collectFlags())
+    cfgJsonBox:Set(encoded)
+    if setclipboard then pcall(setclipboard, encoded) end
+    cfgNotify("Exported config to JSON")
+end })
+local cfgAutoloadToggle = cfgG:AddCheckbox({ Name = "Autoload on join", Default = true, Flag = "cfg_autoload" })
+refreshAutoloadLabel()
+
+-- Autoload the saved config once the UI has finished building
+if readAutoload() then
+    task.defer(function()
+        pcall(function()
+            if cfgAutoloadToggle:Get() ~= false then
+                local ok, name = loadConfig(readAutoload())
+                if ok then cfgNotify("Autoloaded config: " .. name) end
+            end
+        end)
+    end)
+end
 
 return Library
