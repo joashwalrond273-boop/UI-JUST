@@ -199,17 +199,17 @@ local Themes = {
         WindowBg      = Color3.fromRGB(8, 4, 16),
     },
     Comic = {
-        Accent        = Color3.fromRGB(255, 205, 0),
-        Text          = Color3.fromRGB(26, 22, 30),
-        TextDisabled  = Color3.fromRGB(150, 142, 156),
-        Border        = Color3.fromRGB(28, 24, 34),
-        FrameInactive = Color3.fromRGB(250, 246, 236),
-        FrameActive   = Color3.fromRGB(255, 234, 190),
-        Button        = Color3.fromRGB(255, 214, 90),
-        ButtonHovered = Color3.fromRGB(255, 228, 130),
-        ButtonActive  = Color3.fromRGB(255, 198, 60),
-        GroupBoxBg    = Color3.fromRGB(255, 250, 240),
-        WindowBg      = Color3.fromRGB(255, 255, 250),
+        Accent        = Color3.fromRGB(228, 48, 54),
+        Text          = Color3.fromRGB(22, 20, 26),
+        TextDisabled  = Color3.fromRGB(150, 143, 152),
+        Border        = Color3.fromRGB(22, 20, 26),
+        FrameInactive = Color3.fromRGB(255, 250, 236),
+        FrameActive   = Color3.fromRGB(214, 228, 255),
+        Button        = Color3.fromRGB(255, 208, 60),
+        ButtonHovered = Color3.fromRGB(255, 226, 110),
+        ButtonActive  = Color3.fromRGB(246, 192, 40),
+        GroupBoxBg    = Color3.fromRGB(255, 252, 242),
+        WindowBg      = Color3.fromRGB(255, 255, 249),
     },
 }
 
@@ -708,93 +708,94 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    -- Overlay layer that holds the "Cyberpunk" paint splashes (drawn above the menu, below toasts)
-    local splashLayer = New("Frame", {
-        Name = "PaintSplashes",
-        Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1,
-        ZIndex = 30,
-        Parent = main,
+    -- "Cyberpunk" theme overlay: a chunky, grid-snapped pixel glitch that flickers across the menu
+    local pixelLayer = New("Frame", {
+        Name = "PixelGrid", Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1, ZIndex = 30, Parent = main,
     })
-
-    -- Vivid paint palette used for the Cyberpunk splatters
-    local PAINT_COLORS = {
-        Color3.fromRGB(70, 150, 255),   -- blue
-        Color3.fromRGB(255, 70, 120),   -- magenta
-        Color3.fromRGB(80, 240, 255),   -- cyan
-        Color3.fromRGB(180, 90, 255),   -- purple
-        Color3.fromRGB(70, 255, 170),   -- mint
-        Color3.fromRGB(255, 210, 60),   -- yellow
-        Color3.fromRGB(255, 120, 60),   -- orange
+    local PIXEL_CELL = 16
+    local PIXEL_COLORS = {
+        Color3.fromRGB(90, 240, 255),
+        Color3.fromRGB(255, 40, 160),
+        Color3.fromRGB(180, 90, 255),
+        Color3.fromRGB(255, 255, 255),
     }
-    local activeSplashes = {}
-
-    -- "Cyberpunk" theme only: fling a coloured paint splatter onto the menu every 3 seconds.
-    -- The paint stays; the oldest splatters are cleaned up so the UI never gets fully covered.
-    local function spawnPaintSplash()
-        local root = New("Frame", {
-            Size = UDim2.fromOffset(1, 1),
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromOffset(math.random(100, WIDTH - 100), math.random(70, HEIGHT - 70)),
-            BackgroundTransparency = 1,
-            Rotation = math.random(-45, 45),
-            ZIndex = 30,
-            Parent = splashLayer,
+    local pixels = {}
+    for i = 1, 80 do
+        pixels[i] = New("Frame", {
+            Size = UDim2.fromOffset(PIXEL_CELL, PIXEL_CELL),
+            BackgroundColor3 = PIXEL_COLORS[1], BackgroundTransparency = 1,
+            BorderSizePixel = 0, ZIndex = 30, Parent = pixelLayer,
         })
-        local scl = New("UIScale", { Scale = 1.5, Parent = root })
-        local c = PAINT_COLORS[math.random(#PAINT_COLORS)]
+    end
 
-        local function dot(dx, dy, size)
-            New("Frame", {
-                Size = UDim2.fromOffset(size, size),
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromOffset(dx, dy),
-                BackgroundColor3 = c,
-                BorderSizePixel = 0,
-                ZIndex = 30,
-                Parent = root,
-            }, { Corner(100) })
-        end
-
-        -- Irregular body: overlapping circles of random size give a torn, splattered edge
-        for _ = 1, 9 do
-            local a = math.random() * math.pi * 2
-            local d = math.random(0, 34)
-            dot(math.cos(a) * d, math.sin(a) * d, math.random(26, 64))
-        end
-        -- Satellite droplets thrown outward, smaller the further they land
-        for _ = 1, 14 do
-            local a = math.random() * math.pi * 2
-            local d = math.random(42, 120)
-            dot(math.cos(a) * d, math.sin(a) * d, math.clamp(22 - d * 0.1, 5, 22))
-        end
-        -- A few drips running downward
-        for _ = 1, math.random(2, 4) do
-            New("Frame", {
-                Size = UDim2.fromOffset(math.random(6, 12), math.random(34, 80)),
-                AnchorPoint = Vector2.new(0.5, 0),
-                Position = UDim2.fromOffset(math.random(-42, 42), 8),
-                BackgroundColor3 = c,
-                BorderSizePixel = 0,
-                ZIndex = 30,
-                Parent = root,
-            }, { Corner(100) })
-        end
-
-        -- Splat-in: the blob lands oversized then snaps down, like paint hitting the surface
-        Tween(scl, 0.3, { Scale = 1 }, Enum.EasingStyle.Back)
-
-        table.insert(activeSplashes, root)
-        while #activeSplashes > 10 do
-            local old = table.remove(activeSplashes, 1)
-            if old and old.Parent then
-                for _, d in ipairs(old:GetDescendants()) do
-                    if d:IsA("Frame") then Tween(d, 1.2, { BackgroundTransparency = 1 }) end
+    task.spawn(function()
+        local cols = math.max(1, math.floor(WIDTH / PIXEL_CELL))
+        local rows = math.max(1, math.floor(HEIGHT / PIXEL_CELL))
+        local cursor = 1
+        while gui.Parent do
+            task.wait(0.08)
+            if currentTheme == "Cyberpunk" then
+                -- scramble a slice of the pool each tick so the pixels hop around in steps
+                for _ = 1, 22 do
+                    local p = pixels[cursor]
+                    cursor = cursor % #pixels + 1
+                    if math.random() < 0.5 then
+                        p.Position = UDim2.fromOffset(math.random(0, cols - 1) * PIXEL_CELL, math.random(0, rows - 1) * PIXEL_CELL)
+                        p.BackgroundColor3 = PIXEL_COLORS[math.random(#PIXEL_COLORS)]
+                        p.BackgroundTransparency = math.random(0, 40) / 100
+                    else
+                        p.BackgroundTransparency = 1
+                    end
                 end
-                task.delay(1.3, function() old:Destroy() end)
+            else
+                for _, p in ipairs(pixels) do
+                    if p.BackgroundTransparency < 1 then p.BackgroundTransparency = 1 end
+                end
             end
         end
+    end)
+
+    -- "Comic" theme overlay: Ben-Day halftone dots plus bold ink action lines
+    local comicLayer = New("Frame", {
+        Name = "ComicFX", Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, ZIndex = 2, Parent = main,
+    })
+    do
+        local ink = Color3.fromRGB(24, 22, 28)
+        local SP = 36
+        for gy = 0, math.floor(HEIGHT / SP) do
+            for gx = 0, math.floor(WIDTH / SP) do
+                New("Frame", {
+                    Size = UDim2.fromOffset(4, 4),
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    Position = UDim2.fromOffset(gx * SP + (gy % 2 == 0 and 0 or SP / 2), gy * SP),
+                    BackgroundColor3 = ink, BackgroundTransparency = 0.84,
+                    BorderSizePixel = 0, ZIndex = 2, Parent = comicLayer,
+                }, { Corner(100) })
+            end
+        end
+        -- bold ink action lines streaking in from each corner
+        for _, l in ipairs({
+            { Vector2.new(0, 0), 38 }, { Vector2.new(1, 0), -38 },
+            { Vector2.new(0, 1), -38 }, { Vector2.new(1, 1), 38 },
+        }) do
+            New("Frame", {
+                Size = UDim2.fromOffset(340, 3),
+                AnchorPoint = l[1],
+                Position = UDim2.fromScale(l[1].X, l[1].Y),
+                BackgroundColor3 = ink, BackgroundTransparency = 0.62,
+                Rotation = l[2], BorderSizePixel = 0, ZIndex = 2, Parent = comicLayer,
+            })
+        end
     end
+
+    task.spawn(function()
+        while gui.Parent do
+            comicLayer.Visible = (currentTheme == "Comic")
+            task.wait(0.2)
+        end
+    end)
 
     -- "Hacker" theme only: scramble the text (and tab icons) every 3 seconds
     task.spawn(function()
@@ -834,8 +835,6 @@ function Library:CreateWindow(cfg)
                     e.obj.ImageTransparency = e.trans
                     e.obj.ImageColor3 = e.color
                 end
-            elseif currentTheme == "Cyberpunk" then
-                spawnPaintSplash()
             end
         end
     end)
