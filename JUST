@@ -198,18 +198,18 @@ local Themes = {
         GroupBoxBg    = Color3.fromRGB(16, 8, 28),
         WindowBg      = Color3.fromRGB(8, 4, 16),
     },
-    Christmas = {
-        Accent        = Color3.fromRGB(214, 30, 40),
-        Text          = Color3.fromRGB(240, 246, 240),
-        TextDisabled  = Color3.fromRGB(148, 172, 152),
-        Border        = Color3.fromRGB(235, 245, 235),
-        FrameInactive = Color3.fromRGB(14, 40, 26),
-        FrameActive   = Color3.fromRGB(24, 66, 42),
-        Button        = Color3.fromRGB(20, 56, 36),
-        ButtonHovered = Color3.fromRGB(32, 82, 52),
-        ButtonActive  = Color3.fromRGB(44, 104, 66),
-        GroupBoxBg    = Color3.fromRGB(10, 32, 20),
-        WindowBg      = Color3.fromRGB(6, 20, 13),
+    Firework = {
+        Accent        = Color3.fromRGB(255, 170, 60),
+        Text          = Color3.fromRGB(240, 244, 255),
+        TextDisabled  = Color3.fromRGB(140, 150, 180),
+        Border        = Color3.fromRGB(120, 190, 255),
+        FrameInactive = Color3.fromRGB(18, 20, 42),
+        FrameActive   = Color3.fromRGB(30, 34, 66),
+        Button        = Color3.fromRGB(22, 25, 52),
+        ButtonHovered = Color3.fromRGB(36, 40, 78),
+        ButtonActive  = Color3.fromRGB(52, 58, 104),
+        GroupBoxBg    = Color3.fromRGB(12, 14, 32),
+        WindowBg      = Color3.fromRGB(6, 8, 20),
     },
 }
 
@@ -320,7 +320,7 @@ function Library:CreateWindow(cfg)
     })
     Window.Gui = gui
 
-    local WIDTH, HEIGHT = 840, 500
+    local WIDTH, HEIGHT = 780, 500
     local CONTENT_W = WIDTH - 94
     local COL_W = math.floor((CONTENT_W - 8) / 2)
 
@@ -383,13 +383,13 @@ function Library:CreateWindow(cfg)
     function Window:SetMenuScale(pct) userScale = (tonumber(pct) or 100) / 100; applyScale() end
     function Window:SetDpiScale(pct) dpiScale = (tonumber(pct) or 100) / 100; applyScale() end
 
-    -- Themed toast alerts (slide in from the right, then fade out)
+    -- Themed toast alerts (compact pills that slide in from the right, then fade out)
     local toastHolder = New("Frame", {
         Name = "Toasts", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -18, 1, -18),
-        Size = UDim2.fromOffset(262, 320), BackgroundTransparency = 1, ZIndex = 50, Parent = gui,
+        Size = UDim2.fromOffset(196, 320), BackgroundTransparency = 1, ZIndex = 50, Parent = gui,
     }, {
         New("UIListLayout", {
-            Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder,
             HorizontalAlignment = Enum.HorizontalAlignment.Right,
             VerticalAlignment = Enum.VerticalAlignment.Bottom,
         }),
@@ -398,33 +398,57 @@ function Library:CreateWindow(cfg)
     function Window:Notify(text, titleTxt)
         toastOrder += 1
         local wrap = New("Frame", {
-            Size = UDim2.fromOffset(262, 46), BackgroundTransparency = 1,
+            Size = UDim2.fromOffset(196, 38), BackgroundTransparency = 1,
             LayoutOrder = toastOrder, ZIndex = 50, Parent = toastHolder,
         })
         local card = New("CanvasGroup", {
-            Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(52, 0),
+            Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(46, 0),
             BackgroundColor3 = Theme.Button, GroupTransparency = 1, ZIndex = 50, Parent = wrap,
-        }, { Corner(10), Stroke(Theme.Accent, 0.35) })
-        New("Frame", {
-            Size = UDim2.fromOffset(4, 26), Position = UDim2.fromOffset(11, 10),
-            BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ZIndex = 51, Parent = card,
-        }, { Corner(2) })
-        Label({ Text = titleTxt or "Enabled", Font = Theme.FontBold, TextSize = 15, TextColor3 = Theme.Text,
-            Size = UDim2.new(1, -34, 0, 16), Position = UDim2.fromOffset(25, 7), ZIndex = 51, Parent = card })
-        Label({ Text = text, Font = Theme.Font, TextSize = 13, TextColor3 = Theme.TextDisabled,
-            Size = UDim2.new(1, -34, 0, 16), Position = UDim2.fromOffset(25, 25), ZIndex = 51, Parent = card })
-        local pop = New("UIScale", { Scale = 0.6, Parent = card })
+        }, { Corner(19), Stroke(Theme.Accent, 0.4) })
+        local badge = New("Frame", {
+            Size = UDim2.fromOffset(24, 24), Position = UDim2.fromOffset(7, 7),
+            BackgroundColor3 = Theme.Accent, ZIndex = 51, Parent = card,
+        }, { Corner(100) })
+        Icon(Icons.crown, 12, Theme.Button, {
+            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 52, Parent = badge })
+        Label({ Text = titleTxt or "Enabled", Font = Theme.FontBold, TextSize = 13, TextColor3 = Theme.Text,
+            Size = UDim2.new(1, -40, 0, 14), Position = UDim2.fromOffset(37, 5), ZIndex = 51, Parent = card })
+        Label({ Text = text, Font = Theme.Font, TextSize = 11, TextColor3 = Theme.TextDisabled,
+            Size = UDim2.new(1, -40, 0, 13), Position = UDim2.fromOffset(37, 20), ZIndex = 51, Parent = card })
+        local pop = New("UIScale", { Scale = 0.7, Parent = card })
         Tween(pop, .4, { Scale = 1 }, Enum.EasingStyle.Back)
         Tween(card, .3, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
         Tween(card, .4, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Back)
         task.delay(2.6, function()
             if not card.Parent then return end
             Tween(card, .3, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            Tween(card, .3, { Position = UDim2.fromOffset(52, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+            Tween(card, .3, { Position = UDim2.fromOffset(46, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
             task.wait(.34)
             wrap:Destroy()
         end)
     end
+
+    -- Custom crown cursor that follows the mouse / touch (toggled from the MENU settings)
+    local crownCursor = New("ImageLabel", {
+        Name = "CrownCursor", Size = UDim2.fromOffset(30, 30), AnchorPoint = Vector2.new(0.5, 0.5),
+        BackgroundTransparency = 1, Image = Icons.crown, ImageColor3 = Theme.Accent,
+        Visible = false, ZIndex = 150, Parent = gui,
+    })
+    New("UIStroke", { Color = Theme.Accent, Transparency = 0.35, Thickness = 2, Parent = crownCursor })
+    local cursorActive = false
+    function Window:SetCrownCursor(on)
+        cursorActive = on and true or false
+        crownCursor.Visible = cursorActive
+        crownCursor.ImageColor3 = Theme.Accent
+        pcall(function() UserInputService.MouseIconEnabled = not cursorActive end)
+    end
+    UserInputService.InputChanged:Connect(function(input)
+        if not cursorActive then return end
+        local it = input.UserInputType
+        if it == Enum.UserInputType.MouseMovement or it == Enum.UserInputType.Touch then
+            crownCursor.Position = UDim2.fromOffset(input.Position.X, input.Position.Y)
+        end
+    end)
 
     local CORNER = 30
     local function Panel(x, y, w, h, ox, oy, ew, eh, alpha, radius)
@@ -440,7 +464,7 @@ function Library:CreateWindow(cfg)
     end
 
     -- Entire menu drawn as one rounded panel (more curved corners)
-    local _, menuBg = Panel(0, 0, WIDTH, HEIGHT, 0, 0, 0, 0, 0.03, CORNER)
+    local _, menuBg = Panel(0, 0, WIDTH, HEIGHT, 0, 0, 0, 0, 0.3, CORNER)
     local menuStroke = New("UIStroke", {
         Color = Theme.Accent, Transparency = 0.82, Thickness = 2,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = menuBg,
@@ -542,7 +566,7 @@ function Library:CreateWindow(cfg)
     local tabBubbleStroke = Stroke(Theme.Border, 0.85)
     local tabBubble = New("Frame", {
         Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 60),
-        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.35, Parent = main,
+        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.55, Parent = main,
     }, { Corner(28), tabBubbleStroke })
     makeGlow(tabBubbleStroke)
 
@@ -573,7 +597,7 @@ function Library:CreateWindow(cfg)
             local wave = (math.sin(clock * 2.2) + 1) * 0.5
             tabBubbleStroke.Transparency = 0.4 + (1 - wave) * 0.5
             tabBubbleStroke.Thickness = 1 + wave * 1.5
-            tabBubble.BackgroundTransparency = 0.35 - wave * 0.12
+            tabBubble.BackgroundTransparency = 0.55 - wave * 0.12
         end
     end)
 
@@ -605,12 +629,40 @@ function Library:CreateWindow(cfg)
     -- Shows only the tab the user is currently on (in its own bubble)
     local tabTitleStroke = Stroke(Theme.Accent, 0.55)
     local tabTitleBubble = New("Frame", {
-        Size = UDim2.fromOffset(230, 42), Position = UDim2.fromOffset(200, 12),
+        Size = UDim2.fromOffset(168, 42), Position = UDim2.fromOffset(196, 12),
         BackgroundColor3 = Theme.Button, Parent = main,
     }, { Corner(28), tabTitleStroke })
     makeGlow(tabTitleStroke)
     local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
         TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(16, 0), Parent = tabTitleBubble })
+
+    -- Special animation: a light sweep glides across the URIEL and tab-name bubbles
+    local function addBubbleFX(box)
+        box.ClipsDescendants = true
+        local breathe = New("UIScale", { Scale = 1, Parent = box })
+        local shine = New("Frame", {
+            Size = UDim2.new(0.35, 0, 2, 0), Position = UDim2.fromOffset(-70, -10),
+            Rotation = 18, BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.7,
+            BorderSizePixel = 0, ZIndex = 3, Parent = box,
+        }, {
+            Corner(8),
+            New("UIGradient", { Transparency = NumberSequence.new({
+                NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.5, 0), NumberSequenceKeypoint.new(1, 1),
+            }) }),
+        })
+        task.spawn(function()
+            while box.Parent do
+                shine.Position = UDim2.fromOffset(-70, -10)
+                Tween(shine, 0.9, { Position = UDim2.fromOffset(box.AbsoluteSize.X + 30, -10) }, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+                Tween(breathe, 1.4, { Scale = 1.03 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+                task.wait(1.4)
+                Tween(breathe, 1.4, { Scale = 1 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+                task.wait(1.2)
+            end
+        end)
+    end
+    addBubbleFX(bubble)
+    addBubbleFX(tabTitleBubble)
 
     -- Search bar for the current tab (bigger, with a breathing glow)
     local searchStroke = Stroke()
@@ -710,49 +762,44 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    -- "Christmas" theme overlay: candy canes leaning against the left and right edges
-    local caneLayer = New("Frame", {
-        Name = "CandyCanes", Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, ZIndex = 25, Parent = main,
+    -- "Firework" theme overlay: colourful bursts pop across the menu
+    local fxLayer = New("Frame", {
+        Name = "Fireworks", Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, ZIndex = 24, Parent = main,
     })
 
-    -- A candy-cane rod: a rounded bar painted with diagonal red-and-white stripes
-    local function candyBar(parent, w, h, px, py)
-        local bar = New("Frame", {
-            Size = UDim2.fromOffset(w, h),
-            Position = UDim2.fromOffset(px, py),
-            BackgroundColor3 = Color3.fromRGB(250, 248, 245),
-            BorderSizePixel = 0, ClipsDescendants = true, Parent = parent,
-        }, { Corner(math.min(w, h) * 0.5) })
-        local step = 14
-        for i = -1, math.ceil((h + w) / step) + 1 do
-            New("Frame", {
-                Size = UDim2.fromOffset(w + h, 7),
-                Position = UDim2.fromOffset(-h / 2, i * step),
-                BackgroundColor3 = Color3.fromRGB(214, 30, 40),
-                BorderSizePixel = 0, Rotation = -35, Parent = bar,
-            })
+    local function spawnFirework()
+        local px = math.random(70, WIDTH - 70)
+        local py = math.random(80, HEIGHT - 80)
+        local baseHue = math.random()
+        local count = 16
+        for i = 1, count do
+            local ang = (i / count) * math.pi * 2
+            local color = Color3.fromHSV((baseHue + (i / count) * 0.3) % 1, 0.85, 1)
+            local spark = New("Frame", {
+                Size = UDim2.fromOffset(7, 7), AnchorPoint = Vector2.new(0.5, 0.5),
+                Position = UDim2.fromOffset(px, py), BackgroundColor3 = color,
+                BorderSizePixel = 0, Parent = fxLayer,
+            }, { Corner(100) })
+            local dist = 34 + math.random(0, 20)
+            Tween(spark, 0.75, {
+                Position = UDim2.fromOffset(px + math.cos(ang) * dist, py + math.sin(ang) * dist),
+                BackgroundTransparency = 1, Size = UDim2.fromOffset(2, 2),
+            }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+            task.delay(0.8, function() if spark.Parent then spark:Destroy() end end)
         end
-        return bar
     end
-
-    local function makeCandyCane(x, y, hookDir)
-        local cane = New("Frame", {
-            Size = UDim2.fromOffset(1, 1), Position = UDim2.fromOffset(x, y),
-            BackgroundTransparency = 1, Parent = caneLayer,
-        })
-        candyBar(cane, 16, 126, 0, 14)                                    -- straight rod
-        candyBar(cane, 34, 16, hookDir > 0 and 0 or -18, 0)               -- top of the hook
-        candyBar(cane, 16, 30, hookDir > 0 and 18 or -18, 0)              -- short down-stroke
-    end
-
-    makeCandyCane(2, HEIGHT / 2 - 78, 1)
-    makeCandyCane(WIDTH - 17, HEIGHT / 2 - 78, -1)
 
     task.spawn(function()
         while gui.Parent do
-            caneLayer.Visible = (currentTheme == "Christmas")
-            task.wait(0.2)
+            if currentTheme == "Firework" then
+                fxLayer.Visible = true
+                spawnFirework()
+                task.wait(math.random(70, 130) / 100)
+            else
+                fxLayer.Visible = false
+                task.wait(0.3)
+            end
         end
     end)
 
@@ -855,7 +902,7 @@ function Library:CreateWindow(cfg)
     do
         local dragging, dragStart, startPos
         -- Header drag handle (kept clear of the search box so typing still works)
-        local dragArea = New("Frame", { Size = UDim2.fromOffset(436, 56), BackgroundTransparency = 1, Parent = main })
+        local dragArea = New("Frame", { Size = UDim2.fromOffset(WIDTH - 408, 56), BackgroundTransparency = 1, Parent = main })
         local function begin(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 dragging, dragStart, startPos = true, input.Position, main.Position
@@ -996,7 +1043,7 @@ function Library:CreateWindow(cfg)
         end)
 
         local subBar = New("Frame", {
-            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, Visible = false, Parent = subHolder,
+            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.25, Visible = false, Parent = subHolder,
         }, { Corner(13), Stroke(), New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }) })
 
         Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name, Tab.Ring = btn, subBar, iconLbl, btnScale, name, ring
@@ -1080,7 +1127,7 @@ function Library:CreateWindow(cfg)
                 Label({ Text = gname, TextTransparency = 0.5, Size = UDim2.fromOffset(200, 16), Position = UDim2.fromOffset(tx, 0), Parent = holder })
                 local box = New("Frame", {
                     Size = UDim2.new(1, 0, 1, -20), Position = UDim2.fromOffset(0, 20),
-                    BackgroundColor3 = Theme.GroupBoxBg, BorderSizePixel = 0, Parent = holder,
+                    BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.25, BorderSizePixel = 0, Parent = holder,
                 }, { Corner(14), Stroke() })
                 local list = New("ScrollingFrame", {
                     Size = UDim2.new(1, -24, 1, -1), Position = UDim2.fromOffset(12, 1),
@@ -1737,7 +1784,7 @@ local UIGen = Config:AddSubtab("Menu")
 -- MENU group (ported from the URIEL script's UI settings)
 local menuG = UIGen:AddGroup("MENU", Icons.hammer, "Left", 300)
 menuG:AddCheckbox({ Name = "Open keybind list", Default = true, Flag = "ui_keybindlist" })
-menuG:AddCheckbox({ Name = "Custom cursor", Flag = "ui_cursor" })
+menuG:AddCheckbox({ Name = "Custom cursor", Flag = "ui_cursor", Callback = function(v) if Window.SetCrownCursor then Window:SetCrownCursor(v) end end })
 menuG:AddDropdown({ Name = "Notification side", Items = { "Left", "Right" }, Default = "Right", Flag = "ui_notifside" })
 menuG:AddDropdown({ Name = "DPI scale", Items = { "50%", "75%", "100%", "125%", "150%", "175%", "200%" }, Default = "100%", Flag = "ui_dpi",
     Callback = function(v) Window:SetDpiScale(tonumber(string.match(v, "%d+")) or 100) end })
@@ -1750,7 +1797,7 @@ menuG:AddButton({ Name = "Unload", Callback = function() Window:Destroy() end })
 -- INTERFACE group, placed directly below MENU
 local ifaceG = UIGen:AddGroup("INTERFACE", Icons.code, "Left", 260)
 ifaceG:AddColorPicker({ Name = "Accent color", Default = Theme.Accent, Flag = "m_accent" })
-ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker", "Angel", "Cyberpunk", "Christmas" }, Default = "Crimson",
+ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker", "Angel", "Cyberpunk", "Firework" }, Default = "Crimson",
     Callback = function(v) Window:SetTheme(v) end, Flag = "m_theme" })
 ifaceG:AddDropdown({ Name = "Font", Items = FONT_LIST, Default = "Museo",
     Callback = function(v) Window:SetFont(v) end, Flag = "m_font" })
