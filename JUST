@@ -530,6 +530,8 @@ function Library:CreateWindow(cfg)
         end
         for _, g in ipairs(themeGlows) do g.Color = glowSequence(Theme.Accent) end
         for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
+        -- The Cyberpunk theme uses the Sci-Fi font
+        if name == "Cyberpunk" and Window.SetFont then Window:SetFont("Sci-Fi") end
     end
     Window.Themes = Themes
 
@@ -708,54 +710,6 @@ function Library:CreateWindow(cfg)
         end
     end)
 
-    -- "Cyberpunk" theme overlay: a chunky, grid-snapped pixel glitch that flickers across the menu
-    local pixelLayer = New("Frame", {
-        Name = "PixelGrid", Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1, ZIndex = 30, Parent = main,
-    })
-    local PIXEL_CELL = 16
-    local PIXEL_COLORS = {
-        Color3.fromRGB(90, 240, 255),
-        Color3.fromRGB(255, 40, 160),
-        Color3.fromRGB(180, 90, 255),
-        Color3.fromRGB(255, 255, 255),
-    }
-    local pixels = {}
-    for i = 1, 80 do
-        pixels[i] = New("Frame", {
-            Size = UDim2.fromOffset(PIXEL_CELL, PIXEL_CELL),
-            BackgroundColor3 = PIXEL_COLORS[1], BackgroundTransparency = 1,
-            BorderSizePixel = 0, ZIndex = 30, Parent = pixelLayer,
-        })
-    end
-
-    task.spawn(function()
-        local cols = math.max(1, math.floor(WIDTH / PIXEL_CELL))
-        local rows = math.max(1, math.floor(HEIGHT / PIXEL_CELL))
-        local cursor = 1
-        while gui.Parent do
-            task.wait(0.08)
-            if currentTheme == "Cyberpunk" then
-                -- scramble a slice of the pool each tick so the pixels hop around in steps
-                for _ = 1, 22 do
-                    local p = pixels[cursor]
-                    cursor = cursor % #pixels + 1
-                    if math.random() < 0.5 then
-                        p.Position = UDim2.fromOffset(math.random(0, cols - 1) * PIXEL_CELL, math.random(0, rows - 1) * PIXEL_CELL)
-                        p.BackgroundColor3 = PIXEL_COLORS[math.random(#PIXEL_COLORS)]
-                        p.BackgroundTransparency = math.random(0, 40) / 100
-                    else
-                        p.BackgroundTransparency = 1
-                    end
-                end
-            else
-                for _, p in ipairs(pixels) do
-                    if p.BackgroundTransparency < 1 then p.BackgroundTransparency = 1 end
-                end
-            end
-        end
-    end)
-
     -- "Comic" theme overlay: Ben-Day halftone dots plus bold ink action lines
     local comicLayer = New("Frame", {
         Name = "ComicFX", Size = UDim2.fromScale(1, 1),
@@ -797,6 +751,71 @@ function Library:CreateWindow(cfg)
         end
     end)
 
+    -- "Cyberpunk" theme only: blue paint drips running straight down off the "URIEL" title
+    local DRIP_BLUE = Color3.fromRGB(40, 130, 255)
+    local dripLayer = New("Frame", {
+        Name = "TitleDrips", Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 20, Parent = main,
+    })
+    local activeDrips = {}
+    local function spawnTitleDrip()
+        local w = math.random(4, 7)
+        local len = math.random(70, 190)
+        local streak = New("Frame", {
+            Size = UDim2.fromOffset(w, 0),
+            Position = UDim2.fromOffset(math.random(88, 184), 52),   -- along the title bubble's width
+            AnchorPoint = Vector2.new(0.5, 0),
+            BackgroundColor3 = DRIP_BLUE, BorderSizePixel = 0, ZIndex = 20, Parent = dripLayer,
+        }, {
+            Corner(100),
+            New("UIGradient", {
+                Rotation = 90,
+                Color = ColorSequence.new(DRIP_BLUE:Lerp(Color3.new(0, 0, 0), 0.3), DRIP_BLUE),
+            }),
+        })
+        -- Bulb of paint that rides the tip of the run
+        New("Frame", {
+            Size = UDim2.fromOffset(w + 4, w + 4),
+            Position = UDim2.new(0.5, 0, 1, 0), AnchorPoint = Vector2.new(0.5, 0.5),
+            BackgroundColor3 = DRIP_BLUE, BorderSizePixel = 0, ZIndex = 20, Parent = streak,
+        }, { Corner(100) })
+
+        Tween(streak, len / 120, { Size = UDim2.fromOffset(w, len) }, Enum.EasingStyle.Sine, Enum.EasingDirection.In)
+
+        table.insert(activeDrips, streak)
+        while #activeDrips > 14 do
+            local old = table.remove(activeDrips, 1)
+            if old and old.Parent then
+                for _, d in ipairs(old:GetDescendants()) do
+                    if d:IsA("Frame") then Tween(d, 1, { BackgroundTransparency = 1 }) end
+                end
+                Tween(old, 1, { BackgroundTransparency = 1 })
+                task.delay(1.1, function() old:Destroy() end)
+            end
+        end
+    end
+
+    task.spawn(function()
+        while gui.Parent do
+            task.wait(math.random(15, 30) / 10)   -- a fresh drip every 1.5 - 3.0s
+            if currentTheme == "Cyberpunk" then
+                spawnTitleDrip()
+            elseif #activeDrips > 0 then
+                -- leaving Cyberpunk: wash the drips away
+                for _, s in ipairs(activeDrips) do
+                    if s.Parent then
+                        for _, d in ipairs(s:GetDescendants()) do
+                            if d:IsA("Frame") then Tween(d, 0.6, { BackgroundTransparency = 1 }) end
+                        end
+                        Tween(s, 0.6, { BackgroundTransparency = 1 })
+                        task.delay(0.7, function() s:Destroy() end)
+                    end
+                end
+                activeDrips = {}
+            end
+        end
+    end)
+
     -- "Hacker" theme only: scramble the text (and tab icons) every 3 seconds
     task.spawn(function()
         while gui.Parent do
@@ -834,6 +853,30 @@ function Library:CreateWindow(cfg)
                     e.obj.Position = e.pos
                     e.obj.ImageTransparency = e.trans
                     e.obj.ImageColor3 = e.color
+                end
+            elseif currentTheme == "Cyberpunk" then
+                -- Pixelated pulse: the text jumps in chunky, whole-pixel steps
+                local targets = {}
+                for _, d in ipairs(gui:GetDescendants()) do
+                    if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
+                        table.insert(targets, { obj = d, pos = d.Position, size = d.TextSize })
+                    end
+                end
+                local steps = { 2, 4, 3, 1, 4, 2, 0 }
+                for _, off in ipairs(steps) do
+                    for _, e in ipairs(targets) do
+                        if e.obj.Parent then
+                            e.obj.TextSize = e.size + off
+                            e.obj.Position = e.pos + UDim2.fromOffset(math.random(-2, 2) * 2, math.random(-1, 1) * 2)
+                        end
+                    end
+                    task.wait(0.05)
+                end
+                for _, e in ipairs(targets) do
+                    if e.obj.Parent then
+                        e.obj.TextSize = e.size
+                        e.obj.Position = e.pos
+                    end
                 end
             end
         end
