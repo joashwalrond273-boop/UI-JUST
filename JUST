@@ -307,7 +307,7 @@ function Library:CreateWindow(cfg)
     })
     Window.Gui = gui
 
-    local WIDTH, HEIGHT = 780, 500
+    local WIDTH, HEIGHT = 860, 500
     local CONTENT_W = WIDTH - 94
     local COL_W = math.floor((CONTENT_W - 8) / 2)
 
@@ -1197,7 +1197,31 @@ function Library:CreateWindow(cfg)
                         BackgroundColor3 = Theme.FrameActive, AutoButtonColor = false, Text = "", Parent = r,
                     }, { Corner(5) })
                     local fillGlow = Stroke(Theme.Accent, 0.55); fillGlow.Thickness = 3
-                    local fill = New("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = bar }, { Corner(5), fillGlow })
+                    local fill = New("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ClipsDescendants = true, Parent = bar }, { Corner(5), fillGlow })
+                    -- Liquid wave: a soft highlight band that flows across the filled portion.
+                    local wave = New("Frame", {
+                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
+                        ZIndex = 2, Parent = fill,
+                    }, { Corner(5) })
+                    local waveGrad = New("UIGradient", {
+                        Color = ColorSequence.new(Color3.new(1, 1, 1)),
+                        Transparency = NumberSequence.new({
+                            NumberSequenceKeypoint.new(0, 1),
+                            NumberSequenceKeypoint.new(0.25, 0.55),
+                            NumberSequenceKeypoint.new(0.5, 0.85),
+                            NumberSequenceKeypoint.new(0.75, 0.55),
+                            NumberSequenceKeypoint.new(1, 1),
+                        }),
+                        Offset = Vector2.new(-1, 0), Parent = wave,
+                    })
+                    TweenService:Create(waveGrad,
+                        TweenInfo.new(1.8, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, false),
+                        { Offset = Vector2.new(1, 0) }):Play()
+                    New("Frame", {
+                        Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 0, 0),
+                        BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.55, BorderSizePixel = 0,
+                        ZIndex = 3, Parent = fill,
+                    })
                     local grabGlow = Stroke(Theme.Accent, 0.35); grabGlow.Thickness = 3
                     local grab = New("Frame", {
                         Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, -2, 0.5, 0),
@@ -1750,307 +1774,11 @@ local Config = Window:AddTab("Config", Icons.code)
 local TSG = { Actions = {} }
 
 -- ==== Main tab (ported from the URIEL script's MAIN menu) ====
--- Source layout: CHARACTER / COSMETICS / SPECTATE / TELEPORT / SETTINGS / ATTACH / FLING.
-local mnChar      = MainTab:AddSubtab("Character")
+-- Source layout: COSMETICS / SPECTATE / TELEPORT / SETTINGS / ATTACH / FLING
+-- (the CHARACTER model/preview board was removed).
+local mnInteract  = MainTab:AddSubtab("Interactions")
 local mnCosmetics = MainTab:AddSubtab("Cosmetics")
 local mnSettings  = MainTab:AddSubtab("Settings")
-local mnInteract  = MainTab:AddSubtab("Interactions")
-
--- ---------- CHARACTER ----------
--- Left: a live 3D model of your own character (ported from the URIEL CHARACTER
--- board). Right: the preview options. Everything on the CHARACTER PREVIEW board
--- drives the model render.
-do
-    local cg0 = mnChar:AddGroup("CHARACTER MODEL", Icons.user, "Left", 360)
-    local charViewport = cg0:AddViewport({ Name = "Character Model", Height = 300 })
-
-    local cg1 = mnChar:AddGroup("CHARACTER PREVIEW", Icons.user, "Right", 230)
-    cg1:AddSlider({ Name = "Size", Min = 10, Max = 100, Default = 73, Suffix = "%", Flag = "mn_char_size" })
-    cg1:AddCheckbox({ Name = "Live Movement", Flag = "mn_char_live" })
-    cg1:AddCheckbox({ Name = "Corner Box", Default = true, Flag = "mn_char_box" })
-    cg1:AddCheckbox({ Name = "Health Bar", Default = true, Flag = "mn_char_healthbar" })
-    cg1:AddCheckbox({ Name = "Health Number", Default = true, Flag = "mn_char_healthnum" })
-    cg1:AddCheckbox({ Name = "Speed", Default = true, Flag = "mn_char_speed" })
-
-    -- Renders a clean, anchored clone of the local character inside the viewport
-    -- and mirrors the live pose onto it. SIZE / LIVE MOVEMENT / CORNER BOX /
-    -- HEALTH BAR / HEALTH NUMBER / SPEED all feed this render.
-    function TSG_InitCharacterPreview(viewport)
-        if not viewport or not viewport.Frame then return end
-        local RunService = game:GetService("RunService")
-        local LocalPlayer = game:GetService("Players").LocalPlayer
-
-        local holder, vpFrame, camera = viewport.Holder, viewport.Frame, viewport.Camera
-        local model, pairs = nil, {}
-        local frozen = false
-        local size = Library.Flags.mn_char_size or 73
-        local prev = {}
-
-        -- Overlay: corner brackets, a vertical health bar and the readouts.
-        local corners = {}
-        for i = 1, 8 do
-            corners[i] = New("Frame", {
-                Name = "PreviewCorner", BackgroundColor3 = Color3.new(1, 1, 1),
-                BorderSizePixel = 0, Visible = false, ZIndex = 5, Parent = holder,
-            })
-        end
-        local healthBack = New("Frame", {
-            Name = "PreviewHealthBack", BackgroundColor3 = Color3.fromRGB(25, 25, 25),
-            BorderSizePixel = 0, Visible = false, ZIndex = 6, Parent = holder,
-        }, { Stroke(Color3.new(0, 0, 0), 0) })
-        local healthFill = New("Frame", {
-            Name = "PreviewHealthFill", BackgroundColor3 = Color3.fromRGB(0, 220, 60),
-            BorderSizePixel = 0, AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0),
-            Size = UDim2.fromScale(1, 1), ZIndex = 7, Parent = healthBack,
-        })
-        local healthText = New("TextLabel", {
-            Name = "PreviewHealthText", BackgroundTransparency = 1, Visible = false, ZIndex = 8,
-            Font = Theme.FontBold, TextSize = 14, TextColor3 = Color3.new(1, 1, 1),
-            TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0, Rotation = 90,
-            AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(80, 16), Text = "100", Parent = holder,
-        })
-        local speedText = New("TextLabel", {
-            Name = "PreviewSpeedText", BackgroundTransparency = 1, Visible = false, ZIndex = 8,
-            Font = Theme.FontBold, TextSize = 14, TextColor3 = Color3.new(1, 1, 1),
-            TextStrokeColor3 = Color3.new(0, 0, 0), TextStrokeTransparency = 0,
-            AnchorPoint = Vector2.new(0.5, 0), Size = UDim2.fromOffset(100, 16), Text = "0", Parent = holder,
-        })
-
-        local function partPath(inst, root)
-            local path = {}
-            local node = inst
-            while node and node ~= root do
-                table.insert(path, 1, node.Name)
-                node = node.Parent
-            end
-            return table.concat(path, "/")
-        end
-
-        local function buildModel()
-            local ch = LocalPlayer.Character
-            if not ch or not ch:IsDescendantOf(workspace) then return nil end
-            local m = ch:Clone()
-            for _, d in ipairs(m:GetDescendants()) do
-                if d:IsA("Tool") then
-                    d:Destroy()
-                elseif d:IsA("BaseScript") or d:IsA("Humanoid") or d:IsA("Sound")
-                    or d:IsA("BillboardGui") or d:IsA("SurfaceGui") or d:IsA("Highlight")
-                    or d:IsA("JointInstance") or d:IsA("WeldConstraint") then
-                    d:Destroy()
-                elseif d:IsA("BasePart") and d.Parent then
-                    d.Anchored = true
-                    d.CanCollide = false
-                    d.CanQuery = false
-                    d.CanTouch = false
-                    d.CastShadow = false
-                end
-            end
-            return m
-        end
-
-        local function buildPairs(ch, m)
-            local byPath = {}
-            for _, d in ipairs(m:GetDescendants()) do
-                if d:IsA("BasePart") then byPath[partPath(d, m)] = d end
-            end
-            local out = {}
-            for _, d in ipairs(ch:GetDescendants()) do
-                if d:IsA("BasePart") then
-                    local c = byPath[partPath(d, ch)]
-                    if c then table.insert(out, { Real = d, Clone = c }) end
-                end
-            end
-            return out
-        end
-
-        local function updatePose()
-            local ch = LocalPlayer.Character
-            if not ch or #pairs == 0 then return end
-            local root = ch:FindFirstChild("HumanoidRootPart")
-            if not root then return end
-            local inv = root.CFrame:Inverse()
-            for _, p in ipairs(pairs) do
-                if p.Real.Parent and p.Clone.Parent then
-                    p.Clone.CFrame = inv * p.Real.CFrame
-                end
-            end
-        end
-
-        local function bounds()
-            if #pairs == 0 then return nil, nil end
-            local mn, mx
-            for _, p in ipairs(pairs) do
-                local half = p.Clone.Size * 0.5
-                local pos = p.Clone.Position
-                local lo, hi = pos - half, pos + half
-                if mn then
-                    mn = Vector3.new(math.min(mn.X, lo.X), math.min(mn.Y, lo.Y), math.min(mn.Z, lo.Z))
-                    mx = Vector3.new(math.max(mx.X, hi.X), math.max(mx.Y, hi.Y), math.max(mx.Z, hi.Z))
-                else
-                    mn, mx = lo, hi
-                end
-            end
-            return mn, mx
-        end
-
-        local function frame()
-            local mn, mx = bounds()
-            if not mn then return end
-            local centre = (mn + mx) * 0.5
-            local height = math.max(mx.Y - mn.Y, 1)
-            local fov = 50
-            local dist = (height * 0.5) / math.tan(math.rad(fov * 0.5)) * 1.02 * (100 / size)
-            local shift = height * 0.04
-            camera.FieldOfView = fov
-            camera.CFrame = CFrame.lookAt(centre + Vector3.new(shift, 0, -dist), centre + Vector3.new(shift, 0, 0))
-        end
-
-        local function refresh()
-            local ch = LocalPlayer.Character
-            if not ch or not ch:IsDescendantOf(workspace) then return end
-            model = buildModel() or Instance.new("Model")
-            pairs = buildPairs(ch, model)
-            frozen = false
-            viewport:SetObject(model)
-            updatePose()
-            frame()
-        end
-
-        local function isVisible()
-            local node = holder
-            while node do
-                if node:IsA("LayerCollector") then return node.Enabled end
-                if node:IsA("GuiObject") and not node.Visible then return false end
-                node = node.Parent
-            end
-            return false
-        end
-
-        local function updateHealth()
-            local hum = LocalPlayer.Character and LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-            local health = hum and hum.Health or 0
-            local fraction = 1
-            if hum and hum.MaxHealth > 0 then fraction = math.clamp(hum.Health / hum.MaxHealth, 0, 1) end
-            local ns = UDim2.new(1, 0, fraction, 0)
-            if healthFill.Size ~= ns then healthFill.Size = ns end
-            local col
-            if fraction > 0.6 then col = Color3.fromRGB(0, 220, 60)
-            elseif fraction > 0.3 then col = Color3.fromRGB(230, 200, 0)
-            else col = Color3.fromRGB(230, 40, 40) end
-            if healthFill.BackgroundColor3 ~= col then healthFill.BackgroundColor3 = col end
-            local ht = tostring(math.floor(health))
-            if healthText.Text ~= ht then healthText.Text = ht end
-            local sp = tostring(math.floor((hum and hum.WalkSpeed or 0) + 0.5))
-            if speedText.Text ~= sp then speedText.Text = sp end
-        end
-
-        local function updateBox()
-            if not isVisible() then return end
-            local showBox = Library.Flags.mn_char_box ~= false
-            local showBar = Library.Flags.mn_char_healthbar ~= false
-            local showNum = Library.Flags.mn_char_healthnum ~= false
-            local showSpeed = Library.Flags.mn_char_speed ~= false
-            if frozen then updateHealth() return end
-            local mn, mx = bounds()
-            local vps = vpFrame.AbsoluteSize
-            if not mn or vps.X < 1 or vps.Y < 1 then
-                for _, l in ipairs(corners) do l.Visible = false end
-                healthBack.Visible = false; healthText.Visible = false; speedText.Visible = false
-                return
-            end
-            local cf = camera.CFrame
-            local tanY = math.tan(math.rad(camera.FieldOfView * 0.5))
-            local aspect = vps.X / vps.Y
-            local minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
-            for xi = 0, 1 do
-                for yi = 0, 1 do
-                    for zi = 0, 1 do
-                        local corner = Vector3.new(
-                            xi == 0 and mn.X or mx.X,
-                            yi == 0 and mn.Y or mx.Y,
-                            zi == 0 and mn.Z or mx.Z)
-                        local rel = cf:PointToObjectSpace(corner)
-                        local depth = -rel.Z
-                        if depth > 0.01 then
-                            local fx = 0.5 + rel.X / (depth * tanY * aspect * 2)
-                            local fy = 0.5 - rel.Y / (depth * tanY * 2)
-                            minX = math.min(minX, fx); maxX = math.max(maxX, fx)
-                            minY = math.min(minY, fy); maxY = math.max(maxY, fy)
-                        end
-                    end
-                end
-            end
-            if minX == math.huge then
-                for _, l in ipairs(corners) do l.Visible = false end
-                healthBack.Visible = false; healthText.Visible = false; speedText.Visible = false
-                return
-            end
-            local origin = vpFrame.AbsolutePosition - holder.AbsolutePosition
-            local px = origin.X + minX * vps.X - 12
-            local py = origin.Y + minY * vps.Y
-            local pw = math.max((maxX - minX) * vps.X, 1)
-            local ph = math.max((maxY - minY) * vps.Y, 1)
-            local thickness = 1
-            local arm = math.clamp(math.min(pw, ph) * 0.22, 8, 26)
-            local function place(l, x, y, w, h)
-                l.Position = UDim2.fromOffset(x, y)
-                l.Size = UDim2.fromOffset(w, h)
-                l.Visible = showBox
-            end
-            place(corners[1], px, py, arm, thickness)
-            place(corners[2], px, py, thickness, arm)
-            place(corners[3], px + pw - arm, py, arm, thickness)
-            place(corners[4], px + pw - thickness, py, thickness, arm)
-            place(corners[5], px, py + ph - thickness, arm, thickness)
-            place(corners[6], px, py + ph - arm, thickness, arm)
-            place(corners[7], px + pw - arm, py + ph - thickness, arm, thickness)
-            place(corners[8], px + pw - thickness, py + ph - arm, thickness, arm)
-            local barW, gap = 2, 6
-            local barX = px - gap - barW
-            healthBack.Position = UDim2.fromOffset(barX, py)
-            healthBack.Size = UDim2.fromOffset(barW, ph)
-            healthBack.Visible = showBar
-            healthText.Position = UDim2.fromOffset(barX - 10, py + ph * 0.5)
-            healthText.Visible = showNum
-            speedText.Position = UDim2.fromOffset(px + pw * 0.5, py + ph - 2)
-            speedText.Visible = showSpeed
-            frozen = true
-        end
-
-        refresh()
-        LocalPlayer.CharacterAdded:Connect(function()
-            task.wait(0.4)
-            refresh()
-        end)
-
-        RunService.RenderStepped:Connect(function()
-            if not isVisible() then return end
-            local newSize = Library.Flags.mn_char_size or 73
-            if newSize ~= size then
-                size = newSize
-                frozen = false
-                frame()
-            end
-            -- Re-lock the overlay whenever one of its toggles changes.
-            if prev.box ~= Library.Flags.mn_char_box
-                or prev.bar ~= Library.Flags.mn_char_healthbar
-                or prev.num ~= Library.Flags.mn_char_healthnum
-                or prev.speed ~= Library.Flags.mn_char_speed then
-                prev.box = Library.Flags.mn_char_box
-                prev.bar = Library.Flags.mn_char_healthbar
-                prev.num = Library.Flags.mn_char_healthnum
-                prev.speed = Library.Flags.mn_char_speed
-                frozen = false
-            end
-            if Library.Flags.mn_char_live then
-                updatePose()
-            end
-            updateBox()
-        end)
-    end
-
-    TSG_InitCharacterPreview(charViewport)
-end
 
 -- ---------- COSMETICS ----------
 local cos1 = mnCosmetics:AddGroup("Wear", Icons.crown, "Left", 160)
@@ -2203,11 +1931,13 @@ pu1:AddCheckbox({ Name = "Unlimited Stamina", Flag = "pl_infstamina" })
 pu1:AddCheckbox({ Name = "Infinite Jump", Flag = "pl_infjump" })
 pu1:AddCheckbox({ Name = "Walk On Water", Flag = "pl_walkwater" })
 pu1:AddCheckbox({ Name = "Anti-AFK", Flag = "pl_antiafk" })
+pu1:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
 
 local pu2 = PGen:AddGroup("Items & Movement", Icons.axe_battle, "Right", 265)
 pu2:AddCheckbox({ Name = "Auto Pickup", Flag = "pl_fastpickup" })
 pu2:AddCheckbox({ Name = "Vacuum (Far Reach)", Flag = "pl_vacuumpickup" })
 pu2:AddSlider({ Name = "Pickup Range", Min = 5, Max = 600, Default = 20, Decimals = 1, Flag = "pl_pickup_range" })
+pu2:AddSeparator()
 pu2:AddCheckbox({ Name = "Auto Jump", Flag = "pl_autojump" })
 pu2:AddCheckbox({ Name = "Slot System", Flag = "pl_autojump_slotsys" })
 pu2:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
@@ -2261,7 +1991,6 @@ pi1:AddCheckbox({ Name = "Auto Air Bubbles", Flag = "pl_imm_bubbles" })
 local pi2 = PGen:AddGroup("Void & Vanish", Icons.baby, "Right", 185)
 pi2:AddCheckbox({ Name = "Quick Vanish", Flag = "pl_imm_vanish" })
 pi2:AddSlider({ Name = "Health Threshold", Min = 5, Max = 130, Default = 35, Flag = "pl_imm_vanish_hp" })
-pi2:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
 pi2:AddCheckbox({ Name = "Anti-Void", Flag = "pl_imm_antivoid" })
 pi2:AddSlider({ Name = "Void Y Level", Min = -500, Max = 0, Default = -100, Flag = "pl_imm_voidlevel" })
 
@@ -3126,7 +2855,7 @@ local function TSG_InitCombat(Window, Library, Icons)
         if not root then return nil end
         local range = Library.Flags.cb_ka_range or 15
         local closestPlayer, closestDistance = nil, math.huge
-        local targetSetting = Library.Flags.cb_ka_target or "All"
+        local targetSetting = Library.Flags.cb_orb_target or "All"
         for _, player in ipairs(PlayerList) do
             if player ~= LocalPlayer and player.Character and player.Character:FindFirstChild("HumanoidRootPart") then
                 if targetSetting == "All" or player.Name == targetSetting then
@@ -3143,7 +2872,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     end
 
     local function getOrbitalRageTarget()
-        local targetSetting = Library.Flags.cb_ka_target or "All"
+        local targetSetting = Library.Flags.cb_orb_target or "All"
         if typeof(targetSetting) == "string" and targetSetting ~= "" and targetSetting ~= "All" then
             local player = Players:FindFirstChild(targetSetting)
             if player and player ~= LocalPlayer and player.Character then
@@ -3193,7 +2922,7 @@ local function TSG_InitCombat(Window, Library, Icons)
             phantomVars.targetPlayer = nil
             local myHum = getHumanoid()
             if myHum and workspace.CurrentCamera then workspace.CurrentCamera.CameraSubject = myHum end
-            local targetSetting = Library.Flags.cb_ka_target or "All"
+            local targetSetting = Library.Flags.cb_orb_target or "All"
             if Library.Flags.cb_orbital and typeof(targetSetting) == "string" and targetSetting ~= "" and targetSetting ~= "All" then
                 if orbitalToggle then orbitalToggle:Set(false) end
             end
@@ -3488,7 +3217,7 @@ local function TSG_InitCombat(Window, Library, Icons)
                 end
 
                 local camera = workspace.CurrentCamera
-                local camLerp = Library.Flags.cb_cl_camlerp
+                local camLerp = true -- camera lock is built in (always on)
                 local camHead = (LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Head")) or root
                 if camera and camHead and (inWater or camLerp) then
                     local aimPartName = Library.Flags.cb_cl_aimpart or "Head"
@@ -3520,7 +3249,7 @@ local function TSG_InitCombat(Window, Library, Icons)
                 end
             end
         else
-            local camLerp = Library.Flags.cb_cl_camlerp
+            local camLerp = true -- camera lock is built in (always on)
             local keepLock = inWater or camLerp
             UserInputService.MouseBehavior = keepLock and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
             UserInputService.MouseIconEnabled = not keepLock
@@ -4278,6 +4007,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- function so the feature loops close over them; assign here, do not re-declare.)
     local autoSwingToggle, smartSwingToggle
     local camlockToggle, clTargetDD, clOutlineTargetDD, clIgnoreTeamsDD, clPlayerListDD
+    local orbTargetDD
     local saTargetPlayerDD
 
     -- KILL AURA -------------------------------------------------
@@ -4331,6 +4061,7 @@ local function TSG_InitCombat(Window, Library, Icons)
             end
         end,
     })
+    orbTargetDD = orbG:AddDropdown({ Name = "Target", Items = { "All" }, Flag = "cb_orb_target" })
     orbG:AddSlider({ Name = "Orbit adjust", Min = -10, Max = 15, Default = 2, Flag = "cb_orbit_adjust",
         Callback = function(v) phantomVars.orbitHeight = v end })
     orbG:AddSlider({ Name = "Orbit speed", Min = 1, Max = 60, Default = 60, Flag = "cb_orbit_speed",
@@ -4366,6 +4097,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     })
     asG:AddDropdown({ Name = "Slot", Multi = true, Items = { "Normal", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { Normal = true }, Flag = "cb_as_slot" })
     asG:AddSlider({ Name = "Speed", Min = 0.5, Max = 10, Default = 10, Decimals = 1, Flag = "cb_as_speed" })
+    asG:AddSeparator()
 
     smartSwingToggle = asG:AddCheckbox({
         Name = "Smart Swing", Flag = "cb_smartswing", Notify = false,
@@ -4437,7 +4169,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     })
     clG:AddCheckbox({ Name = "Slot System", Flag = "cb_cl_slotsys" })
     clG:AddDropdown({ Name = "Tool Slot", Multi = true, Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { ["1"] = true }, Flag = "cb_cl_slotsys_slot" })
-    clG:AddCheckbox({ Name = "Camera lock", Default = true, Flag = "cb_cl_camlerp" })
     clTargetDD = clG:AddDropdown({ Name = "Target", Items = { "All" }, Flag = "cb_cl_target" })
     clG:AddDropdown({ Name = "Priority", Items = { "Normal", "Lowest HP Kill", "Highest HP Kill", "Closest to Crosshair" }, Flag = "cb_cl_priority" })
     clG:AddSlider({ Name = "Studs", Min = 1, Max = 100, Default = 20, Flag = "cb_cl_studs" })
@@ -4518,6 +4249,7 @@ local function TSG_InitCombat(Window, Library, Icons)
         syncSingle(clTargetDD, names)
         syncSingle(clOutlineTargetDD, names)
         syncSingle(saTargetPlayerDD, names)
+        syncSingle(orbTargetDD, names)
 
         local plist = {}
         for _, p in ipairs(Players:GetPlayers()) do
