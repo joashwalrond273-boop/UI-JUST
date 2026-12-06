@@ -4155,6 +4155,64 @@ local function TSG_InitCombat(Window, Library, Icons)
     asG:AddSlider({ Name = "Player studs", Min = 1, Max = 100, Default = 20, Flag = "cb_as_studs" })
     asG:AddCheckbox({ Name = "Smart swing ignore team", Default = true, Flag = "cb_ss_ignoreteam" })
 
+    -- Spear/Sword PRESET (ported from URIEL): holding the picked Spear slot
+    -- widens the Outline studs and holding the Sword slot tightens them; both
+    -- snap the camlock distance to the preset value.
+    local function applySpearSwordSlot(slot)
+        if not Library.Flags.cb_cl_spearsword then return end
+        local slotNum = tonumber(slot)
+        if slotNum == nil then return end
+        local spearSlot = tonumber(Library.Flags.cb_cl_spearslot) or 3
+        local swordSlot = tonumber(Library.Flags.cb_cl_swordslot) or 5
+        local studsEl = Window.Elements.cb_cl_studs
+        local outStudsEl = Window.Elements.cb_cl_outlinestuds
+        if slotNum == spearSlot then
+            if studsEl then studsEl:Set(17) end
+            if outStudsEl then outStudsEl:Set(8) end
+        elseif slotNum == swordSlot then
+            if studsEl then studsEl:Set(17) end
+            if outStudsEl then outStudsEl:Set(2) end
+        end
+    end
+
+    local function checkSpearSwordHeld()
+        if not Library.Flags.cb_cl_spearsword then return end
+        local spearSlot = tonumber(Library.Flags.cb_cl_spearslot) or 3
+        local swordSlot = tonumber(Library.Flags.cb_cl_swordslot) or 5
+        if isHoldingSelectedSlot(spearSlot) then
+            applySpearSwordSlot(spearSlot)
+        elseif isHoldingSelectedSlot(swordSlot) then
+            applySpearSwordSlot(swordSlot)
+        end
+    end
+
+    -- Camlock Slot System (ported from URIEL): force Camlock and Outline on
+    -- while one of the picked tool slots is held, restoring the previous state
+    -- afterwards.
+    local clSlotSaved = { Camlock = nil, Outline = nil }
+    local function updateCamlockSlotState()
+        if not Library.Flags.cb_cl_slotsys then return end
+        if not isAlive() then return end
+        local camEl = Window.Elements.cb_camlock
+        local outEl = Window.Elements.cb_cl_outline
+        local holding = slotAllows(Library.Flags.cb_cl_slotsys_slot)
+        if holding then
+            if clSlotSaved.Camlock == nil then clSlotSaved.Camlock = Library.Flags.cb_camlock or false end
+            if clSlotSaved.Outline == nil then clSlotSaved.Outline = Library.Flags.cb_cl_outline or false end
+            if not Library.Flags.cb_camlock and camEl then camEl:Set(true) end
+            if not Library.Flags.cb_cl_outline and outEl then outEl:Set(true) end
+        else
+            if clSlotSaved.Camlock ~= nil then
+                if (Library.Flags.cb_camlock or false) ~= clSlotSaved.Camlock and camEl then camEl:Set(clSlotSaved.Camlock) end
+                clSlotSaved.Camlock = nil
+            end
+            if clSlotSaved.Outline ~= nil then
+                if (Library.Flags.cb_cl_outline or false) ~= clSlotSaved.Outline and outEl then outEl:Set(clSlotSaved.Outline) end
+                clSlotSaved.Outline = nil
+            end
+        end
+    end
+
     -- CAMLOCK ---------------------------------------------------
     local clG = CombatSub:AddGroup("CAMLOCK", Icons.mouse, "Right", 540)
     camlockToggle = clG:AddCheckbox({
@@ -4179,6 +4237,12 @@ local function TSG_InitCombat(Window, Library, Icons)
             end
         end,
     })
+    clG:AddCheckbox({ Name = "Spear/Sword PRESET", Flag = "cb_cl_spearsword",
+        Callback = function() checkSpearSwordHeld() end })
+    clG:AddDropdown({ Name = "Spear", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "3", Flag = "cb_cl_spearslot",
+        Callback = function() checkSpearSwordHeld() end })
+    clG:AddDropdown({ Name = "Sword", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "5", Flag = "cb_cl_swordslot",
+        Callback = function() checkSpearSwordHeld() end })
     clG:AddCheckbox({ Name = "Slot System", Flag = "cb_cl_slotsys" })
     clG:AddDropdown({ Name = "Tool Slot", Multi = true, Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { ["1"] = true }, Flag = "cb_cl_slotsys_slot" })
     clTargetDD = clG:AddDropdown({ Name = "Target", Items = { "All" }, Flag = "cb_cl_target" })
@@ -4282,6 +4346,27 @@ local function TSG_InitCombat(Window, Library, Icons)
     Players.PlayerRemoving:Connect(refreshTargetLists)
     Teams.TeamAdded:Connect(refreshTeamList)
     Teams.TeamRemoved:Connect(refreshTeamList)
+
+    -- ---------- Camlock slot system + Spear/Sword preset wiring ----------
+    -- The element constructors already fired their Callbacks while the UI was
+    -- built, so the camlock-slot poll runs unconditionally and simply early
+    -- returns while its flag is off. The Spear/Sword preset re-applies whenever
+    -- the held tool changes.
+    track("ClSlotSys_Poll", LoopConnect(updateCamlockSlotState))
+
+    local function hookClPresetChar(character)
+        if not character then return end
+        disconnect("ClPreset_ChildAdded")
+        disconnect("ClPreset_ChildRemoved")
+        track("ClPreset_ChildAdded", character.ChildAdded:Connect(function(child)
+            if child:IsA("Tool") then task.wait(); checkSpearSwordHeld() end
+        end))
+        track("ClPreset_ChildRemoved", character.ChildRemoved:Connect(function(child)
+            if child:IsA("Tool") then task.wait(); checkSpearSwordHeld() end
+        end))
+    end
+    if LocalPlayer.Character then hookClPresetChar(LocalPlayer.Character) end
+    track("ClPreset_CharAdded", LocalPlayer.CharacterAdded:Connect(hookClPresetChar))
 end
 
 do
@@ -7889,6 +7974,32 @@ local function TSG_InitPlayers(Window, Library, Icons)
         end))
     end)
 
+    -- Auto Jump Slot System: force Auto Jump on while a selected tool slot is
+    -- held (ported from URIEL), restoring the previous state afterwards.
+    local autoJumpSlotSaved = nil
+    local function updateAutoJumpSlotState()
+        if not flag("pl_autojump_slotsys") or not isAlive() then return end
+        local el = element("pl_autojump")
+        if isAdvanceSlotAllowed(flag("pl_autojump_slot")) then
+            if autoJumpSlotSaved == nil then autoJumpSlotSaved = flag("pl_autojump") or false end
+            if not flag("pl_autojump") and el then el:Set(true) end
+        elseif autoJumpSlotSaved ~= nil then
+            if (flag("pl_autojump") or false) ~= autoJumpSlotSaved and el then el:Set(autoJumpSlotSaved) end
+            autoJumpSlotSaved = nil
+        end
+    end
+    onChange("pl_autojump_slotsys", function(v)
+        disconnect("AutoJumpSlot_Poll")
+        if v then
+            track("AutoJumpSlot_Poll", LoopConnect(updateAutoJumpSlotState))
+            updateAutoJumpSlotState()
+        elseif autoJumpSlotSaved ~= nil then
+            local el = element("pl_autojump")
+            if el and (flag("pl_autojump") or false) ~= autoJumpSlotSaved then el:Set(autoJumpSlotSaved) end
+            autoJumpSlotSaved = nil
+        end
+    end)
+
     onChange("pl_heal_auto", function(v)
         disconnect("AutoHeal")
         if v then
@@ -8759,6 +8870,79 @@ local function TSG_InitAuras(Window, Library, Icons)
                 attackNPC(slot, closest)
             end
         end))
+    end)
+
+    -- Slot systems force their feature on while a selected tool slot is held
+    -- (ported from URIEL), restoring the previous state afterwards.
+    local mineSlotSaved, chopSlotSaved, aiSlotSaved = nil, nil, nil
+
+    local function updateMineSlotState()
+        if not flag("au_mine_slotsys") or not isAlive() then return end
+        local el = element("au_mine")
+        if isAdvanceSlotAllowed(flag("au_mine_slotsys_slot")) then
+            if mineSlotSaved == nil then mineSlotSaved = flag("au_mine") or false end
+            if not flag("au_mine") and el then el:Set(true) end
+        elseif mineSlotSaved ~= nil then
+            if (flag("au_mine") or false) ~= mineSlotSaved and el then el:Set(mineSlotSaved) end
+            mineSlotSaved = nil
+        end
+    end
+    onChange("au_mine_slotsys", function(v)
+        disconnect("AutoMineSlot_Poll")
+        if v then
+            track("AutoMineSlot_Poll", LoopConnect(updateMineSlotState))
+            updateMineSlotState()
+        elseif mineSlotSaved ~= nil then
+            local el = element("au_mine")
+            if el and (flag("au_mine") or false) ~= mineSlotSaved then el:Set(mineSlotSaved) end
+            mineSlotSaved = nil
+        end
+    end)
+
+    local function updateChopSlotState()
+        if not flag("au_chop_slotsys") or not isAlive() then return end
+        local el = element("au_chop")
+        if isAdvanceSlotAllowed(flag("au_chop_slotsys_slot")) then
+            if chopSlotSaved == nil then chopSlotSaved = flag("au_chop") or false end
+            if not flag("au_chop") and el then el:Set(true) end
+        elseif chopSlotSaved ~= nil then
+            if (flag("au_chop") or false) ~= chopSlotSaved and el then el:Set(chopSlotSaved) end
+            chopSlotSaved = nil
+        end
+    end
+    onChange("au_chop_slotsys", function(v)
+        disconnect("AutoChopSlot_Poll")
+        if v then
+            track("AutoChopSlot_Poll", LoopConnect(updateChopSlotState))
+            updateChopSlotState()
+        elseif chopSlotSaved ~= nil then
+            local el = element("au_chop")
+            if el and (flag("au_chop") or false) ~= chopSlotSaved then el:Set(chopSlotSaved) end
+            chopSlotSaved = nil
+        end
+    end)
+
+    local function updateAiSlotState()
+        if not flag("au_ai_slotsys") or not isAlive() then return end
+        local el = element("au_ai")
+        if isAdvanceSlotAllowed(flag("au_ai_slotsys_slot")) then
+            if aiSlotSaved == nil then aiSlotSaved = flag("au_ai") or false end
+            if not flag("au_ai") and el then el:Set(true) end
+        elseif aiSlotSaved ~= nil then
+            if (flag("au_ai") or false) ~= aiSlotSaved and el then el:Set(aiSlotSaved) end
+            aiSlotSaved = nil
+        end
+    end
+    onChange("au_ai_slotsys", function(v)
+        disconnect("AiAuraSlot_Poll")
+        if v then
+            track("AiAuraSlot_Poll", LoopConnect(updateAiSlotState))
+            updateAiSlotState()
+        elseif aiSlotSaved ~= nil then
+            local el = element("au_ai")
+            if el and (flag("au_ai") or false) ~= aiSlotSaved then el:Set(aiSlotSaved) end
+            aiSlotSaved = nil
+        end
     end)
 
     onChange("au_ai_bosstag", function(v)
