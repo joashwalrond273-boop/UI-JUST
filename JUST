@@ -1683,7 +1683,7 @@ local Window = Library:CreateWindow({
 Window:AddCategory("Aimbot")
 local Ragebot  = Window:AddTab("Ragebot",  Icons.crosshairs)
 local CombatTab = Window:AddTab("COMBAT", Icons.dagger)
-local Legitbot = Window:AddTab("Legitbot", Icons.mouse)
+local MovementTab = Window:AddTab("Movement", Icons.mouse)
 
 Window:AddCategory("Visuals")
 local PlayersTab = Window:AddTab("Players", Icons.user)
@@ -1743,17 +1743,69 @@ local p1 = RPre:AddGroup("Presets", Icons.crown, "Left")
 p1:AddDropdown({ Name = "Preset", Items = { "Balanced", "Aggressive", "Safe", "Custom" }, Flag = "pre_preset" })
 p1:AddButton({ Name = "Load preset", Callback = function() print("preset loaded") end })
 
-local LGen = Legitbot:AddSubtab("General")
-local l1 = LGen:AddGroup("Assist", Icons.mouse, "Left")
-l1:AddCheckbox({ Name = "Enabled", Flag = "lg_enabled" })
-l1:AddKeybind({ Name = "Key", Default = Enum.KeyCode.Q, Flag = "lg_key" })
-l1:AddSlider({ Name = "Strength", Min = 0, Max = 100, Default = 25, Suffix = "%", Flag = "lg_strength" })
-l1:AddSlider({ Name = "Reaction time", Min = 0, Max = 500, Default = 120, Suffix = "ms", Flag = "lg_react" })
-local l2 = LGen:AddGroup("Draw", Icons.pallet, "Right")
-l2:AddCheckbox({ Name = "Draw circle", Default = true, Flag = "lg_circle" })
-l2:AddColorPicker({ Name = "Circle color", Default = Color3.fromRGB(255, 255, 255), Flag = "lg_circle_col" })
-l2:AddSlider({ Name = "Thickness", Min = 1, Max = 5, Default = 1, Flag = "lg_thick" })
-l2:AddCheckbox({ Name = "Filled", Flag = "lg_filled" })
+-- ==== Movement tab (ported from the URIEL script's MOVEMENT menu) ====
+-- Source layout: SPEED / SWIM / ADVANCE FLY / SINK / ATLANTEAN SWAP / MOUNT AURA.
+local MSpeed = MovementTab:AddSubtab("Speed")
+local MSwim  = MovementTab:AddSubtab("Swim")
+local MFly   = MovementTab:AddSubtab("Fly")
+local MSink  = MovementTab:AddSubtab("Sink")
+local MMount = MovementTab:AddSubtab("Mount")
+local MAtl   = MovementTab:AddSubtab("Atlantean")
+
+-- ---------- SPEED ----------
+local ms1 = MSpeed:AddGroup("Speed", Icons.mouse, "Left", 150)
+ms1:AddCheckbox({ Name = "Speed", Flag = "mv_speed" })
+ms1:AddCheckbox({ Name = "Slot Boost", Flag = "mv_speed_slotboost" })
+ms1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
+    Default = { ["1"] = true }, Multi = true, Flag = "mv_speed_slot" })
+ms1:AddSlider({ Name = "Speed Value", Min = 16, Max = 40, Default = 24, Decimals = 1, Flag = "mv_speed_value" })
+
+-- ---------- SWIM ----------
+local mw1 = MSwim:AddGroup("Swim", Icons.mouse, "Left", 150)
+mw1:AddCheckbox({ Name = "Swim", Flag = "mv_swim" })
+mw1:AddCheckbox({ Name = "Slot Boost", Flag = "mv_swim_slotboost" })
+mw1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
+    Default = { ["1"] = true }, Multi = true, Flag = "mv_swim_slot" })
+mw1:AddSlider({ Name = "Swim Speed Value", Min = 16, Max = 40, Default = 30, Decimals = 1, Flag = "mv_swim_value" })
+
+-- ---------- FLY (Advance Fly script) ----------
+local mf1 = MFly:AddGroup("Advance Fly", Icons.axe_battle, "Left", 150)
+mf1:AddCheckbox({ Name = "Invis Fly", Flag = "mv_invisfly" })
+mf1:AddCheckbox({ Name = "FLY", Flag = "mv_fly", Callback = function(v)
+    if v then
+        task.spawn(function()
+            pcall(function()
+                loadstring(game:HttpGet("https://raw.githubusercontent.com/joashwalrond273-boop/JUST/refs/heads/main/JUST"))()
+            end)
+        end)
+    end
+end })
+mf1:AddSlider({ Name = "Invis Slider", Min = 1, Max = 15, Default = 5, Decimals = 1, Flag = "mv_invisfly_speed" })
+
+local mf2 = MFly:AddGroup("Highlight", Icons.pallet, "Right", 110)
+mf2:AddColorPicker({ Name = "Highlight Fill Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_fill" })
+mf2:AddColorPicker({ Name = "Highlight Outline Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_outline" })
+
+-- ---------- SINK ----------
+local mk1 = MSink:AddGroup("Sink", Icons.dagger, "Left", 120)
+mk1:AddDropdown({ Name = "Sink Function", Items = { "Sink Fast PVP", "Rise Fast PVP" }, Default = {}, Multi = true, Flag = "mv_sink_fn" })
+mk1:AddSlider({ Name = "Fast PVP Speed", Min = 10, Max = 100, Default = 60, Flag = "mv_sink_speed" })
+
+-- ---------- MOUNT ----------
+local mm1 = MMount:AddGroup("Mount Aura", Icons.user, "Left", 150)
+mm1:AddCheckbox({ Name = "Mount Speed", Flag = "mv_mount_speed" })
+mm1:AddCheckbox({ Name = "Mount Fly", Flag = "mv_mount_fly" })
+mm1:AddSlider({ Name = "Mount Speed Value", Min = 16, Max = 150, Default = 35, Decimals = 1, Flag = "mv_mount_speedval" })
+mm1:AddSlider({ Name = "Mount Fly Speed", Min = 10, Max = 50, Default = 50, Flag = "mv_mount_flyval" })
+
+-- ---------- ATLANTEAN SWAP ----------
+local ma1 = MAtl:AddGroup("Atlantean Swap", Icons.crown, "Left", 175)
+ma1:AddCheckbox({ Name = "Atlantean Auto Swap", Flag = "mv_atl_autoswap" })
+ma1:AddCheckbox({ Name = "Slot System", Flag = "mv_atl_slotsys" })
+ma1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
+    Default = { ["1"] = true }, Multi = true, Flag = "mv_atl_slot" })
+ma1:AddSlider({ Name = "Equip Speed", Min = 1, Max = 100, Default = 20, Flag = "mv_atl_equipspeed" })
+ma1:AddSlider({ Name = "Seconds In Water", Min = 0, Max = 10, Default = 0.5, Decimals = 1, Flag = "mv_atl_watertime" })
 
 -- ==== Players tab (ported from the URIEL script's PLAYER menu) ====
 -- Source layout: ARMOR / PLAYER / IMMUNE / HEAL / MISC. Mapped onto this
