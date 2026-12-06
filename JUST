@@ -1869,11 +1869,10 @@ ma1:AddSlider({ Name = "Seconds In Water", Min = 0, Max = 10, Default = 0.5, Dec
 -- ==== Players tab (ported from the URIEL script's PLAYER menu) ====
 -- Source layout: ARMOR / PLAYER / IMMUNE / HEAL / MISC. Mapped onto this
 -- library's subtabs + left/right groups. MISC now lives under the Main tab's
--- Cosmetics (Wear) section.
+-- Cosmetics (Wear) section; IMMUNE now lives inside the Player section.
 local PGen   = PlayersTab:AddSubtab("Player")
 local PArmor = PlayersTab:AddSubtab("Armor")
 local PHeal  = PlayersTab:AddSubtab("Heal")
-local PImmune = PlayersTab:AddSubtab("Immune")
 
 -- ---------- PLAYER (utility) ----------
 local pu1 = PGen:AddGroup("Utility", Icons.user, "Left", 185)
@@ -1929,15 +1928,15 @@ ph2:AddDropdown({ Name = "Food Type", Items = { "Cabbage", "Banana", "Spicy Meal
 ph2:AddDropdown({ Name = "Eat Trigger Mode", Items = { "HP Only", "Hunger Only", "Both" }, Default = "HP Only", Flag = "pl_heal_mode" })
 ph2:AddSlider({ Name = "Eat Cooldown (s)", Min = 0.3, Max = 5.0, Default = 0.3, Decimals = 1, Flag = "pl_heal_cooldown" })
 
--- ---------- IMMUNE ----------
-local pi1 = PImmune:AddGroup("Immunity", Icons.ghost, "Left", 185)
+-- ---------- IMMUNITY (moved into the Player section, under Utility) ----------
+local pi1 = PGen:AddGroup("Immunity", Icons.ghost, "Left", 185)
 pi1:AddCheckbox({ Name = "No Boss Damage", Flag = "pl_imm_boss" })
 pi1:AddCheckbox({ Name = "No Fall Damage", Flag = "pl_imm_fall" })
 pi1:AddCheckbox({ Name = "No Bear Trap DMG", Flag = "pl_imm_bear" })
 pi1:AddCheckbox({ Name = "Anti Fire / Lava", Flag = "pl_imm_lava" })
 pi1:AddCheckbox({ Name = "Auto Air Bubbles", Flag = "pl_imm_bubbles" })
 
-local pi2 = PImmune:AddGroup("Void & Vanish", Icons.baby, "Right", 185)
+local pi2 = PGen:AddGroup("Void & Vanish", Icons.baby, "Right", 185)
 pi2:AddCheckbox({ Name = "Quick Vanish", Flag = "pl_imm_vanish" })
 pi2:AddSlider({ Name = "Health Threshold", Min = 5, Max = 130, Default = 35, Flag = "pl_imm_vanish_hp" })
 pi2:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
@@ -2052,8 +2051,8 @@ tw1:AddDropdown({ Name = "Select Spot", Items = {}, Default = "", Flag = "tp_wp_
 tw1:AddButton({ Name = "Teleport To Spot", Callback = function() print("waypoints: teleport") end })
 tw1:AddButton({ Name = "Delete Spot", Callback = function() print("waypoints: delete") end })
 
--- ---------- MOUNTS ----------
-local tmo1 = TpLocations:AddGroup("Mounts", Icons.user, "Right", 330)
+-- ---------- MOUNTS (moved under the Mount Aura group in the Movement tab) ----------
+local tmo1 = MMount:AddGroup("Mounts", Icons.user, "Left", 330)
 tmo1:AddButton({ Name = "Lion", Callback = function() print("teleport: Lion") end })
 tmo1:AddButton({ Name = "White Wolf", Callback = function() print("teleport: White Wolf") end })
 tmo1:AddButton({ Name = "Horse", Callback = function() print("teleport: Horse") end })
@@ -4133,6 +4132,8 @@ local function TSG_InitCombat(Window, Library, Icons)
     clG:AddSeparator()
     clG:AddCheckbox({ Name = "Ignore ally teams", Flag = "cb_cl_ignoreally" })
     clIgnoreTeamsDD = clG:AddDropdown({ Name = "Ignore teams", Multi = true, Items = {}, Flag = "cb_cl_ignoreteams" })
+    clG:AddCheckbox({ Name = "Slot System", Flag = "cb_cl_slotsys" })
+    clG:AddDropdown({ Name = "Tool Slot", Multi = true, Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { ["1"] = true }, Flag = "cb_cl_slotsys_slot" })
     clPlayerListDD = clG:AddDropdown({
         Name = "Player list", Multi = true, Items = {}, Flag = "cb_cl_players",
         Callback = function() aimlockSync() end,
