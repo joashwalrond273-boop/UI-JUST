@@ -703,18 +703,31 @@ function Library:CreateWindow(cfg)
         runSearch()
     end)
 
+    local tabLayout = New("UIListLayout", {
+        Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder,
+        HorizontalAlignment = Enum.HorizontalAlignment.Center,
+        VerticalAlignment = Enum.VerticalAlignment.Center,
+    })
+    local tabPad = New("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) })
     local tabList = New("Frame", {
         Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = tabBubble,
-    }, {
-        New("UIListLayout", {
-            Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder,
-            HorizontalAlignment = Enum.HorizontalAlignment.Center,
-            VerticalAlignment = Enum.VerticalAlignment.Center,
-        }),
-        New("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) }),
-    })
+    }, { tabLayout, tabPad })
     local order = 0
     local function nextOrder() order += 1 return order end
+
+    -- Distribute every rail entry evenly so each gap (top edge, between items,
+    -- bottom edge) is identical and the column always fits inside the bubble.
+    local railHeights = {}
+    local function layoutRail()
+        local n = #railHeights
+        if n == 0 then return end
+        local total = 0
+        for _, h in ipairs(railHeights) do total += h end
+        local gap = math.max(0, (RAIL_H - total) / (n + 1))
+        tabLayout.Padding = UDim.new(0, gap)
+        tabPad.PaddingTop = UDim.new(0, gap)
+        tabPad.PaddingBottom = UDim.new(0, gap)
+    end
 
     -- Live pulsing-ring animation for the circular tab buttons
     task.spawn(function()
@@ -992,6 +1005,8 @@ function Library:CreateWindow(cfg)
     function Window:AddCategory(name)
         if order > 0 then
             New("Frame", { Size = UDim2.fromOffset(RAIL_W, 10), BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = tabList })
+            table.insert(railHeights, 10)
+            layoutRail()
         end
     end
 
@@ -1002,6 +1017,8 @@ function Library:CreateWindow(cfg)
             Size = UDim2.fromOffset(40, 40), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
             AutoButtonColor = false, Text = "", LayoutOrder = nextOrder(), Parent = tabList,
         }, { Corner(100) })
+        table.insert(railHeights, 40)
+        layoutRail()
         -- Animated ring that hugs the circular tab symbol
         local ring = New("UIStroke", {
             Color = Theme.Accent, Transparency = 0.85, Thickness = 1.5,
@@ -1698,11 +1715,8 @@ local Config = Window:AddTab("Config", Icons.code)
 -- Source layout: CHARACTER / COSMETICS / SPECTATE / TELEPORT / SETTINGS / ATTACH / FLING.
 local mnChar      = MainTab:AddSubtab("Character")
 local mnCosmetics = MainTab:AddSubtab("Cosmetics")
-local mnSpectate  = MainTab:AddSubtab("Spectate")
-local mnTeleport  = MainTab:AddSubtab("Teleport")
 local mnSettings  = MainTab:AddSubtab("Settings")
-local mnAttach    = MainTab:AddSubtab("Attach")
-local mnFling     = MainTab:AddSubtab("Fling")
+local mnInteract  = MainTab:AddSubtab("Interactions")
 
 -- ---------- CHARACTER (preview options) ----------
 -- NOTE: URIEL draws a live 3D viewport of your own character here. This library
@@ -1744,8 +1758,15 @@ cos2:AddColorPicker({ Name = "Body Wear Color", Default = Color3.fromRGB(255, 25
 cos2:AddColorPicker({ Name = "Pants Wear Color", Default = Color3.fromRGB(255, 255, 255), Flag = "mn_cos_pants_col" })
 cos2:AddColorPicker({ Name = "Back Wear Color", Default = Color3.fromRGB(255, 255, 255), Flag = "mn_cos_back_col" })
 
+-- Misc (moved from the Players tab; sits in the left column under the Wear group)
+local cos3 = mnCosmetics:AddGroup("Misc", Icons.hammer, "Left", 140)
+cos3:AddCheckbox({ Name = "Hit Sounds", Flag = "mn_misc_hitsound" })
+-- The URIEL source fills this list from the game's GameSounds/UISounds folders.
+cos3:AddDropdown({ Name = "Hit Sound", Items = { "None" }, Default = "None", Flag = "mn_misc_hitsound_sel" })
+cos3:AddButton({ Name = "Redeem Codes", Callback = function() print("misc: redeem codes") end })
+
 -- ---------- SPECTATE ----------
-local spg1 = mnSpectate:AddGroup("Spectate", Icons.ghost, "Left", 210)
+local spg1 = mnInteract:AddGroup("Spectate", Icons.ghost, "Left", 210)
 spg1:AddCheckbox({ Name = "Spectate", Flag = "mn_spec" })
 -- URIEL fills this list with the server's players at runtime.
 spg1:AddDropdown({ Name = "Select Player", Items = {}, Default = "", Flag = "mn_spec_player" })
@@ -1755,7 +1776,7 @@ spg1:AddSlider({ Name = "Turn Speed", Min = 10, Max = 150, Default = 100, Flag =
 spg1:AddButton({ Name = "Teleport Body To Camera", Callback = function() print("spectate: teleport body to camera") end })
 
 -- ---------- TELEPORT ----------
-local tpg1 = mnTeleport:AddGroup("Teleport", Icons.dagger, "Left", 160)
+local tpg1 = mnInteract:AddGroup("Teleport", Icons.dagger, "Right", 160)
 tpg1:AddDropdown({ Name = "Select Player", Items = {}, Default = "", Flag = "mn_tp_player" })
 tpg1:AddDropdown({ Name = "Spawn Side", Items = { "Behind", "Front", "Left", "Right" }, Default = "Behind", Flag = "mn_tp_side" })
 tpg1:AddButton({ Name = "Teleport", Callback = function() print("teleport: to player") end })
@@ -1768,7 +1789,7 @@ stg1:AddButton({ Name = "Rejoin Server", Callback = function() print("settings: 
 stg1:AddButton({ Name = "Switch Server", Callback = function() print("settings: switch server") end })
 
 -- ---------- ATTACH ----------
-local atg1 = mnAttach:AddGroup("Attach", Icons.axe_battle, "Left", 210)
+local atg1 = mnInteract:AddGroup("Attach", Icons.axe_battle, "Left", 210)
 atg1:AddCheckbox({ Name = "Attach", Flag = "mn_attach" })
 atg1:AddCheckbox({ Name = "Reset First", Flag = "mn_attach_reset" })
 atg1:AddDropdown({ Name = "Player Action", Items = { "None", "Kill Player", "Fling Player" }, Default = "None", Flag = "mn_attach_action" })
@@ -1777,7 +1798,7 @@ atg1:AddDropdown({ Name = "Target Player", Items = {}, Default = "", Flag = "mn_
 atg1:AddDropdown({ Name = "Attach Position", Items = { "Behind", "Front", "Float Over", "Hide Beneath", "Orbit" }, Default = "Behind", Flag = "mn_attach_pos" })
 
 -- ---------- FLING ----------
-local flg1 = mnFling:AddGroup("Fling", Icons.dagger, "Left", 180)
+local flg1 = mnInteract:AddGroup("Fling", Icons.dagger, "Right", 180)
 flg1:AddCheckbox({ Name = "Touch To Fling", Flag = "mn_fling_touch" })
 flg1:AddSlider({ Name = "Fling Power", Min = 10, Max = 5000, Default = 100, Flag = "mn_fling_power" })
 flg1:AddCheckbox({ Name = "Dropkick", Flag = "mn_fling_dropkick" })
@@ -1787,11 +1808,8 @@ flg1:AddCheckbox({ Name = "Anti Fling", Flag = "mn_fling_anti" })
 -- ==== Movement tab (ported from the URIEL script's MOVEMENT menu) ====
 -- Source layout: SPEED / SWIM / ADVANCE FLY / SINK / ATLANTEAN SWAP / MOUNT AURA.
 local MSpeed = MovementTab:AddSubtab("Speed")
-local MSwim  = MovementTab:AddSubtab("Swim")
 local MFly   = MovementTab:AddSubtab("Fly")
-local MSink  = MovementTab:AddSubtab("Sink")
 local MMount = MovementTab:AddSubtab("Mount")
-local MAtl   = MovementTab:AddSubtab("Atlantean")
 
 -- ---------- SPEED ----------
 local ms1 = MSpeed:AddGroup("Speed", Icons.mouse, "Left", 150)
@@ -1802,7 +1820,7 @@ ms1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7
 ms1:AddSlider({ Name = "Speed Value", Min = 16, Max = 40, Default = 24, Decimals = 1, Flag = "mv_speed_value" })
 
 -- ---------- SWIM ----------
-local mw1 = MSwim:AddGroup("Swim", Icons.mouse, "Left", 150)
+local mw1 = MSpeed:AddGroup("Swim", Icons.mouse, "Right", 150)
 mw1:AddCheckbox({ Name = "Swim", Flag = "mv_swim" })
 mw1:AddCheckbox({ Name = "Slot Boost", Flag = "mv_swim_slotboost" })
 mw1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
@@ -1828,7 +1846,7 @@ mf2:AddColorPicker({ Name = "Highlight Fill Color", Default = Color3.fromRGB(255
 mf2:AddColorPicker({ Name = "Highlight Outline Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_outline" })
 
 -- ---------- SINK ----------
-local mk1 = MSink:AddGroup("Sink", Icons.dagger, "Left", 120)
+local mk1 = MSpeed:AddGroup("Sink", Icons.dagger, "Left", 120)
 mk1:AddDropdown({ Name = "Sink Function", Items = { "Sink Fast PVP", "Rise Fast PVP" }, Default = {}, Multi = true, Flag = "mv_sink_fn" })
 mk1:AddSlider({ Name = "Fast PVP Speed", Min = 10, Max = 100, Default = 60, Flag = "mv_sink_speed" })
 
@@ -1840,7 +1858,7 @@ mm1:AddSlider({ Name = "Mount Speed Value", Min = 16, Max = 150, Default = 35, D
 mm1:AddSlider({ Name = "Mount Fly Speed", Min = 10, Max = 50, Default = 50, Flag = "mv_mount_flyval" })
 
 -- ---------- ATLANTEAN SWAP ----------
-local ma1 = MAtl:AddGroup("Atlantean Swap", Icons.crown, "Left", 175)
+local ma1 = MSpeed:AddGroup("Atlantean Swap", Icons.crown, "Right", 175)
 ma1:AddCheckbox({ Name = "Atlantean Auto Swap", Flag = "mv_atl_autoswap" })
 ma1:AddCheckbox({ Name = "Slot System", Flag = "mv_atl_slotsys" })
 ma1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
@@ -1850,12 +1868,12 @@ ma1:AddSlider({ Name = "Seconds In Water", Min = 0, Max = 10, Default = 0.5, Dec
 
 -- ==== Players tab (ported from the URIEL script's PLAYER menu) ====
 -- Source layout: ARMOR / PLAYER / IMMUNE / HEAL / MISC. Mapped onto this
--- library's subtabs + left/right groups.
+-- library's subtabs + left/right groups. MISC now lives under the Main tab's
+-- Cosmetics (Wear) section.
 local PGen   = PlayersTab:AddSubtab("Player")
 local PArmor = PlayersTab:AddSubtab("Armor")
 local PHeal  = PlayersTab:AddSubtab("Heal")
 local PImmune = PlayersTab:AddSubtab("Immune")
-local PMisc  = PlayersTab:AddSubtab("Misc")
 
 -- ---------- PLAYER (utility) ----------
 local pu1 = PGen:AddGroup("Utility", Icons.user, "Left", 185)
@@ -1926,24 +1944,14 @@ pi2:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
 pi2:AddCheckbox({ Name = "Anti-Void", Flag = "pl_imm_antivoid" })
 pi2:AddSlider({ Name = "Void Y Level", Min = -500, Max = 0, Default = -100, Flag = "pl_imm_voidlevel" })
 
--- ---------- MISC ----------
-local pm1 = PMisc:AddGroup("Misc", Icons.hammer, "Left", 140)
-pm1:AddCheckbox({ Name = "Hit Sounds", Flag = "pl_misc_hitsound" })
--- The URIEL source fills this list from the game's GameSounds/UISounds folders.
-pm1:AddDropdown({ Name = "Hit Sound", Items = { "None" }, Default = "None", Flag = "pl_misc_hitsound_sel" })
-pm1:AddButton({ Name = "Redeem Codes", Callback = function() print("misc: redeem codes") end })
-
 -- ==== Auras tab (ported from the URIEL script's AURAS menu) ====
 -- Source layout: AI AURA / RESOURCE FARM / ORE ESP / AUTO MINE / AUTO CHOP / FARMING.
-local AuAI      = AurasTab:AddSubtab("AI Aura")
-local AuFarm    = AurasTab:AddSubtab("Resource Farm")
-local AuMine    = AurasTab:AddSubtab("Auto Mine")
-local AuChop    = AurasTab:AddSubtab("Auto Chop")
-local AuESP     = AurasTab:AddSubtab("Ore ESP")
+local AuAuto    = AurasTab:AddSubtab("Auto Farm")
+local AuRes     = AurasTab:AddSubtab("Resources")
 local AuFarming = AurasTab:AddSubtab("Farming")
 
 -- ---------- AI AURA ----------
-local aai1 = AuAI:AddGroup("AI Aura", Icons.ghost, "Left", 300)
+local aai1 = AuAuto:AddGroup("AI Aura", Icons.ghost, "Left", 300)
 aai1:AddCheckbox({ Name = "AI Aura", Flag = "au_ai" })
 aai1:AddCheckbox({ Name = "Boss Tag", Flag = "au_ai_bosstag" })
 aai1:AddDropdown({ Name = "Attack Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "1", Flag = "au_ai_slot" })
@@ -1955,7 +1963,7 @@ aai1:AddDropdown({ Name = "Name Filter", Items = {}, Default = {}, Multi = true,
 aai1:AddSlider({ Name = "Range", Min = 5, Max = 60, Default = 30, Decimals = 1, Flag = "au_ai_range" })
 
 -- ---------- RESOURCE FARM ----------
-local auf1 = AuFarm:AddGroup("Resource Farm", Icons.hammer, "Left", 240)
+local auf1 = AuRes:AddGroup("Resource Farm", Icons.hammer, "Left", 240)
 auf1:AddDropdown({ Name = "Select Mineable", Items = { "None" }, Default = "None", Flag = "au_farm_mine" })
 auf1:AddDropdown({ Name = "Select Choppable", Items = { "None" }, Default = "None", Flag = "au_farm_chop" })
 auf1:AddButton({ Name = "Farm", Callback = function() print("auras: toggle resource farm") end })
@@ -1963,7 +1971,7 @@ auf1:AddSlider({ Name = "Teleports Before Reset", Min = 1, Max = 10, Default = 3
 auf1:AddSlider({ Name = "Teleport Delay", Min = 0.1, Max = 5, Default = 1.5, Decimals = 1, Flag = "au_farm_delay" })
 
 -- ---------- AUTO MINE ----------
-local aum1 = AuMine:AddGroup("Auto Mine", Icons.axe_battle, "Left", 300)
+local aum1 = AuAuto:AddGroup("Auto Mine", Icons.axe_battle, "Right", 300)
 aum1:AddCheckbox({ Name = "Auto Mine", Flag = "au_mine" })
 aum1:AddDropdown({ Name = "Attack Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "1", Flag = "au_mine_slot" })
 aum1:AddCheckbox({ Name = "Slot System", Flag = "au_mine_slotsys" })
@@ -1974,7 +1982,7 @@ aum1:AddSlider({ Name = "Range", Min = 5, Max = 60, Default = 30, Decimals = 1, 
 aum1:AddSlider({ Name = "Speed", Min = 1, Max = 20, Default = 5, Flag = "au_mine_speed" })
 
 -- ---------- AUTO CHOP ----------
-local auc1 = AuChop:AddGroup("Auto Chop", Icons.axe_battle, "Left", 300)
+local auc1 = AuAuto:AddGroup("Auto Chop", Icons.axe_battle, "Left", 300)
 auc1:AddCheckbox({ Name = "Auto Chop", Flag = "au_chop" })
 auc1:AddDropdown({ Name = "Attack Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "1", Flag = "au_chop_slot" })
 auc1:AddCheckbox({ Name = "Slot System", Flag = "au_chop_slotsys" })
@@ -1985,7 +1993,7 @@ auc1:AddSlider({ Name = "Range", Min = 5, Max = 60, Default = 30, Decimals = 1, 
 auc1:AddSlider({ Name = "Speed", Min = 1, Max = 20, Default = 5, Flag = "au_chop_speed" })
 
 -- ---------- ORE ESP ----------
-local aue1 = AuESP:AddGroup("Ore ESP", Icons.ghost, "Left", 180)
+local aue1 = AuRes:AddGroup("Ore ESP", Icons.ghost, "Right", 180)
 aue1:AddCheckbox({ Name = "Mineable ESP", Flag = "au_esp" })
 aue1:AddCheckbox({ Name = "Remove Names", Flag = "au_esp_noname" })
 aue1:AddCheckbox({ Name = "Show Chams", Flag = "au_esp_chams" })
@@ -2003,12 +2011,8 @@ aufm:AddDropdown({ Name = "Harvest Slot", Items = { "1", "2", "3", "4", "5", "6"
 
 -- ==== Teleport tab (ported from the URIEL script's TELEPORT menu) ====
 -- Source layout: METEOR SEARCH / BOSS LOCATIONS / EXTRA LOCATIONS / WAYPOINTS / MOUNTS / MERCHANTS.
-local TpMeteor    = TeleportTab:AddSubtab("Meteor")
-local TpBosses    = TeleportTab:AddSubtab("Bosses")
 local TpLocations = TeleportTab:AddSubtab("Locations")
-local TpWaypoints = TeleportTab:AddSubtab("Waypoints")
-local TpMounts    = TeleportTab:AddSubtab("Mounts")
-local TpMerchants = TeleportTab:AddSubtab("Merchants")
+local TpMeteor    = TeleportTab:AddSubtab("Meteor")
 
 -- ---------- METEOR ----------
 local tm1 = TpMeteor:AddGroup("Meteor Search", Icons.feather, "Left", 190)
@@ -2018,7 +2022,7 @@ tm1:AddSlider({ Name = "Height Above", Min = 5, Max = 150, Default = 30, Flag = 
 tm1:AddCheckbox({ Name = "Meteor Alert (300 studs)", Flag = "tp_meteor_alert" })
 
 -- ---------- BOSSES ----------
-local tb1 = TpBosses:AddGroup("Boss Locations", Icons.crown, "Left", 250)
+local tb1 = TpLocations:AddGroup("Boss Locations", Icons.crown, "Left", 250)
 tb1:AddButton({ Name = "Samurai", Callback = function() print("teleport: Samurai") end })
 tb1:AddButton({ Name = "Juggernaut", Callback = function() print("teleport: Juggernaut") end })
 tb1:AddButton({ Name = "Spider", Callback = function() print("teleport: Spider") end })
@@ -2041,7 +2045,7 @@ tl1:AddButton({ Name = "Waterfall", Callback = function() print("teleport: Water
 tl1:AddButton({ Name = "Hacker", Callback = function() print("teleport: Hacker") end })
 
 -- ---------- WAYPOINTS ----------
-local tw1 = TpWaypoints:AddGroup("Waypoints", Icons.save, "Left", 210)
+local tw1 = TpMeteor:AddGroup("Waypoints", Icons.save, "Right", 210)
 tw1:AddTextbox({ Name = "Spot Name", Placeholder = "Spawn", Flag = "tp_wp_name" })
 tw1:AddButton({ Name = "Save Current Spot", Callback = function() print("waypoints: save") end })
 tw1:AddDropdown({ Name = "Select Spot", Items = {}, Default = "", Flag = "tp_wp_list" })
@@ -2049,7 +2053,7 @@ tw1:AddButton({ Name = "Teleport To Spot", Callback = function() print("waypoint
 tw1:AddButton({ Name = "Delete Spot", Callback = function() print("waypoints: delete") end })
 
 -- ---------- MOUNTS ----------
-local tmo1 = TpMounts:AddGroup("Mounts", Icons.user, "Left", 330)
+local tmo1 = TpLocations:AddGroup("Mounts", Icons.user, "Right", 330)
 tmo1:AddButton({ Name = "Lion", Callback = function() print("teleport: Lion") end })
 tmo1:AddButton({ Name = "White Wolf", Callback = function() print("teleport: White Wolf") end })
 tmo1:AddButton({ Name = "Horse", Callback = function() print("teleport: Horse") end })
@@ -2060,7 +2064,7 @@ tmo1:AddButton({ Name = "Panda", Callback = function() print("teleport: Panda") 
 tmo1:AddButton({ Name = "Pig", Callback = function() print("teleport: Pig") end })
 
 -- ---------- MERCHANTS ----------
-local tme1 = TpMerchants:AddGroup("Merchants", Icons.hammer, "Left", 250)
+local tme1 = TpLocations:AddGroup("Merchants", Icons.hammer, "Right", 250)
 tme1:AddButton({ Name = "Mainland", Callback = function() print("teleport: Mainland") end })
 tme1:AddButton({ Name = "Desert", Callback = function() print("teleport: Desert") end })
 tme1:AddButton({ Name = "Asia", Callback = function() print("teleport: Asia") end })
