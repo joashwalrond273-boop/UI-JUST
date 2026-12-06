@@ -2386,8 +2386,59 @@ local function TSG_InitCombat(Window, Library, Icons)
     orbG:AddSlider({ Name = "Orbit speed", Min = 1, Max = 60, Default = 60, Flag = "cb_orbit_speed",
         Callback = function(v) phantomVars.orbitSpeed = v end })
 
+    -- Swing Speed (ported from URIEL): scales every playing animation track so
+    -- attacks resolve faster. The target speed is re-applied on AnimationPlayed
+    -- and on any engine write to track.Speed so the game cannot reset it.
+    local function refreshAnimationSpeeds()
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local animator = hum and hum:FindFirstChild("Animator")
+        if not animator then return end
+        local targetSpeed = (Library.Flags.cb_swingspeed and (Library.Flags.sl_swingspeedval or 1)) or 1
+        for _, trackObj in ipairs(animator:GetPlayingAnimationTracks()) do
+            trackObj:AdjustSpeed(targetSpeed)
+        end
+    end
+
+    local function applyAnimationSpeed(trackObj)
+        local targetSpeed = (Library.Flags.cb_swingspeed and (Library.Flags.sl_swingspeedval or 1)) or 1
+        trackObj:AdjustSpeed(targetSpeed)
+    end
+
+    local function setupAnimationSpeedHacks(char)
+        if not char then return end
+        local hum = char:WaitForChild("Humanoid", 10)
+        local animator = hum and hum:WaitForChild("Animator", 10)
+        if not animator then return end
+        disconnect("AnimSpeedPlayed")
+        track("AnimSpeedPlayed", animator.AnimationPlayed:Connect(function(trackObj)
+            local adjusting = false
+            local function enforceSpeed()
+                if adjusting then return end
+                local targetSpeed = (Library.Flags.cb_swingspeed and (Library.Flags.sl_swingspeedval or 1)) or 1
+                if math.abs(trackObj.Speed - targetSpeed) > 0.01 then
+                    adjusting = true
+                    trackObj:AdjustSpeed(targetSpeed)
+                    adjusting = false
+                end
+            end
+            enforceSpeed()
+            trackObj:GetPropertyChangedSignal("Speed"):Connect(enforceSpeed)
+        end))
+        for _, trackObj in ipairs(animator:GetPlayingAnimationTracks()) do
+            applyAnimationSpeed(trackObj)
+        end
+    end
+
+    track("SwingCharacterAdded", LocalPlayer.CharacterAdded:Connect(function(char)
+        setupAnimationSpeedHacks(char)
+    end))
+    if LocalPlayer.Character then
+        task.spawn(setupAnimationSpeedHacks, LocalPlayer.Character)
+    end
+
     -- AUTO SWING ------------------------------------------------
-    local asG = CombatSub:AddGroup("AUTO SWING", Icons.axe_battle, "Left", 300)
+    local asG = CombatSub:AddGroup("AUTO SWING", Icons.axe_battle, "Left", 400)
     local lastAutoSwing, lastSmartSwing = 0, 0
 
     autoSwingToggle = asG:AddCheckbox({
@@ -2419,7 +2470,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     asG:AddSeparator()
 
     smartSwingToggle = asG:AddCheckbox({
-        Name = "Smart Swing", Flag = "cb_smartswing", Notify = false,
+        Name = "Smart Detection", Flag = "cb_smartswing", Notify = false,
         Callback = function(v)
             disconnect("SmartSwing")
             if v then
@@ -2455,12 +2506,681 @@ local function TSG_InitCombat(Window, Library, Icons)
                         end
                     end
                 end))
-                Window:Notify("Enabled", "Smart Swing")
+                Window:Notify("Enabled", "Smart Detection")
             end
         end,
     })
-    asG:AddSlider({ Name = "Player studs", Min = 1, Max = 100, Default = 20, Flag = "cb_as_studs" })
-    asG:AddCheckbox({ Name = "Smart swing ignore team", Default = true, Flag = "cb_ss_ignoreteam" })
+    asG:AddSlider({ Name = "Player Studs", Min = 1, Max = 100, Default = 20, Flag = "cb_as_studs" })
+    asG:AddCheckbox({ Name = "Ignore Team", Default = true, Flag = "cb_ss_ignoreteam" })
+    asG:AddCheckbox({
+        Name = "Swing Speed", Flag = "cb_swingspeed", Notify = false,
+        Callback = function(v)
+            if v then Window:Notify("Swing Speed", "Enabled") end
+            refreshAnimationSpeeds()
+        end,
+    })
+    asG:AddSlider({ Name = "Swing Speed Value", Min = 1, Max = 15, Default = 1, Decimals = 1, Flag = "sl_swingspeedval",
+        Callback = function()
+            if Library.Flags.cb_swingspeed then refreshAnimationSpeeds() end
+        end })
+
+    -- ==========================================================
+    -- SHIELD SYSTEM (ported from URIEL). Neverlose has no left
+    -- tabbox, so URIEL's SHIELD / CONFIG tabs become two groups.
+    -- ==========================================================
+    local Shield = {
+        Objects = nil, Tracks = nil, SwordIds = { [406] = true, [545] = true },
+        BreakUntil = 0, SwingUntil = 0, LastHealth = nil,
+        ParryBreakUntil = 0, HudBlocks = 0, BreakStamp = 0,
+        GhostBusy = false, GhostLast = 0, Interval = 0.6,
+    }
+    local Parry = { holding = false, untilAt = 0, swingStart = 0, lastFire = 0, lastHealth = nil, punishUntil = 0, punishSwinging = false }
+    local Immortal = { shielding = false, lastFire = 0 }
+    local SHud = { Running = false, LastText = "", LastCount = "" }
+
+    pcall(function()
+        local charRemotes = resolvePath(ReplicatedStorage, "remoteInterface", "character")
+        if charRemotes then
+            TSG.SetShieldRemote    = charRemotes:FindFirstChild("setShield")
+            TSG.ShieldReloadRemote = charRemotes:FindFirstChild("shieldReload")
+            TSG.ShieldHitRemote    = charRemotes:FindFirstChild("shieldHit")
+        end
+        TSG.EquipHotbarRemote = resolvePath(ReplicatedStorage, "remoteInterface", "inventory", "equipHotbar")
+    end)
+
+    -- A swing animation is anything that is not locomotion/idle. Used by Auto
+    -- Shield to tell an enemy's attack windup from their walk cycle.
+    local function isSwingAnimation(trackObj)
+        local anim = trackObj.Animation
+        if not anim then return false end
+        local id = anim.AnimationId
+        local name = anim.Name:lower()
+        if name:find("idle") or name:find("walk") or name:find("run") or name:find("jump") or
+           name:find("fall") or name:find("swim") or name:find("climb") or name:find("strafe") then
+            return false
+        end
+        local movementIds = {
+            ["507766388"] = true, ["507777826"] = true, ["507767714"] = true,
+            ["507765000"] = true, ["507767968"] = true, ["507765644"] = true,
+            ["507784064"] = true, ["180426354"] = true, ["180415668"] = true,
+            ["180419271"] = true, ["180435571"] = true,
+        }
+        for mId in pairs(movementIds) do
+            if id:find(mId) then return false end
+        end
+        return true
+    end
+
+    local function getShieldAnimationObjects()
+        if Shield.Objects then return Shield.Objects end
+        local ps = LocalPlayer:FindFirstChild("PlayerScripts")
+        if not ps then return nil end
+        local objects = {}
+        for _, name in ipairs({ "HoldShield", "HoldKatanaShield" }) do
+            local anim = ps:FindFirstChild(name, true)
+            if anim and anim:IsA("Animation") then table.insert(objects, anim) end
+        end
+        if #objects == 0 then return nil end
+        Shield.Objects = objects
+        return objects
+    end
+
+    local function isHoldingShieldSword()
+        local id = getHeldToolId()
+        return id ~= nil and Shield.SwordIds[id] == true
+    end
+
+    local function stopShieldAnimation()
+        if Shield.Tracks then
+            for _, track in ipairs(Shield.Tracks) do
+                pcall(function() track:Stop(0.1) end)
+            end
+        end
+        Shield.Tracks = nil
+    end
+
+    local function playShieldAnimation()
+        local character = LocalPlayer.Character
+        local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+        local animator = humanoid and humanoid:FindFirstChildOfClass("Animator")
+        if not animator then return end
+        if Shield.Tracks and Shield.Tracks[1].Animator ~= animator then
+            Shield.Tracks = nil
+        end
+        if not Shield.Tracks then
+            local objects = getShieldAnimationObjects()
+            if not objects then return end
+            Shield.Tracks = {}
+            for _, animObj in ipairs(objects) do
+                local track = animator:LoadAnimation(animObj)
+                -- Action4 so the pose wins over the held weapon's own animations.
+                track.Priority = Enum.AnimationPriority.Action4
+                track.Looped = true
+                table.insert(Shield.Tracks, track)
+            end
+        end
+        for _, track in ipairs(Shield.Tracks) do
+            if not track.IsPlaying then track:Play(0.1) end
+        end
+    end
+
+    local function getShieldRefireTime()
+        if Library.Flags.cb_sh_customrefire then
+            return Library.Flags.sl_sh_damagerefire or 2
+        end
+        return 2
+    end
+
+    -- While the shield is up the held tool is disabled so a click cannot swing
+    -- and drop the block; it is re-enabled the moment the shield drops.
+    local function applySwingBlock()
+        local character = LocalPlayer.Character
+        local tool = character and character:FindFirstChildOfClass("Tool")
+        if not tool then return end
+        local blocking = ShieldAnimHeld or (LocalPlayer:GetAttribute("IsShieldingClient") == true)
+        local want = not blocking
+        if tool.Enabled ~= want then tool.Enabled = want end
+    end
+
+    local function updateShieldAnimation()
+        applySwingBlock()
+        if tick() < Shield.BreakUntil then stopShieldAnimation(); return end
+        if tick() < Shield.SwingUntil then stopShieldAnimation(); return end
+        if isHoldingShieldSword() and ShieldAnimHeld then
+            playShieldAnimation()
+        else
+            stopShieldAnimation()
+        end
+    end
+
+    -- Every setShield fire now drives the pose as well as the remote.
+    local function fireSetShield(state)
+        if TSG.SetShieldRemote then
+            pcall(function() TSG.SetShieldRemote:FireServer(state) end)
+        end
+        ShieldAnimHeld = state and true or false
+        updateShieldAnimation()
+    end
+
+    -- How long the shield stays down after a hit (Shield Refire delay).
+    local function triggerShieldAnimBreak()
+        local refire = getShieldRefireTime()
+        Shield.BreakUntil = tick() + refire
+        stopShieldAnimation()
+        task.delay(refire + 0.05, updateShieldAnimation)
+    end
+
+    local function bindSwingAnimStop(tool)
+        if not tool or not tool:IsA("Tool") then return end
+        if tool:GetAttribute("ShieldAnimSwingBound") then return end
+        tool:SetAttribute("ShieldAnimSwingBound", true)
+        tool.Activated:Connect(function()
+            Shield.SwingUntil = tick() + 0.6
+            stopShieldAnimation()
+            task.delay(0.65, updateShieldAnimation)
+        end)
+    end
+
+    -- The shield sword the player actually owns, strongest first.
+    local function getOwnedShieldSwordId()
+        if not (TSG.ClientData and TSG.ClientData.getInventory) then return nil end
+        local inventory = TSG.ClientData.getInventory() or {}
+        for _, itemId in ipairs({ 545, 406 }) do
+            local entry = inventory[itemId]
+            if entry ~= nil and entry ~= false and (type(entry) ~= "number" or entry > 0) then
+                return itemId
+            end
+        end
+        return nil
+    end
+
+    -- Ghost shield swap. setShield is server-authoritative and the server only
+    -- accepts it while a shield-capable sword is equipped, so Infinite Shield
+    -- equips one just long enough for the server to raise the block, then hands
+    -- your own weapon back.
+    local function ghostShieldSwap()
+        if Shield.GhostBusy or isHoldingShieldSword() then return end
+        local equipRemote = TSG.EquipHotbarRemote
+        if not equipRemote then return end
+        local shieldId = getOwnedShieldSwordId()
+        if not shieldId then return end
+        local slot = tonumber(Library.Flags.pl_armor_slot) or 5
+        local restoreId = getHeldToolId()
+        if restoreId == shieldId then restoreId = nil end
+        Shield.GhostBusy = true
+        task.spawn(function()
+            local equipped = pcall(function() equipRemote:InvokeServer("inventory", slot, shieldId) end)
+            if equipped then
+                -- Wait for the shield sword to actually be in hand instead of
+                -- guessing with a fixed delay.
+                local deadline = tick() + 0.6
+                while not isHoldingShieldSword() and tick() < deadline do task.wait(0.03) end
+                fireSetShield(true)
+                task.wait(0.1)
+                if restoreId then
+                    pcall(function() equipRemote:InvokeServer("inventory", slot, restoreId) end)
+                end
+            end
+            Shield.GhostBusy = false
+        end)
+    end
+
+    local function bindShieldAnimRespawn(character)
+        ShieldAnimHeld = false
+        Shield.BreakUntil = 0
+        Shield.SwingUntil = 0
+        Shield.LastHealth = nil
+        stopShieldAnimation()
+        if not character then return end
+        local humanoid = character:WaitForChild("Humanoid", 5)
+        if humanoid then
+            Shield.LastHealth = humanoid.Health
+            humanoid.HealthChanged:Connect(function(health)
+                local last = Shield.LastHealth or health
+                Shield.LastHealth = health
+                if health < last and health > 0 and ShieldAnimHeld then
+                    triggerShieldAnimBreak()
+                end
+            end)
+            humanoid.Died:Connect(function()
+                ShieldAnimHeld = false
+                Shield.BreakUntil = 0
+                stopShieldAnimation()
+            end)
+        end
+        for _, child in ipairs(character:GetChildren()) do bindSwingAnimStop(child) end
+        character.ChildAdded:Connect(bindSwingAnimStop)
+        character.ChildAdded:Connect(function(child)
+            if child:IsA("Tool") then task.defer(applySwingBlock) end
+        end)
+        applySwingBlock()
+    end
+
+    -- ---------- Shield HUD ----------
+    -- BLOCKING / BREAK / RECHARGING x.xs / READY readout, draggable.
+    local function refreshShieldHud()
+        if not SHud.Label then return end
+        local now = tick()
+        local shielded = ShieldAnimHeld or Immortal.shielding
+        local breakUntil = math.max(Shield.ParryBreakUntil or 0, Shield.BreakUntil or 0)
+        local text, color
+        if shielded then
+            text, color = "BLOCKING", Color3.fromRGB(0, 244, 255)
+        elseif now < (Shield.BreakStamp or 0) + 0.3 then
+            text, color = "BREAK", Color3.fromRGB(255, 70, 70)
+        elseif now < breakUntil then
+            text, color = string.format("RECHARGING %.1fs", breakUntil - now), Color3.fromRGB(255, 170, 0)
+        else
+            text, color = "READY", Color3.fromRGB(120, 255, 120)
+        end
+        if text ~= SHud.LastText then
+            SHud.LastText = text
+            SHud.Label.Text = text
+            SHud.Label.TextColor3 = color
+            if SHud.Stroke then SHud.Stroke.Color = color end
+        end
+        if SHud.CountLabel then
+            local countText = "BLOCKS " .. tostring(Shield.HudBlocks or 0)
+            if countText ~= SHud.LastCount then
+                SHud.LastCount = countText
+                SHud.CountLabel.Text = countText
+            end
+        end
+    end
+
+    local function buildShieldHud()
+        local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+        if not playerGui then return end
+        local gui = Instance.new("ScreenGui")
+        gui.Name = "XenoShieldHud"
+        gui.ResetOnSpawn = false
+        gui.IgnoreGuiInset = true
+        gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+        gui.Parent = playerGui
+        SHud.Gui = gui
+
+        local frame = Instance.new("Frame")
+        frame.Name = "Panel"
+        frame.Position = UDim2.new(0, 16, 0, 60)
+        frame.Size = UDim2.new(0, 112, 0, 30)
+        frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+        frame.BackgroundTransparency = 0.25
+        frame.BorderSizePixel = 0
+        frame.Active = true
+        frame.Parent = gui
+        local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(0, 5); corner.Parent = frame
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = Color3.fromRGB(0, 244, 255); stroke.Transparency = 0.4; stroke.Thickness = 1; stroke.Parent = frame
+        SHud.Stroke = stroke
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.new(1, -10, 0, 14); label.Position = UDim2.new(0, 5, 0, 2)
+        label.BackgroundTransparency = 1; label.Font = Enum.Font.Code; label.TextSize = 10
+        label.TextColor3 = Color3.fromRGB(150, 150, 150); label.TextXAlignment = Enum.TextXAlignment.Left
+        label.Text = "READY"; label.Parent = frame
+        SHud.Label = label
+        local countLabel = Instance.new("TextLabel")
+        countLabel.Size = UDim2.new(1, -10, 0, 11); countLabel.Position = UDim2.new(0, 5, 0, 16)
+        countLabel.BackgroundTransparency = 1; countLabel.Font = Enum.Font.Code; countLabel.TextSize = 8
+        countLabel.TextColor3 = Color3.fromRGB(170, 170, 170); countLabel.TextXAlignment = Enum.TextXAlignment.Left
+        countLabel.Text = "BLOCKS 0"; countLabel.Parent = frame
+        SHud.CountLabel = countLabel
+
+        local dragging, dragStart, dragPos = false, nil, nil
+        frame.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true; dragStart = input.Position; dragPos = frame.Position
+                input.Changed:Connect(function()
+                    if input.UserInputState == Enum.UserInputState.End then dragging = false end
+                end)
+            end
+        end)
+        frame.InputChanged:Connect(function(input)
+            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local delta = input.Position - dragStart
+                frame.Position = UDim2.new(dragPos.X.Scale, dragPos.X.Offset + delta.X, dragPos.Y.Scale, dragPos.Y.Offset + delta.Y)
+            end
+        end)
+    end
+
+    local function destroyShieldHud()
+        if SHud.Gui then SHud.Gui:Destroy() end
+        SHud.Gui, SHud.Label, SHud.CountLabel, SHud.Stroke = nil, nil, nil, nil
+        SHud.LastText, SHud.LastCount = "", ""
+    end
+
+    -- ---------- Auto Shield ----------
+    local function getParryDistance()
+        return Library.Flags.sl_sh_parrystuds or 12
+    end
+
+    local function getPostureBreakTime()
+        local id = getHeldToolId()
+        local items = TSG.Items
+        if id and items and items.getItemData then
+            local ok, data = pcall(items.getItemData, id)
+            if ok and data and data.PostureBreakTime then return data.PostureBreakTime end
+        end
+        return 0.6
+    end
+
+    local function parryDrop()
+        if Parry.holding then
+            Parry.holding = false
+            fireSetShield(false)
+        end
+    end
+
+    -- Parry Punish: the moment our guard posture breaks we drop the shield and
+    -- swing into the enemy's recovery, then Auto Shield re-raises it.
+    local function triggerParryPunish(window)
+        if not Library.Flags.cb_sh_punish then return end
+        if not Parry.holding then return end
+        parryDrop()
+        local endAt = tick() + math.clamp(window, 0.2, 1.5)
+        Parry.punishUntil = endAt
+        if Parry.punishSwinging then return end
+        Parry.punishSwinging = true
+        task.spawn(function()
+            while tick() < endAt do
+                if not Library.Flags.cb_sh_autoparry then break end
+                if not isAlive() then break end
+                local character = LocalPlayer.Character
+                local tool = character and character:FindFirstChildOfClass("Tool")
+                if tool then pcall(function() tool:Activate() end) end
+                task.wait(0.15)
+            end
+            Parry.punishSwinging = false
+        end)
+    end
+
+    local function isEnemySwinging(character, myPos, maxDist)
+        local root = character:FindFirstChild("HumanoidRootPart")
+        local hum = character:FindFirstChildOfClass("Humanoid")
+        if not root or not hum or hum.Health <= 0 then return false end
+        if (root.Position - myPos).Magnitude > maxDist then return false end
+        local animator = hum:FindFirstChildOfClass("Animator")
+        if not animator then return false end
+        for _, trackObj in ipairs(animator:GetPlayingAnimationTracks()) do
+            if trackObj.Speed > 0 and isSwingAnimation(trackObj) then return true end
+        end
+        return false
+    end
+
+    local function updateAutoParry()
+        if not Library.Flags.cb_sh_autoparry then return end
+        if not isAlive() then parryDrop(); return end
+
+        local now = tick()
+        -- Recharging, just took a hit, or Parry Punish is still swinging: stay down.
+        if now < Shield.ParryBreakUntil or now < Shield.BreakUntil or now < Parry.punishUntil then
+            parryDrop()
+            return
+        end
+
+        local character = LocalPlayer.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if not root then parryDrop(); return end
+
+        local hold = Library.Flags.sl_sh_parryhold or 0.35
+
+        -- Shield on Damage: no pre-blocking, only raise after we are actually hit.
+        if Library.Flags.cb_sh_ondamage then
+            local hum = character:FindFirstChildOfClass("Humanoid")
+            local hp = (hum and hum.Health) or 0
+            if Parry.lastHealth and hp < Parry.lastHealth - 0.01 then
+                Parry.untilAt = now + hold
+            end
+            Parry.lastHealth = hp
+            if now < Parry.untilAt then
+                if not Parry.holding or now - Parry.lastFire >= 0.15 then
+                    Parry.holding = true
+                    Parry.lastFire = now
+                    fireSetShield(true)
+                end
+            else
+                parryDrop()
+            end
+            return
+        end
+        Parry.lastHealth = nil
+
+        local threat = false
+        local maxDist = getParryDistance()
+        for _, player in ipairs(PlayerList) do
+            if player ~= LocalPlayer and player.Character and not isTeammate(player) then
+                if isEnemySwinging(player.Character, root.Position, maxDist) then
+                    threat = true
+                    break
+                end
+            end
+        end
+
+        -- Block Lead: hold off raising the shield for this long after the swing
+        -- is first seen, so the block lands on the strike rather than the windup.
+        if threat then
+            if Parry.swingStart == 0 then Parry.swingStart = now end
+        else
+            Parry.swingStart = 0
+        end
+
+        local lead = Library.Flags.sl_sh_parrylead or 0
+        if threat and now >= Parry.swingStart + lead then
+            Parry.untilAt = now + hold
+        end
+
+        if now < Parry.untilAt then
+            if not Parry.holding or now - Parry.lastFire >= 0.15 then
+                Parry.holding = true
+                Parry.lastFire = now
+                fireSetShield(true)
+            end
+        else
+            parryDrop()
+        end
+    end
+
+    -- shieldReload = the shield broke and is recharging; it carries a multiplier
+    -- on the weapon's PostureBreakTime. Stay down for that window and flag the HUD.
+    if TSG.ShieldReloadRemote then
+        TSG.ShieldReloadRemote.OnClientEvent:Connect(function(multiplier)
+            local mult = tonumber(multiplier) or 1
+            local window = math.max(0.1, getPostureBreakTime() * mult)
+            Shield.ParryBreakUntil = tick() + window
+            Shield.BreakStamp = tick()
+            Shield.HudBlocks = (Shield.HudBlocks or 0) + 1
+            triggerParryPunish(window)
+        end)
+    end
+
+    -- Every blocked hit feeds the HUD's block counter.
+    if TSG.ShieldHitRemote then
+        TSG.ShieldHitRemote.OnClientEvent:Connect(function()
+            Shield.HudBlocks = (Shield.HudBlocks or 0) + 1
+        end)
+    end
+
+    -- ---------- Infinite Shield ----------
+    local function updateImmortalMode()
+        if not isAlive() or not Library.Flags.cb_sh_immortal then
+            if Immortal.shielding then Immortal.shielding = false; fireSetShield(false) end
+            return
+        end
+        local root = getRootPart()
+        if not root then return end
+
+        local shouldShield = false
+        local checkDistance = Library.Flags.sl_sh_studs or 18
+        local nearestEnemy, nearestDist = nil, math.huge
+        -- Ignore Team is baked into Infinite Shield: teammates are never targeted.
+        for _, player in ipairs(PlayerList) do
+            if player ~= LocalPlayer and player.Character and not isTeammate(player) then
+                local targetRoot = player.Character:FindFirstChild("HumanoidRootPart")
+                local hum = player.Character:FindFirstChildOfClass("Humanoid")
+                if targetRoot and hum and hum.Health > 0 then
+                    local dist = (targetRoot.Position - root.Position).Magnitude
+                    if dist <= checkDistance then
+                        shouldShield = true
+                        if dist < nearestDist then nearestDist = dist; nearestEnemy = targetRoot end
+                    end
+                end
+            end
+        end
+
+        if shouldShield then
+            -- The block only covers the way the character faces, so turn towards
+            -- the closest enemy while the shield is up.
+            if nearestEnemy then
+                local targetPos = nearestEnemy.Position
+                root.CFrame = CFrame.lookAt(root.Position, Vector3.new(targetPos.X, root.Position.Y, targetPos.Z))
+            end
+            local shieldSpeed = Library.Flags.sl_sh_shieldspeed or 0.1
+            if tick() - Immortal.lastFire >= shieldSpeed then
+                Immortal.lastFire = tick()
+                if isHoldingShieldSword() then
+                    fireSetShield(true)
+                elseif not Shield.GhostBusy and tick() - Shield.GhostLast >= Shield.Interval then
+                    Shield.GhostLast = tick()
+                    ghostShieldSwap()
+                end
+            end
+            Immortal.shielding = true
+        else
+            if Immortal.shielding then Immortal.shielding = false; fireSetShield(false) end
+        end
+    end
+
+    -- ---------- Slot System (force Infinite Shield while a slot is held) ----------
+    local function updateAdvanceState()
+        if not Library.Flags.cb_sh_advance then return end
+        if not isAlive() then return end
+        local shouldBeImmortal = slotAllows(Library.Flags.dd_sh_advanceslot)
+        if (Library.Flags.cb_sh_immortal or false) ~= shouldBeImmortal then
+            local el = Window.Elements.cb_sh_immortal
+            if el then el:Set(shouldBeImmortal) end
+        end
+    end
+
+    if LocalPlayer.Character then
+        task.spawn(bindShieldAnimRespawn, LocalPlayer.Character)
+    end
+    track("ShieldAnimCharAdded", LocalPlayer.CharacterAdded:Connect(function(character)
+        task.spawn(bindShieldAnimRespawn, character)
+        task.delay(0.5, updateShieldAnimation)
+    end))
+    -- Re-evaluate the pose whenever the held tool changes (sword equipped/unequipped).
+    track("ShieldAnimEquipped", LocalPlayer:GetAttributeChangedSignal("equippedTool"):Connect(updateShieldAnimation))
+    -- Manual blocking (right-click / shield button) mirrors into the no-swing state.
+    track("ShieldAnimShielding", LocalPlayer:GetAttributeChangedSignal("IsShieldingClient"):Connect(applySwingBlock))
+
+    -- ---------- SHIELD UI ----------
+    local shG = CombatSub:AddGroup("SHIELD SYSTEM", Icons.axe_battle, "Left", 330)
+    shG:AddCheckbox({
+        Name = "Auto Shield", Flag = "cb_sh_autoparry", Notify = false,
+        Callback = function(v)
+            disconnect("ShieldAutoParry_Loop")
+            disconnect("ShieldAutoParry_CharacterAdded")
+            parryDrop()
+            Parry.untilAt = 0
+            Parry.swingStart = 0
+            Parry.punishUntil = 0
+            if not v then return end
+            track("ShieldAutoParry_CharacterAdded", LocalPlayer.CharacterAdded:Connect(function()
+                parryDrop()
+                Parry.untilAt = 0
+                Parry.swingStart = 0
+                Parry.lastHealth = nil
+            end))
+            track("ShieldAutoParry_Loop", LoopConnect(updateAutoParry))
+        end,
+    })
+    shG:AddCheckbox({ Name = "REFIRE CHANGER", Flag = "cb_sh_customrefire", Notify = false })
+    shG:AddSlider({ Name = "Shield Refire", Min = 0.1, Max = 60, Default = 2, Decimals = 2, Flag = "sl_sh_damagerefire" })
+    shG:AddSlider({ Name = "Parry Distance", Min = 5, Max = 30, Default = 12, Decimals = 0, Flag = "sl_sh_parrystuds" })
+    shG:AddSlider({ Name = "Block Lead", Min = 0, Max = 0.5, Default = 0, Decimals = 2, Flag = "sl_sh_parrylead" })
+    shG:AddSlider({ Name = "Block Hold", Min = 0.1, Max = 1.5, Default = 0.35, Decimals = 2, Flag = "sl_sh_parryhold" })
+    shG:AddCheckbox({ Name = "Parry Punish", Flag = "cb_sh_punish", Notify = false })
+    shG:AddCheckbox({ Name = "Shield on Damage", Flag = "cb_sh_ondamage", Notify = false })
+    shG:AddCheckbox({
+        Name = "Shield Indicator", Flag = "cb_sh_hud", Notify = false,
+        Callback = function(v)
+            SHud.Running = false
+            disconnect("ShieldHud_Loop")
+            destroyShieldHud()
+            if not v then return end
+            buildShieldHud()
+            refreshShieldHud()
+            SHud.Running = true
+            track("ShieldHud_Loop", LoopConnect(function()
+                if not SHud.Running or not SHud.Label then return end
+                refreshShieldHud()
+            end))
+            Window:Notify("Shield HUD", "Enabled")
+        end,
+    })
+
+    local shCfgG = CombatSub:AddGroup("SHIELD CONFIG", Icons.save, "Left", 330)
+    shCfgG:AddCheckbox({
+        Name = "Infinite Shield", Flag = "cb_sh_immortal", Notify = false,
+        Callback = function(v)
+            if not v and Library.Flags.cb_sh_bypass then
+                local bEl = Window.Elements.cb_sh_bypass
+                if bEl then bEl:Set(false) end
+            end
+            disconnect("ImmortalMode")
+            if v then
+                track("ImmortalMode", LoopConnect(updateImmortalMode))
+            else
+                if Immortal.shielding then Immortal.shielding = false; fireSetShield(false) end
+            end
+        end,
+    })
+    shCfgG:AddCheckbox({
+        Name = "Bypass Shield", Flag = "cb_sh_bypass", Notify = false,
+        Callback = function(v)
+            local kaEl = Window.Elements.cb_killaura
+            if kaEl then kaEl:Set(v) end
+            if v then
+                local sp = Window.Elements.sl_sh_shieldspeed
+                if sp then sp:Set(0.15) end
+            end
+        end,
+    })
+    shCfgG:AddSlider({ Name = "Block Distance", Min = 5, Max = 50, Default = 18, Decimals = 0, Flag = "sl_sh_studs" })
+    shCfgG:AddSlider({ Name = "SetShield Speed", Min = 0.01, Max = 1, Default = 0.1, Decimals = 2, Flag = "sl_sh_shieldspeed" })
+    shCfgG:AddCheckbox({
+        Name = "Slot System", Flag = "cb_sh_advance", Notify = false,
+        Callback = function(v)
+            disconnect("AdvanceSlotCheck")
+            disconnect("AdvanceSlot_ChildAdded")
+            disconnect("AdvanceSlot_ChildRemoved")
+            disconnect("AdvanceSlot_CharAdded")
+            if v then
+                local function hookAdvanceChar(char)
+                    if not char then return end
+                    disconnect("AdvanceSlot_ChildAdded")
+                    disconnect("AdvanceSlot_ChildRemoved")
+                    track("AdvanceSlot_ChildAdded", char.ChildAdded:Connect(function(child)
+                        if child:IsA("Tool") then task.wait(); updateAdvanceState() end
+                    end))
+                    track("AdvanceSlot_ChildRemoved", char.ChildRemoved:Connect(function(child)
+                        if child:IsA("Tool") then task.wait(); updateAdvanceState() end
+                    end))
+                end
+                if LocalPlayer.Character then hookAdvanceChar(LocalPlayer.Character) end
+                track("AdvanceSlot_CharAdded", LocalPlayer.CharacterAdded:Connect(hookAdvanceChar))
+                track("AdvanceSlotCheck", LoopConnect(updateAdvanceState))
+                updateAdvanceState()
+            else
+                if Library.Flags.cb_sh_immortal then
+                    local el = Window.Elements.cb_sh_immortal
+                    if el then el:Set(false) end
+                end
+            end
+        end,
+    })
+    shCfgG:AddDropdown({ Name = "ADV Slot System", Multi = true, Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
+        Default = { ["1"] = true }, Flag = "dd_sh_advanceslot",
+        Callback = function() updateAdvanceState() end })
 
     -- Spear/Sword PRESET (ported from URIEL): holding the picked Spear slot
     -- widens the Outline studs and holding the Sword slot tightens them; both
