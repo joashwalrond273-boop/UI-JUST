@@ -1262,7 +1262,7 @@ function Library:CreateWindow(cfg)
                         ScrollBarThickness = 2, ScrollBarImageColor3 = Theme.Accent,
                         CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = gui,
                     }, { Corner(12), Stroke(), New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }) })
-                    local obj, open = {}, false
+                    local obj, open, posConn = {}, false, nil
                     local function isSel(it)
                         if multi then return sel[it] == true end
                         return it == sel
@@ -1298,6 +1298,7 @@ function Library:CreateWindow(cfg)
                     end
                     function obj:Close()
                         open = false
+                        if posConn then posConn:Disconnect(); posConn = nil end
                         Tween(popup, .15, { Size = UDim2.fromOffset(popup.AbsoluteSize.X, 0) }).Completed:Connect(function() if not open then popup.Visible = false end end)
                     end
                     function obj:Open()
@@ -1305,13 +1306,34 @@ function Library:CreateWindow(cfg)
                         build()
                         local s = (uiScale and uiScale.Scale) or 1
                         local rowH = math.max(14, math.floor(20 * s + 0.5))
-                        local boxPos, boxSize = box.AbsolutePosition, box.AbsoluteSize
-                        -- Anchor the list's top-left to the box's bottom-left so it drops
-                        -- straight down from the control, then match its width so the two
-                        -- line up at any menu / DPI scale.
-                        popup.Position = UDim2.fromOffset(boxPos.X, boxPos.Y + boxSize.Y + 2)
+                        popup.AnchorPoint = Vector2.new(0, 0)
+                        local function place()
+                            -- Hang the list off the control's BOTTOM-left edge. The control
+                            -- lives inside the scaled menu canvas while the popup is parented
+                            -- to the (unscaled) ScreenGui, so instead of converting between
+                            -- coordinate spaces by hand we nudge the popup by the gap between
+                            -- the control's and the popup's own AbsolutePosition. Position
+                            -- shifts AbsolutePosition 1:1, so this lands exactly under the
+                            -- control, and any GUI-inset offset cancels out because both are
+                            -- GuiObjects inside the same ScreenGui.
+                            local boxPos, boxSize = box.AbsolutePosition, box.AbsoluteSize
+                            local cur = popup.AbsolutePosition
+                            popup.Position = popup.Position + UDim2.fromOffset(
+                                boxPos.X - cur.X,
+                                boxPos.Y + boxSize.Y + 2 - cur.Y
+                            )
+                        end
+                        place()
                         popup.Visible = true
-                        Tween(popup, .2, { Size = UDim2.fromOffset(boxSize.X, math.min(#items, 8) * rowH) })
+                        Tween(popup, .2, { Size = UDim2.fromOffset(box.AbsoluteSize.X, math.min(#items, 8) * rowH) })
+                        -- Keep the list pinned to the control's bottom edge for as long as
+                        -- it is open (menu DPI scale, scrolling and dragging all move the
+                        -- control, and the popup must follow it exactly).
+                        if not posConn then
+                            posConn = RunService.RenderStepped:Connect(function()
+                                if open and box.Parent then place() end
+                            end)
+                        end
                     end
                     function obj:Set(v)
                         if multi then
@@ -3917,7 +3939,10 @@ local function TSG_InitCombat(Window, Library, Icons)
     Teams.TeamRemoved:Connect(refreshTeamList)
 end
 
-TSG_InitCombat(Window, Library, Icons)
+do
+    local ok, err = pcall(TSG_InitCombat, Window, Library, Icons)
+    if not ok then warn("[Neverlose] COMBAT init failed: " .. tostring(err)) end
+end
 
 -- ============================================================
 -- ESP  (ported from the URIEL script's Visuals tab)
@@ -3978,9 +4003,9 @@ local function TSG_InitESP(Window, Library, Icons)
         for i = 1, #players do list[i] = players[i] end
         PlayerList = list
     end
-    refreshPlayerList()
-    track("ESP_PlayerAdded", Players.PlayerAdded:Connect(refreshPlayerList))
-    track("ESP_PlayerRemoving", Players.PlayerRemoving:Connect(refreshPlayerList))
+    -- NOTE: refreshPlayerList() and its ESP_PlayerAdded/Removing connections are
+    -- wired at the very end of this function (after the UI is built) so a failure
+    -- in the setup can never leave the ESP tab blank.
 
     -- ---------- ESP folder (holds the billboards) ----------
     local espFolder
@@ -4505,9 +4530,7 @@ local function TSG_InitESP(Window, Library, Icons)
         end))
     end
 
-    track("AdminJoinNotify", Players.PlayerAdded:Connect(function(plr)
-        if isAdmin(plr) then Window:Notify(getAdminName(plr) .. " joined the server!", "ADMIN JOINED") end
-    end))
+    -- (AdminJoinNotify connection is wired at the end of this function, after the UI)
 
     -- ---------- Environment ----------
     local targetClockTime
@@ -4813,9 +4836,7 @@ local function TSG_InitESP(Window, Library, Icons)
         Lighting.EnvironmentSpecularScale = boost and 0 or LightOrig.EnvironmentSpecularScale
         RefreshingLighting = false
     end
-    track("LightingAuthority_Added", Lighting.ChildAdded:Connect(function(v)
-        if v:IsA("PostEffect") then RefreshLighting() end
-    end))
+    -- (LightingAuthority_Added connection is wired at the end of this function, after the UI)
 
     local function ApplyCharacterShadows(character, castShadow)
         if not character then return end
@@ -5425,9 +5446,25 @@ local function TSG_InitESP(Window, Library, Icons)
     nolagG:AddCheckbox({ Name = "Kill Heavy Post FX", Flag = "nl_killheavy", Notify = false,
         Callback = function(v) if ready then setKillHeavy() end end })
 
+    -- ---------- deferred setup ----------
+    -- Wired here (after every subtab / group / control already exists) so that even
+    -- if one of these connections fails, the ESP tab above is still fully populated.
+    refreshPlayerList()
+    track("ESP_PlayerAdded", Players.PlayerAdded:Connect(refreshPlayerList))
+    track("ESP_PlayerRemoving", Players.PlayerRemoving:Connect(refreshPlayerList))
+    track("AdminJoinNotify", Players.PlayerAdded:Connect(function(plr)
+        if isAdmin(plr) then Window:Notify(getAdminName(plr) .. " joined the server!", "ADMIN JOINED") end
+    end))
+    track("LightingAuthority_Added", Lighting.ChildAdded:Connect(function(v)
+        if v:IsA("PostEffect") then RefreshLighting() end
+    end))
+
     ready = true
 end
 
-TSG_InitESP(Window, Library, Icons)
+do
+    local ok, err = pcall(TSG_InitESP, Window, Library, Icons)
+    if not ok then warn("[Neverlose] ESP init failed: " .. tostring(err)) end
+end
 
 return Library
