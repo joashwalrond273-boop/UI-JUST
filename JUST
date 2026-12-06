@@ -2179,7 +2179,19 @@ local function encodeValue(v)
     if t == "Color3" then return { __type = "Color3", r = v.R, g = v.G, b = v.B } end
     if t == "EnumItem" then return { __type = "Enum", enum = tostring(v.EnumType), name = v.Name } end
     if t == "Vector2" then return { __type = "Vector2", x = v.X, y = v.Y } end
+    if t == "Vector3" then return { __type = "Vector3", x = v.X, y = v.Y, z = v.Z } end
     if t == "string" or t == "number" or t == "boolean" then return v end
+    if t == "table" then
+        -- Multi-select dropdowns (tool slots, player/team lists, ...) store a
+        -- set-table like { ["1"] = true }. Serialise it (recursively) so a config
+        -- keeps every selected entry instead of silently dropping the flag.
+        local out = { __type = "Table" }
+        for k, val in pairs(v) do
+            local ek = encodeValue(val)
+            if ek ~= nil then out[tostring(k)] = ek end
+        end
+        return out
+    end
     return nil
 end
 
@@ -2187,14 +2199,22 @@ local function decodeValue(v)
     if type(v) == "table" then
         if v.__type == "Color3" then return Color3.new(v.r, v.g, v.b) end
         if v.__type == "Vector2" then return Vector2.new(v.x, v.y) end
+        if v.__type == "Vector3" then return Vector3.new(v.x, v.y, v.z) end
         if v.__type == "Enum" then
             local ok, item = pcall(function()
                 local e = Enum[v.enum]
                 return e and e[v.name] or nil
             end)
             if ok then return item end
+            return nil
         end
-        return nil
+        -- Tables (marked, or legacy plain JSON tables) are rebuilt key-by-key so
+        -- multi-select dropdowns restore their exact selection set.
+        local out = {}
+        for k, val in pairs(v) do
+            if k ~= "__type" then out[k] = decodeValue(val) end
+        end
+        return out
     end
     return v
 end
@@ -7045,7 +7065,47 @@ local function TSG_InitMain(Window, Library, Icons)
     onChange("mn_spec_player", function() refreshPlayerDropdowns() end)
 
     -- Freecam (ported from URIEL's FreecamState logic)
-    local FreecamState = { active = false, pos = Vector3.zero, yaw = 0, pitch = 0, speed = 50, turn = 1, keys = {}, frozen = false, frozenHumanoid = nil, frozenParts = nil, saved = nil }
+    local FreecamState = { active = false, pos = Vector3.zero, yaw = 0, pitch = 0, speed = 50, turn = 1, keys = {}, lookDelta = Vector2.zero, controls = nil, frozen = false, frozenHumanoid = nil, frozenParts = nil, saved = nil }
+
+    -- Grab the default ControlModule so the on-screen joystick (mobile) and WASD
+    -- (PC) can be read through one API.
+    local function getPlayerControls()
+        local playerScripts = LocalPlayer:FindFirstChild("PlayerScripts")
+        local playerModule = playerScripts and playerScripts:FindFirstChild("PlayerModule")
+        if not playerModule then return nil end
+        local ok, module = pcall(require, playerModule)
+        if not ok or not module then return nil end
+        local ok2, controls = pcall(function() return module:GetControls() end)
+        if ok2 then return controls end
+        return nil
+    end
+
+    -- Move input in camera space: X is right, -Z is forward (the ControlModule
+    -- convention shared by the mobile thumbstick and the keyboard).
+    local function getMoveVector()
+        local controls = FreecamState.controls
+        if controls then
+            local ok, v = pcall(function() return controls:GetMoveVector() end)
+            if ok and typeof(v) == "Vector3" and v.Magnitude > 0 then
+                return v
+            end
+        end
+        return nil
+    end
+
+    -- The default mobile joystick sits under PlayerGui.TouchGui. Touches that start
+    -- there are movement, not camera, so they must not swing the view.
+    local function isJoystickTouch(position)
+        local playerGui = LocalPlayer:FindFirstChild("PlayerGui")
+        local touchGui = playerGui and playerGui:FindFirstChild("TouchGui")
+        if not touchGui then return false end
+        local frame = touchGui:FindFirstChild("ThumbstickFrame", true)
+        if not frame then return false end
+        local topLeft = frame.AbsolutePosition
+        local size = frame.AbsoluteSize
+        return position.X >= topLeft.X and position.X <= topLeft.X + size.X
+            and position.Y >= topLeft.Y and position.Y <= topLeft.Y + size.Y
+    end
 
     local function freezeCharacter(freeze)
         local hum = getHumanoid()
@@ -7089,7 +7149,8 @@ local function TSG_InitMain(Window, Library, Icons)
 
     local function stopFreecam()
         FreecamState.active = false; FreecamState.keys = {}
-        disconnect("FreecamLoop"); disconnect("FreecamInputBegan"); disconnect("FreecamInputEnded")
+        FreecamState.lookDelta = Vector2.zero
+        disconnect("FreecamLoop"); disconnect("FreecamInputBegan"); disconnect("FreecamInputEnded"); disconnect("FreecamTouch")
         freezeCharacter(false)
         local cam = workspace.CurrentCamera
         if cam then
@@ -7101,10 +7162,13 @@ local function TSG_InitMain(Window, Library, Icons)
     end
 
     local function startFreecam()
+        disconnect("FreecamLoop"); disconnect("FreecamInputBegan"); disconnect("FreecamInputEnded"); disconnect("FreecamTouch")
         local cam = workspace.CurrentCamera
         if not cam then return end
         FreecamState.active = true
         FreecamState.keys = {}
+        FreecamState.lookDelta = Vector2.zero
+        FreecamState.controls = getPlayerControls()
         FreecamState.pos = cam.CFrame.Position
         local look = cam.CFrame.LookVector
         FreecamState.yaw = math.atan2(-look.X, -look.Z)
@@ -7123,33 +7187,70 @@ local function TSG_InitMain(Window, Library, Icons)
         track("FreecamInputEnded", UserInputService.InputEnded:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.Keyboard then FreecamState.keys[input.KeyCode] = nil end
         end))
+        -- Drag to look on mobile. Joystick touches move the camera instead, so they are
+        -- filtered out by position and handled through the ControlModule. Touch deltas
+        -- are Vector3, so they are flattened before being accumulated.
+        track("FreecamTouch", UserInputService.TouchMoved:Connect(function(input)
+            if isJoystickTouch(input.Position) then return end
+            local d = input.Delta
+            FreecamState.lookDelta = FreecamState.lookDelta + Vector2.new(d.X, d.Y)
+        end))
         track("FreecamLoop", RunService.RenderStepped:Connect(function(dt)
             if not FreecamState.active then return end
             local c = workspace.CurrentCamera
             if not c then return end
             if FreecamState.frozenHumanoid ~= getHumanoid() then FreecamState.frozen = false; freezeCharacter(true) end
+            -- Look with the mouse (PC) or a touch drag (mobile). A drag covers far fewer
+            -- pixels than a mouse, so touch gets a higher sensitivity. Both are scaled by
+            -- the Turn Speed slider.
             local md = UserInputService:GetMouseDelta()
+            local td = FreecamState.lookDelta
+            FreecamState.lookDelta = Vector2.zero
             local ts = FreecamState.turn
-            FreecamState.yaw = FreecamState.yaw - md.X * 0.0040 * ts
-            FreecamState.pitch = math.clamp(FreecamState.pitch - md.Y * 0.0040 * ts, math.rad(-89), math.rad(89))
+            FreecamState.yaw = FreecamState.yaw - (md.X * 0.0040 + td.X * 0.0125) * ts
+            FreecamState.pitch = math.clamp(FreecamState.pitch - (md.Y * 0.0040 + td.Y * 0.0125) * ts, math.rad(-89), math.rad(89))
             local rot = CFrame.fromEulerAnglesYXZ(FreecamState.pitch, FreecamState.yaw, 0)
+            -- Move with the joystick / WASD; the body stays put while the camera flies.
             local move = Vector3.zero
-            local k = FreecamState.keys
-            if k[Enum.KeyCode.W] then move += rot.LookVector end
-            if k[Enum.KeyCode.S] then move -= rot.LookVector end
-            if k[Enum.KeyCode.A] then move -= rot.RightVector end
-            if k[Enum.KeyCode.D] then move += rot.RightVector end
-            if k[Enum.KeyCode.Space] or k[Enum.KeyCode.E] then move += Vector3.yAxis end
-            if k[Enum.KeyCode.LeftControl] or k[Enum.KeyCode.Q] then move -= Vector3.yAxis end
+            local vec = getMoveVector()
+            if vec then
+                move = rot.RightVector * vec.X + rot.LookVector * (-vec.Z)
+            else
+                local k = FreecamState.keys
+                if k[Enum.KeyCode.W] then move += rot.LookVector end
+                if k[Enum.KeyCode.S] then move -= rot.LookVector end
+                if k[Enum.KeyCode.A] then move -= rot.RightVector end
+                if k[Enum.KeyCode.D] then move += rot.RightVector end
+                if k[Enum.KeyCode.Space] or k[Enum.KeyCode.E] then move += Vector3.yAxis end
+                if k[Enum.KeyCode.LeftControl] or k[Enum.KeyCode.Q] then move -= Vector3.yAxis end
+            end
             local speed = FreecamState.speed
-            if k[Enum.KeyCode.LeftShift] then speed *= 2 end
+            if FreecamState.keys[Enum.KeyCode.LeftShift] then speed *= 2 end
+            if move.Magnitude > 0 then move = move.Unit end
             FreecamState.pos += move * speed * dt
+            c.CameraType = Enum.CameraType.Scriptable
+            c.CameraSubject = nil
             c.CFrame = CFrame.new(FreecamState.pos) * rot
         end))
     end
 
     onChange("mn_spec_freecam", function(v)
-        if v then startFreecam() else stopFreecam() end
+        if v then
+            -- Spectate keeps rewriting the camera subject, so turn it off first
+            -- (matches URIEL's freecam/spectate exclusivity).
+            if flag("mn_spec") then local el = element("mn_spec"); if el then pcall(function() el:Set(false) end) end end
+            startFreecam()
+        else
+            stopFreecam()
+        end
+    end)
+
+    onChange("mn_spec_freecam_speed", function(v)
+        FreecamState.speed = tonumber(v) or FreecamState.speed
+    end)
+
+    onChange("mn_spec_turn", function(v)
+        FreecamState.turn = (tonumber(v) or 100) / 100
     end)
 
     TSG.Actions.spectateTeleportBody = function()
