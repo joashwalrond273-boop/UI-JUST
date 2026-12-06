@@ -33,7 +33,8 @@ local Window = Library:CreateWindow({
 
 Window:AddCategory("Aimbot")
 local MainTab = Window:AddTab("Main", Icons.crosshairs)
-local CombatTab = Window:AddTab("COMBAT", Icons.dagger)
+local CombatTab = Window:AddTab("Attack", Icons.dagger)
+local ShieldTab = Window:AddTab("Shield", Icons.axe_battle)
 
 Window:AddCategory("Visuals")
 local PlayersTab = Window:AddTab("Players", Icons.user)
@@ -2287,7 +2288,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     end
 
     -- ================= UI =================
-    local CombatSub = CombatTab:AddSubtab("Combat")
+    local CombatSub = CombatTab:AddSubtab("Attack")
 
     local KA_SLOTS = {}
     for i = 1, 10 do KA_SLOTS[i] = tostring(i) end
@@ -3042,8 +3043,9 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- Manual blocking (right-click / shield button) mirrors into the no-swing state.
     track("ShieldAnimShielding", LocalPlayer:GetAttributeChangedSignal("IsShieldingClient"):Connect(applySwingBlock))
 
-    -- ---------- SHIELD UI ----------
-    local shG = CombatSub:AddGroup("SHIELD SYSTEM", Icons.axe_battle, "Left", 330)
+    -- ---------- SHIELD UI (own "Shield" section, next to Attack) ----------
+    local ShieldSub = ShieldTab:AddSubtab("Shield")
+    local shG = ShieldSub:AddGroup("SHIELD SYSTEM", Icons.axe_battle, "Left", 330)
     shG:AddCheckbox({
         Name = "Auto Shield", Flag = "cb_sh_autoparry", Notify = false,
         Callback = function(v)
@@ -3088,7 +3090,7 @@ local function TSG_InitCombat(Window, Library, Icons)
         end,
     })
 
-    local shCfgG = CombatSub:AddGroup("SHIELD CONFIG", Icons.save, "Left", 330)
+    local shCfgG = ShieldSub:AddGroup("SHIELD CONFIG", Icons.save, "Left", 330)
     shCfgG:AddCheckbox({
         Name = "Infinite Shield", Flag = "cb_sh_immortal", Notify = false,
         Callback = function(v)
