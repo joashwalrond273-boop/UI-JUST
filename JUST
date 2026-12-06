@@ -15,6 +15,15 @@ local Icons = Library.Icons
 local Theme = Library.Theme
 local FONT_LIST = Library.FONT_LIST
 
+-- Service locals the UI framework used to declare at the top of the file. The
+-- backend modules below reference these directly (e.g. the ESP/Performance module
+-- uses RunService and Players without declaring its own), so they must live here.
+local Players          = game:GetService("Players")
+local TweenService     = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local RunService       = game:GetService("RunService")
+local LocalPlayer      = Players.LocalPlayer
+
 local Window = Library:CreateWindow({
     Title = "URIEL",
     User  = "Barlas",
