@@ -4258,7 +4258,30 @@ local function TSG_InitCombat(Window, Library, Icons)
         end,
     })
     clG:AddCheckbox({ Name = "Spear/Sword PRESET", Flag = "cb_cl_spearsword",
-        Callback = function() checkSpearSwordHeld() end })
+        Callback = function(v)
+            -- Mirrors URIEL exactly: on enable, evaluate the currently held tool
+            -- and then react to (a) the hotkey that selects the spear/sword slot,
+            -- (b) tool equip/unequip (hooked below) and (c) slot dropdown changes.
+            disconnect("ClPreset_Input")
+            if not v then return end
+            checkSpearSwordHeld()
+            track("ClPreset_Input", UserInputService.InputBegan:Connect(function(input, gameProcessed)
+                if not Library.Flags.cb_cl_spearsword then return end
+                if not gameProcessed and not UserInputService:GetFocusedTextBox() then
+                    local spearSlot = tonumber(Library.Flags.cb_cl_spearslot) or 3
+                    local swordSlot = tonumber(Library.Flags.cb_cl_swordslot) or 5
+                    local keyNames = { "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Zero" }
+                    for _, slotNum in ipairs({ spearSlot, swordSlot }) do
+                        local base = keyNames[slotNum]
+                        if base and (input.KeyCode == Enum.KeyCode[base] or input.KeyCode == Enum.KeyCode["Keypad" .. base]) then
+                            applySpearSwordSlot(slotNum)
+                            return
+                        end
+                    end
+                end
+                task.delay(0.05, checkSpearSwordHeld)
+            end))
+        end })
     clG:AddDropdown({ Name = "Spear", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "3", Flag = "cb_cl_spearslot",
         Callback = function() checkSpearSwordHeld() end })
     clG:AddDropdown({ Name = "Sword", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "5", Flag = "cb_cl_swordslot",
