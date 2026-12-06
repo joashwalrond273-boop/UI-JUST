@@ -1683,17 +1683,16 @@ local Window = Library:CreateWindow({
 Window:AddCategory("Aimbot")
 local MainTab = Window:AddTab("Main", Icons.crosshairs)
 local CombatTab = Window:AddTab("COMBAT", Icons.dagger)
-local MovementTab = Window:AddTab("Movement", Icons.mouse)
 
 Window:AddCategory("Visuals")
 local PlayersTab = Window:AddTab("Players", Icons.user)
-local World      = Window:AddTab("World",   Icons.pallet)
+local AurasTab   = Window:AddTab("Auras", Icons.pallet)
+local MovementTab = Window:AddTab("Movement", Icons.mouse)
 
 Window:AddCategory("Miscellaneous")
 local EspTab = Window:AddTab("ESP", Icons.ghost)
+local TeleportTab = Window:AddTab("Teleport", Icons.dagger)
 local Config = Window:AddTab("Config", Icons.code)
-
-local Styles = { "Flat", "Gradient", "Outline", "Glow", "Shadow" }
 
 -- ==== Main tab (ported from the URIEL script's MAIN menu) ====
 -- Source layout: CHARACTER / COSMETICS / SPECTATE / TELEPORT / SETTINGS / ATTACH / FLING.
@@ -1934,19 +1933,140 @@ pm1:AddCheckbox({ Name = "Hit Sounds", Flag = "pl_misc_hitsound" })
 pm1:AddDropdown({ Name = "Hit Sound", Items = { "None" }, Default = "None", Flag = "pl_misc_hitsound_sel" })
 pm1:AddButton({ Name = "Redeem Codes", Callback = function() print("misc: redeem codes") end })
 
-local WGen = World:AddSubtab("General")
-local w1 = WGen:AddGroup("Lighting", Icons.pallet, "Left")
-w1:AddCheckbox({ Name = "Custom ambient", Flag = "w_ambient" })
-w1:AddColorPicker({ Name = "Ambient color", Default = Color3.fromRGB(120, 120, 160), Flag = "w_ambient_col" })
-w1:AddSlider({ Name = "Brightness", Min = 0, Max = 10, Default = 2, Flag = "w_bright" })
-w1:AddSlider({ Name = "Time of day", Min = 0, Max = 24, Default = 14, Suffix = "h", Flag = "w_time" })
-w1:AddCheckbox({ Name = "Remove fog", Flag = "w_fog" })
-local w2 = WGen:AddGroup("Sky", Icons.feather, "Right")
-w2:AddDropdown({ Name = "Skybox", Items = { "Default", "Night", "Sunset", "Space", "Clouds" }, Flag = "w_sky" })
-w2:AddColorPicker({ Name = "Sky tint", Default = Color3.fromRGB(255, 255, 255), Flag = "w_skytint" })
-w2:AddDropdown({ Name = "Effect style", Items = Styles, Flag = "w_style" })
-w2:AddCheckbox({ Name = "Bloom", Default = true, Flag = "w_bloom" })
-w2:AddSlider({ Name = "Bloom intensity", Min = 0, Max = 100, Default = 40, Suffix = "%", Flag = "w_bloom_int" })
+-- ==== Auras tab (ported from the URIEL script's AURAS menu) ====
+-- Source layout: AI AURA / RESOURCE FARM / ORE ESP / AUTO MINE / AUTO CHOP / FARMING.
+local AuAI      = AurasTab:AddSubtab("AI Aura")
+local AuFarm    = AurasTab:AddSubtab("Resource Farm")
+local AuMine    = AurasTab:AddSubtab("Auto Mine")
+local AuChop    = AurasTab:AddSubtab("Auto Chop")
+local AuESP     = AurasTab:AddSubtab("Ore ESP")
+local AuFarming = AurasTab:AddSubtab("Farming")
+
+-- ---------- AI AURA ----------
+local aai1 = AuAI:AddGroup("AI Aura", Icons.ghost, "Left", 300)
+aai1:AddCheckbox({ Name = "AI Aura", Flag = "au_ai" })
+aai1:AddCheckbox({ Name = "Boss Tag", Flag = "au_ai_bosstag" })
+aai1:AddDropdown({ Name = "Attack Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "1", Flag = "au_ai_slot" })
+aai1:AddCheckbox({ Name = "Slot System", Flag = "au_ai_slotsys" })
+aai1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
+    Default = { ["1"] = true }, Multi = true, Flag = "au_ai_slotsys_slot" })
+-- URIEL fills this list from the game's AI folders at runtime.
+aai1:AddDropdown({ Name = "Name Filter", Items = {}, Default = {}, Multi = true, Flag = "au_ai_namefilter" })
+aai1:AddSlider({ Name = "Range", Min = 5, Max = 60, Default = 30, Decimals = 1, Flag = "au_ai_range" })
+
+-- ---------- RESOURCE FARM ----------
+local auf1 = AuFarm:AddGroup("Resource Farm", Icons.hammer, "Left", 240)
+auf1:AddDropdown({ Name = "Select Mineable", Items = { "None" }, Default = "None", Flag = "au_farm_mine" })
+auf1:AddDropdown({ Name = "Select Choppable", Items = { "None" }, Default = "None", Flag = "au_farm_chop" })
+auf1:AddButton({ Name = "Farm", Callback = function() print("auras: toggle resource farm") end })
+auf1:AddSlider({ Name = "Teleports Before Reset", Min = 1, Max = 10, Default = 3, Flag = "au_farm_reset" })
+auf1:AddSlider({ Name = "Teleport Delay", Min = 0.1, Max = 5, Default = 1.5, Decimals = 1, Flag = "au_farm_delay" })
+
+-- ---------- AUTO MINE ----------
+local aum1 = AuMine:AddGroup("Auto Mine", Icons.axe_battle, "Left", 300)
+aum1:AddCheckbox({ Name = "Auto Mine", Flag = "au_mine" })
+aum1:AddDropdown({ Name = "Attack Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "1", Flag = "au_mine_slot" })
+aum1:AddCheckbox({ Name = "Slot System", Flag = "au_mine_slotsys" })
+aum1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
+    Default = { ["1"] = true }, Multi = true, Flag = "au_mine_slotsys_slot" })
+aum1:AddDropdown({ Name = "Node Name Filter", Items = {}, Default = {}, Multi = true, Flag = "au_mine_namefilter" })
+aum1:AddSlider({ Name = "Range", Min = 5, Max = 60, Default = 30, Decimals = 1, Flag = "au_mine_range" })
+aum1:AddSlider({ Name = "Speed", Min = 1, Max = 20, Default = 5, Flag = "au_mine_speed" })
+
+-- ---------- AUTO CHOP ----------
+local auc1 = AuChop:AddGroup("Auto Chop", Icons.axe_battle, "Left", 300)
+auc1:AddCheckbox({ Name = "Auto Chop", Flag = "au_chop" })
+auc1:AddDropdown({ Name = "Attack Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "1", Flag = "au_chop_slot" })
+auc1:AddCheckbox({ Name = "Slot System", Flag = "au_chop_slotsys" })
+auc1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
+    Default = { ["1"] = true }, Multi = true, Flag = "au_chop_slotsys_slot" })
+auc1:AddDropdown({ Name = "Node Name Filter", Items = {}, Default = {}, Multi = true, Flag = "au_chop_namefilter" })
+auc1:AddSlider({ Name = "Range", Min = 5, Max = 60, Default = 30, Decimals = 1, Flag = "au_chop_range" })
+auc1:AddSlider({ Name = "Speed", Min = 1, Max = 20, Default = 5, Flag = "au_chop_speed" })
+
+-- ---------- ORE ESP ----------
+local aue1 = AuESP:AddGroup("Ore ESP", Icons.ghost, "Left", 180)
+aue1:AddCheckbox({ Name = "Mineable ESP", Flag = "au_esp" })
+aue1:AddCheckbox({ Name = "Remove Names", Flag = "au_esp_noname" })
+aue1:AddCheckbox({ Name = "Show Chams", Flag = "au_esp_chams" })
+aue1:AddSlider({ Name = "Max Distance", Min = 50, Max = 1500, Default = 500, Flag = "au_esp_dist" })
+
+-- ---------- FARMING ----------
+local aufm = AuFarming:AddGroup("Farming", Icons.user, "Left", 300)
+aufm:AddCheckbox({ Name = "Farmland", Flag = "au_farmland" })
+aufm:AddDropdown({ Name = "Crop", Items = { "Cabbage", "Carrot", "Berries", "Peppers", "Wheat" }, Default = "Carrot", Flag = "au_farmland_crop" })
+aufm:AddCheckbox({ Name = "Plant", Flag = "au_farmland_plant" })
+aufm:AddCheckbox({ Name = "Harvest", Flag = "au_farmland_harvest" })
+aufm:AddDropdown({ Name = "Farmland Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "5", Flag = "au_farmland_slot" })
+aufm:AddDropdown({ Name = "Plant Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "5", Flag = "au_farmland_plantslot" })
+aufm:AddDropdown({ Name = "Harvest Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "5", Flag = "au_farmland_harvestslot" })
+
+-- ==== Teleport tab (ported from the URIEL script's TELEPORT menu) ====
+-- Source layout: METEOR SEARCH / BOSS LOCATIONS / EXTRA LOCATIONS / WAYPOINTS / MOUNTS / MERCHANTS.
+local TpMeteor    = TeleportTab:AddSubtab("Meteor")
+local TpBosses    = TeleportTab:AddSubtab("Bosses")
+local TpLocations = TeleportTab:AddSubtab("Locations")
+local TpWaypoints = TeleportTab:AddSubtab("Waypoints")
+local TpMounts    = TeleportTab:AddSubtab("Mounts")
+local TpMerchants = TeleportTab:AddSubtab("Merchants")
+
+-- ---------- METEOR ----------
+local tm1 = TpMeteor:AddGroup("Meteor Search", Icons.feather, "Left", 190)
+tm1:AddCheckbox({ Name = "Auto Teleport", Flag = "tp_meteor_auto" })
+tm1:AddButton({ Name = "Teleport to Meteor", Callback = function() print("teleport: meteor") end })
+tm1:AddSlider({ Name = "Height Above", Min = 5, Max = 150, Default = 30, Flag = "tp_meteor_height" })
+tm1:AddCheckbox({ Name = "Meteor Alert (300 studs)", Flag = "tp_meteor_alert" })
+
+-- ---------- BOSSES ----------
+local tb1 = TpBosses:AddGroup("Boss Locations", Icons.crown, "Left", 250)
+tb1:AddButton({ Name = "Samurai", Callback = function() print("teleport: Samurai") end })
+tb1:AddButton({ Name = "Juggernaut", Callback = function() print("teleport: Juggernaut") end })
+tb1:AddButton({ Name = "Spider", Callback = function() print("teleport: Spider") end })
+tb1:AddButton({ Name = "Titan", Callback = function() print("teleport: Titan") end })
+tb1:AddButton({ Name = "Kraken", Callback = function() print("teleport: Kraken") end })
+tb1:AddButton({ Name = "Marvin", Callback = function() print("teleport: Marvin") end })
+
+-- ---------- EXTRA LOCATIONS ----------
+local tl1 = TpLocations:AddGroup("Extra Locations", Icons.dagger, "Left", 400)
+tl1:AddButton({ Name = "Desert", Callback = function() print("teleport: Desert") end })
+tl1:AddButton({ Name = "Desert Hill", Callback = function() print("teleport: Desert Hill") end })
+tl1:AddButton({ Name = "MainLand", Callback = function() print("teleport: MainLand") end })
+tl1:AddButton({ Name = "Below ML", Callback = function() print("teleport: Below ML") end })
+tl1:AddButton({ Name = "Arena", Callback = function() print("teleport: Arena") end })
+tl1:AddButton({ Name = "Bamboo", Callback = function() print("teleport: Bamboo") end })
+tl1:AddButton({ Name = "Volcano", Callback = function() print("teleport: Volcano") end })
+tl1:AddButton({ Name = "Asia Cave", Callback = function() print("teleport: Asia Cave") end })
+tl1:AddButton({ Name = "Jugger Doom", Callback = function() print("teleport: Jugger Doom") end })
+tl1:AddButton({ Name = "Waterfall", Callback = function() print("teleport: Waterfall") end })
+tl1:AddButton({ Name = "Hacker", Callback = function() print("teleport: Hacker") end })
+
+-- ---------- WAYPOINTS ----------
+local tw1 = TpWaypoints:AddGroup("Waypoints", Icons.save, "Left", 210)
+tw1:AddTextbox({ Name = "Spot Name", Placeholder = "Spawn", Flag = "tp_wp_name" })
+tw1:AddButton({ Name = "Save Current Spot", Callback = function() print("waypoints: save") end })
+tw1:AddDropdown({ Name = "Select Spot", Items = {}, Default = "", Flag = "tp_wp_list" })
+tw1:AddButton({ Name = "Teleport To Spot", Callback = function() print("waypoints: teleport") end })
+tw1:AddButton({ Name = "Delete Spot", Callback = function() print("waypoints: delete") end })
+
+-- ---------- MOUNTS ----------
+local tmo1 = TpMounts:AddGroup("Mounts", Icons.user, "Left", 330)
+tmo1:AddButton({ Name = "Lion", Callback = function() print("teleport: Lion") end })
+tmo1:AddButton({ Name = "White Wolf", Callback = function() print("teleport: White Wolf") end })
+tmo1:AddButton({ Name = "Horse", Callback = function() print("teleport: Horse") end })
+tmo1:AddButton({ Name = "Grey Wolf", Callback = function() print("teleport: Grey Wolf") end })
+tmo1:AddButton({ Name = "Elephant", Callback = function() print("teleport: Elephant") end })
+tmo1:AddButton({ Name = "Snow Bear", Callback = function() print("teleport: Snow Bear") end })
+tmo1:AddButton({ Name = "Panda", Callback = function() print("teleport: Panda") end })
+tmo1:AddButton({ Name = "Pig", Callback = function() print("teleport: Pig") end })
+
+-- ---------- MERCHANTS ----------
+local tme1 = TpMerchants:AddGroup("Merchants", Icons.hammer, "Left", 250)
+tme1:AddButton({ Name = "Mainland", Callback = function() print("teleport: Mainland") end })
+tme1:AddButton({ Name = "Desert", Callback = function() print("teleport: Desert") end })
+tme1:AddButton({ Name = "Asia", Callback = function() print("teleport: Asia") end })
+tme1:AddButton({ Name = "Arctic", Callback = function() print("teleport: Arctic") end })
+tme1:AddButton({ Name = "Below Main", Callback = function() print("teleport: Below Main") end })
+tme1:AddButton({ Name = "Secret", Callback = function() print("teleport: Secret") end })
 
 local UIGen = Config:AddSubtab("Menu")
 
