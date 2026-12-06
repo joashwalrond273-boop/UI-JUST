@@ -4243,8 +4243,30 @@ local function TSG_InitCombat(Window, Library, Icons)
         Callback = function() checkSpearSwordHeld() end })
     clG:AddDropdown({ Name = "Sword", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "5", Flag = "cb_cl_swordslot",
         Callback = function() checkSpearSwordHeld() end })
-    clG:AddCheckbox({ Name = "Slot System", Flag = "cb_cl_slotsys" })
-    clG:AddDropdown({ Name = "Tool Slot", Multi = true, Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { ["1"] = true }, Flag = "cb_cl_slotsys_slot" })
+    clG:AddCheckbox({ Name = "Slot System", Flag = "cb_cl_slotsys",
+        Callback = function(v)
+            -- Arm the poll only while the slot system is on (same shape as the
+            -- other slot systems in this script) and evaluate once immediately
+            -- so Camlock reacts the moment the flag is toggled.
+            disconnect("ClSlotSys_Poll")
+            if v then
+                track("ClSlotSys_Poll", LoopConnect(updateCamlockSlotState))
+                updateCamlockSlotState()
+            else
+                if clSlotSaved.Camlock ~= nil then
+                    local camEl = Window.Elements.cb_camlock
+                    if camEl and (Library.Flags.cb_camlock or false) ~= clSlotSaved.Camlock then camEl:Set(clSlotSaved.Camlock) end
+                    clSlotSaved.Camlock = nil
+                end
+                if clSlotSaved.Outline ~= nil then
+                    local outEl = Window.Elements.cb_cl_outline
+                    if outEl and (Library.Flags.cb_cl_outline or false) ~= clSlotSaved.Outline then outEl:Set(clSlotSaved.Outline) end
+                    clSlotSaved.Outline = nil
+                end
+            end
+        end })
+    clG:AddDropdown({ Name = "Tool Slot", Multi = true, Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { ["1"] = true }, Flag = "cb_cl_slotsys_slot",
+        Callback = function() updateCamlockSlotState() end })
     clTargetDD = clG:AddDropdown({ Name = "Target", Items = { "All" }, Flag = "cb_cl_target" })
     clG:AddDropdown({ Name = "Priority", Items = { "Normal", "Lowest HP Kill", "Highest HP Kill", "Closest to Crosshair" }, Flag = "cb_cl_priority" })
     clG:AddSlider({ Name = "Studs", Min = 1, Max = 100, Default = 20, Flag = "cb_cl_studs" })
@@ -4348,10 +4370,11 @@ local function TSG_InitCombat(Window, Library, Icons)
     Teams.TeamRemoved:Connect(refreshTeamList)
 
     -- ---------- Camlock slot system + Spear/Sword preset wiring ----------
-    -- The element constructors already fired their Callbacks while the UI was
-    -- built, so the camlock-slot poll runs unconditionally and simply early
-    -- returns while its flag is off. The Spear/Sword preset re-applies whenever
-    -- the held tool changes.
+    -- The Slot System checkbox arms this poll from its own Callback, which also
+    -- evaluates once immediately so Camlock reacts the instant the flag flips.
+    -- This unconditional registration is a safety net and early-returns while
+    -- the flag is off. Tool equip/unequip is handled event-driven below so the
+    -- force-on / restore never depends on the shared heartbeat loop.
     track("ClSlotSys_Poll", LoopConnect(updateCamlockSlotState))
 
     local function hookClPresetChar(character)
@@ -4359,10 +4382,10 @@ local function TSG_InitCombat(Window, Library, Icons)
         disconnect("ClPreset_ChildAdded")
         disconnect("ClPreset_ChildRemoved")
         track("ClPreset_ChildAdded", character.ChildAdded:Connect(function(child)
-            if child:IsA("Tool") then task.wait(); checkSpearSwordHeld() end
+            if child:IsA("Tool") then task.wait(); checkSpearSwordHeld(); updateCamlockSlotState() end
         end))
         track("ClPreset_ChildRemoved", character.ChildRemoved:Connect(function(child)
-            if child:IsA("Tool") then task.wait(); checkSpearSwordHeld() end
+            if child:IsA("Tool") then task.wait(); checkSpearSwordHeld(); updateCamlockSlotState() end
         end))
     end
     if LocalPlayer.Character then hookClPresetChar(LocalPlayer.Character) end
