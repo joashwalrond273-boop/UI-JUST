@@ -1755,29 +1755,90 @@ l2:AddColorPicker({ Name = "Circle color", Default = Color3.fromRGB(255, 255, 25
 l2:AddSlider({ Name = "Thickness", Min = 1, Max = 5, Default = 1, Flag = "lg_thick" })
 l2:AddCheckbox({ Name = "Filled", Flag = "lg_filled" })
 
-local PGen = PlayersTab:AddSubtab("Enemies")
-PlayersTab:AddSubtab("Teammates")
-PlayersTab:AddSubtab("Local")
-local v1 = PGen:AddGroup("Boxes", Icons.user, "Left", 230)
-v1:AddCheckbox({ Name = "Box", Default = true, Flag = "pl_box" })
-v1:AddColorPicker({ Name = "Box color", Default = Color3.fromRGB(255, 255, 255), Flag = "pl_box_col" })
-v1:AddDropdown({ Name = "Box style", Items = { "Full", "Corner", "3D" }, Flag = "pl_box_style" })
-v1:AddCheckbox({ Name = "Name", Default = true, Flag = "pl_name" })
-v1:AddColorPicker({ Name = "Name color", Default = Color3.fromRGB(255, 255, 255), Flag = "pl_name_col" })
-v1:AddCheckbox({ Name = "Health bar", Flag = "pl_health" })
-v1:AddColorPicker({ Name = "Health color", Default = Color3.fromRGB(80, 255, 120), Flag = "pl_health_col" })
-local v2 = PGen:AddGroup("Extra", Icons.ghost, "Right", 230)
-v2:AddCheckbox({ Name = "Distance", Flag = "pl_dist" })
-v2:AddCheckbox({ Name = "Tracers", Flag = "pl_tracer" })
-v2:AddColorPicker({ Name = "Tracer color", Default = Color3.fromRGB(0, 180, 255), Flag = "pl_tracer_col" })
-v2:AddDropdown({ Name = "Tracer origin", Items = { "Bottom", "Center", "Top", "Mouse" }, Flag = "pl_tracer_origin" })
-v2:AddCheckbox({ Name = "Highlight", Flag = "pl_chams" })
-v2:AddColorPicker({ Name = "Fill color", Default = Color3.fromRGB(255, 60, 90), Flag = "pl_fill" })
-v2:AddColorPicker({ Name = "Outline color", Default = Color3.fromRGB(255, 255, 255), Flag = "pl_outline" })
-local v3 = PGen:AddGroup("Settings", Icons.feather, "Left", 160)
-v3:AddSlider({ Name = "Max distance", Min = 50, Max = 5000, Default = 1500, Suffix = "m", Flag = "pl_maxdist" })
-v3:AddSlider({ Name = "Text size", Min = 8, Max = 24, Default = 13, Flag = "pl_textsize" })
-v3:AddDropdown({ Name = "Font", Items = { "Museo", "Gotham", "Code", "Arcade" }, Flag = "pl_font" })
+-- ==== Players tab (ported from the URIEL script's PLAYER menu) ====
+-- Source layout: ARMOR / PLAYER / IMMUNE / HEAL / MISC. Mapped onto this
+-- library's subtabs + left/right groups.
+local PGen   = PlayersTab:AddSubtab("Player")
+local PArmor = PlayersTab:AddSubtab("Armor")
+local PHeal  = PlayersTab:AddSubtab("Heal")
+local PImmune = PlayersTab:AddSubtab("Immune")
+local PMisc  = PlayersTab:AddSubtab("Misc")
+
+-- ---------- PLAYER (utility) ----------
+local pu1 = PGen:AddGroup("Utility", Icons.user, "Left", 185)
+pu1:AddCheckbox({ Name = "Infinite Backpack", Flag = "pl_infbackpack" })
+pu1:AddCheckbox({ Name = "Unlimited Stamina", Flag = "pl_infstamina" })
+pu1:AddCheckbox({ Name = "Infinite Jump", Flag = "pl_infjump" })
+pu1:AddCheckbox({ Name = "Walk On Water", Flag = "pl_walkwater" })
+pu1:AddCheckbox({ Name = "Anti-AFK", Flag = "pl_antiafk" })
+
+local pu2 = PGen:AddGroup("Items & Movement", Icons.axe_battle, "Right", 265)
+pu2:AddCheckbox({ Name = "Auto Pickup", Flag = "pl_fastpickup" })
+pu2:AddCheckbox({ Name = "Vacuum (Far Reach)", Flag = "pl_vacuumpickup" })
+pu2:AddSlider({ Name = "Pickup Range", Min = 5, Max = 600, Default = 20, Decimals = 1, Flag = "pl_pickup_range" })
+pu2:AddCheckbox({ Name = "Auto Jump", Flag = "pl_autojump" })
+pu2:AddCheckbox({ Name = "Slot System", Flag = "pl_autojump_slotsys" })
+pu2:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
+    Default = { ["1"] = true }, Multi = true, Flag = "pl_autojump_slot" })
+pu2:AddSlider({ Name = "Auto Jump Studs", Min = 1, Max = 50, Default = 20, Flag = "pl_autojump_studs" })
+pu2:AddSlider({ Name = "Auto Jump Delay", Min = 0, Max = 2, Default = 0.25, Decimals = 2, Flag = "pl_autojump_delay" })
+
+-- ---------- ARMOR (craft / equip) ----------
+local pa1 = PArmor:AddGroup("Armor Craft", Icons.crown, "Left", 360)
+pa1:AddButton({ Name = "Toilet/Bed", Callback = function() print("armor: toilet/bed") end })
+pa1:AddSlider({ Name = "Place Speed", Min = 1, Max = 20, Default = 5, Flag = "pl_armor_placespeed" })
+pa1:AddButton({ Name = "Bluesteel", Callback = function() print("armor: bluesteel") end })
+pa1:AddButton({ Name = "Atlantean", Callback = function() print("armor: atlantean") end })
+pa1:AddButton({ Name = "Darksteel", Callback = function() print("armor: darksteel") end })
+pa1:AddButton({ Name = "Samurai", Callback = function() print("armor: samurai") end })
+pa1:AddButton({ Name = "Juggernaut", Callback = function() print("armor: juggernaut") end })
+pa1:AddSlider({ Name = "Craft Speed", Min = 1, Max = 20, Default = 3, Flag = "pl_armor_craftspeed" })
+pa1:AddDropdown({ Name = "Sword Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "5", Flag = "pl_armor_slot" })
+pa1:AddDropdown({ Name = "Armor Piece", Items = { "Helmet", "Chestplate", "Pants", "Sword" },
+    Default = { Helmet = true, Chestplate = true, Pants = true, Sword = true }, Multi = true, Flag = "pl_armor_piece" })
+
+local pa2 = PArmor:AddGroup("Config", Icons.feather, "Right", 175)
+pa2:AddCheckbox({ Name = "Equip Only Mode", Flag = "pl_armor_equiponly" })
+pa2:AddCheckbox({ Name = "Craft Only", Flag = "pl_armor_craftonly" })
+pa2:AddButton({ Name = "Equip Best Armor", Callback = function() print("armor: equip best armor") end })
+pa2:AddButton({ Name = "Equip Best Sword", Callback = function() print("armor: equip best sword") end })
+
+-- ---------- HEAL (auto heal) ----------
+local ph1 = PHeal:AddGroup("Auto Heal", Icons.ad, "Left", 185)
+ph1:AddCheckbox({ Name = "Auto Heal", Flag = "pl_heal_auto" })
+ph1:AddCheckbox({ Name = "Slot System", Flag = "pl_heal_slotsys" })
+ph1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
+    Default = { ["1"] = true }, Multi = true, Flag = "pl_heal_slot" })
+ph1:AddSlider({ Name = "Eat HP Threshold", Min = 10, Max = 130, Default = 100, Flag = "pl_heal_hp" })
+ph1:AddSlider({ Name = "Eat Hunger Threshold", Min = 10, Max = 1300, Default = 50, Flag = "pl_heal_hunger" })
+
+local ph2 = PHeal:AddGroup("Config", Icons.hammer, "Right", 150)
+ph2:AddDropdown({ Name = "Food Type", Items = { "Cabbage", "Banana", "Spicy Meal", "Hearty Stew", "Cabbage Meal", "Rib Meal", "Sandwich", "Egg", "Delicious Stew", "Carrot", "Berries", "Delicious Meal", "Spicy Fish Meal" },
+    Default = "Cabbage", Flag = "pl_heal_food" })
+ph2:AddDropdown({ Name = "Eat Trigger Mode", Items = { "HP Only", "Hunger Only", "Both" }, Default = "HP Only", Flag = "pl_heal_mode" })
+ph2:AddSlider({ Name = "Eat Cooldown (s)", Min = 0.3, Max = 5.0, Default = 0.3, Decimals = 1, Flag = "pl_heal_cooldown" })
+
+-- ---------- IMMUNE ----------
+local pi1 = PImmune:AddGroup("Immunity", Icons.ghost, "Left", 185)
+pi1:AddCheckbox({ Name = "No Boss Damage", Flag = "pl_imm_boss" })
+pi1:AddCheckbox({ Name = "No Fall Damage", Flag = "pl_imm_fall" })
+pi1:AddCheckbox({ Name = "No Bear Trap DMG", Flag = "pl_imm_bear" })
+pi1:AddCheckbox({ Name = "Anti Fire / Lava", Flag = "pl_imm_lava" })
+pi1:AddCheckbox({ Name = "Auto Air Bubbles", Flag = "pl_imm_bubbles" })
+
+local pi2 = PImmune:AddGroup("Void & Vanish", Icons.baby, "Right", 185)
+pi2:AddCheckbox({ Name = "Quick Vanish", Flag = "pl_imm_vanish" })
+pi2:AddSlider({ Name = "Health Threshold", Min = 5, Max = 130, Default = 35, Flag = "pl_imm_vanish_hp" })
+pi2:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
+pi2:AddCheckbox({ Name = "Anti-Void", Flag = "pl_imm_antivoid" })
+pi2:AddSlider({ Name = "Void Y Level", Min = -500, Max = 0, Default = -100, Flag = "pl_imm_voidlevel" })
+
+-- ---------- MISC ----------
+local pm1 = PMisc:AddGroup("Misc", Icons.hammer, "Left", 140)
+pm1:AddCheckbox({ Name = "Hit Sounds", Flag = "pl_misc_hitsound" })
+-- The URIEL source fills this list from the game's GameSounds/UISounds folders.
+pm1:AddDropdown({ Name = "Hit Sound", Items = { "None" }, Default = "None", Flag = "pl_misc_hitsound_sel" })
+pm1:AddButton({ Name = "Redeem Codes", Callback = function() print("misc: redeem codes") end })
 
 local WGen = World:AddSubtab("General")
 local w1 = WGen:AddGroup("Lighting", Icons.pallet, "Left")
