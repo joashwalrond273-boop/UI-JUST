@@ -1,1763 +1,19 @@
-
 --UI library designed and developed by Barlas discord: 5nqs
+-- The Neverlose UI framework lives in its own file now (NeverloseUI.lua) so this
+-- script stays small. Upload that file somewhere public and put its RAW url below,
+-- e.g. https://raw.githubusercontent.com/<user>/<repo>/main/NeverloseUI.lua
+local UI_URL = "https://raw.githubusercontent.com/USER/REPO/main/NeverloseUI.lua"
 
-
-local Icons = {
-    crosshairs = "rbxassetid://96677288280405",
-    ghost      = "rbxassetid://95400397758754",
-    mouse      = "rbxassetid://74350468513068",
-    user       = "rbxassetid://97066657594742",
-    pallet     = "rbxassetid://83365140694071",
-    hammer     = "rbxassetid://118512898552101",
-    code       = "rbxassetid://100793810819046",
-    save       = "rbxassetid://136566823798983",
-    feather    = "rbxassetid://130188814728078",
-    crown      = "rbxassetid://73317911385704",
-    dagger     = "rbxassetid://133081986539088",
-    baby       = "rbxassetid://127135446273067",
-    ad         = "rbxassetid://134916447199398",
-    axe_battle = "rbxassetid://91285868461583",
-    avatar     = "rbxassetid://0",
-}
-
-local FontURLs = {
-    FontAwesome = "https://raw.githubusercontent.com/B5RLAS/Neverlose/main/Font/FontAwesome.ttf",
-    Museo500    = "https://raw.githubusercontent.com/B5RLAS/Neverlose/main/Font/Museo500.ttf",
-    Museo900    = "https://raw.githubusercontent.com/B5RLAS/Neverlose/main/Font/Museo900.ttf",
-}
-
-local function LoadFont(name)
-    local ok, result = pcall(function()
-        local folder = "NeverloseUI"
-        if isfolder and not isfolder(folder) then makefolder(folder) end
-        local ttf = folder .. "/" .. name .. ".ttf"
-        if not (isfile and isfile(ttf)) then
-            writefile(ttf, game:HttpGet(FontURLs[name]))
-        end
-        local json = folder .. "/" .. name .. ".json"
-        writefile(json, game:GetService("HttpService"):JSONEncode({
-            name = name,
-            faces = { { name = "Regular", weight = 400, style = "normal", assetId = getcustomasset(ttf) } },
-        }))
-        return Font.new(getcustomasset(json), Enum.FontWeight.Regular, Enum.FontStyle.Normal)
-    end)
-    if ok then return result end
-    warn("[NeverloseUI] font load failed (" .. name .. "): " .. tostring(result))
-    return nil
+local _uiOk, Library = pcall(function()
+    return loadstring(game:HttpGet(UI_URL))()
+end)
+if not _uiOk or type(Library) ~= "table" then
+    warn("[Neverlose] failed to load the UI library from " .. UI_URL .. " -> " .. tostring(Library))
+    return
 end
-
-local Fonts = {
-    Museo500    = LoadFont("Museo500"),
-    Museo900    = LoadFont("Museo900"),
-    FontAwesome = LoadFont("FontAwesome"),
-}
-
-local Players          = game:GetService("Players")
-local TweenService     = game:GetService("TweenService")
-local UserInputService = game:GetService("UserInputService")
-local RunService       = game:GetService("RunService")
-local LocalPlayer      = Players.LocalPlayer
-
-local Theme = {
-    Accent        = Color3.fromRGB(220, 20, 60),   -- crimson
-    Text          = Color3.fromRGB(255, 255, 255),
-    TextDisabled  = Color3.fromRGB(158, 122, 130),
-    Border        = Color3.fromRGB(255, 255, 255),  BorderTransparency = 0.97,
-    FrameInactive = Color3.fromRGB(24, 9, 13),
-    FrameActive   = Color3.fromRGB(48, 15, 23),
-    Button        = Color3.fromRGB(30, 11, 16),
-    ButtonHovered = Color3.fromRGB(50, 17, 24),
-    ButtonActive  = Color3.fromRGB(70, 23, 32),
-    GroupBoxBg    = Color3.fromRGB(20, 8, 11),
-    WindowBg      = Color3.fromRGB(10, 4, 6),
-    Font          = Fonts.Museo500 or Enum.Font.GothamMedium,
-    FontBold      = Fonts.Museo900 or Enum.Font.GothamBlack,
-    TextSize      = 15,
-}
-
--- Selectable themes. "Crimson" is the default look the menu ships with.
-local THEME_COLOR_KEYS = {
-    "Accent", "Text", "TextDisabled", "Border", "FrameInactive", "FrameActive",
-    "Button", "ButtonHovered", "ButtonActive", "GroupBoxBg", "WindowBg",
-}
-local Themes = {
-    Crimson = {
-        Accent        = Color3.fromRGB(220, 20, 60),
-        Text          = Color3.fromRGB(255, 255, 255),
-        TextDisabled  = Color3.fromRGB(158, 122, 130),
-        Border        = Color3.fromRGB(255, 255, 255),
-        FrameInactive = Color3.fromRGB(24, 9, 13),
-        FrameActive   = Color3.fromRGB(48, 15, 23),
-        Button        = Color3.fromRGB(30, 11, 16),
-        ButtonHovered = Color3.fromRGB(50, 17, 24),
-        ButtonActive  = Color3.fromRGB(70, 23, 32),
-        GroupBoxBg    = Color3.fromRGB(20, 8, 11),
-        WindowBg      = Color3.fromRGB(10, 4, 6),
-    },
-    Golden = {
-        Accent        = Color3.fromRGB(255, 191, 64),
-        Text          = Color3.fromRGB(255, 250, 235),
-        TextDisabled  = Color3.fromRGB(176, 150, 100),
-        Border        = Color3.fromRGB(255, 225, 160),
-        FrameInactive = Color3.fromRGB(30, 24, 10),
-        FrameActive   = Color3.fromRGB(58, 46, 18),
-        Button        = Color3.fromRGB(36, 28, 12),
-        ButtonHovered = Color3.fromRGB(58, 46, 20),
-        ButtonActive  = Color3.fromRGB(80, 63, 28),
-        GroupBoxBg    = Color3.fromRGB(24, 19, 8),
-        WindowBg      = Color3.fromRGB(14, 11, 5),
-    },
-    Icy = {
-        Accent        = Color3.fromRGB(90, 200, 255),
-        Text          = Color3.fromRGB(240, 252, 255),
-        TextDisabled  = Color3.fromRGB(140, 170, 190),
-        Border        = Color3.fromRGB(200, 235, 255),
-        FrameInactive = Color3.fromRGB(10, 22, 30),
-        FrameActive   = Color3.fromRGB(18, 40, 54),
-        Button        = Color3.fromRGB(13, 27, 36),
-        ButtonHovered = Color3.fromRGB(20, 44, 60),
-        ButtonActive  = Color3.fromRGB(28, 60, 80),
-        GroupBoxBg    = Color3.fromRGB(8, 18, 25),
-        WindowBg      = Color3.fromRGB(5, 11, 16),
-    },
-    Violet = {
-        Accent        = Color3.fromRGB(138, 43, 226),
-        Text          = Color3.fromRGB(245, 242, 255),
-        TextDisabled  = Color3.fromRGB(152, 138, 178),
-        Border        = Color3.fromRGB(205, 185, 245),
-        FrameInactive = Color3.fromRGB(24, 16, 36),
-        FrameActive   = Color3.fromRGB(44, 28, 66),
-        Button        = Color3.fromRGB(30, 20, 46),
-        ButtonHovered = Color3.fromRGB(48, 32, 70),
-        ButtonActive  = Color3.fromRGB(66, 44, 94),
-        GroupBoxBg    = Color3.fromRGB(18, 12, 28),
-        WindowBg      = Color3.fromRGB(10, 6, 16),
-    },
-    Lavender = {
-        Accent        = Color3.fromRGB(178, 158, 235),
-        Text          = Color3.fromRGB(250, 248, 255),
-        TextDisabled  = Color3.fromRGB(168, 160, 192),
-        Border        = Color3.fromRGB(222, 212, 248),
-        FrameInactive = Color3.fromRGB(30, 26, 42),
-        FrameActive   = Color3.fromRGB(52, 46, 72),
-        Button        = Color3.fromRGB(36, 31, 50),
-        ButtonHovered = Color3.fromRGB(54, 47, 76),
-        ButtonActive  = Color3.fromRGB(72, 62, 100),
-        GroupBoxBg    = Color3.fromRGB(26, 22, 36),
-        WindowBg      = Color3.fromRGB(15, 13, 22),
-    },
-    Cyan = {
-        Accent        = Color3.fromRGB(24, 224, 224),
-        Text          = Color3.fromRGB(235, 250, 252),
-        TextDisabled  = Color3.fromRGB(132, 168, 178),
-        Border        = Color3.fromRGB(190, 240, 245),
-        FrameInactive = Color3.fromRGB(10, 28, 32),
-        FrameActive   = Color3.fromRGB(18, 46, 52),
-        Button        = Color3.fromRGB(13, 34, 40),
-        ButtonHovered = Color3.fromRGB(20, 52, 60),
-        ButtonActive  = Color3.fromRGB(28, 70, 80),
-        GroupBoxBg    = Color3.fromRGB(8, 24, 28),
-        WindowBg      = Color3.fromRGB(5, 14, 17),
-    },
-    Hacker = {
-        Accent        = Color3.fromRGB(46, 204, 113),
-        Text          = Color3.fromRGB(235, 255, 242),
-        TextDisabled  = Color3.fromRGB(126, 168, 142),
-        Border        = Color3.fromRGB(170, 240, 195),
-        FrameInactive = Color3.fromRGB(10, 30, 18),
-        FrameActive   = Color3.fromRGB(18, 48, 30),
-        Button        = Color3.fromRGB(13, 36, 22),
-        ButtonHovered = Color3.fromRGB(20, 54, 34),
-        ButtonActive  = Color3.fromRGB(28, 72, 46),
-        GroupBoxBg    = Color3.fromRGB(8, 26, 15),
-        WindowBg      = Color3.fromRGB(5, 15, 9),
-    },
-    Cyberpunk = {
-        Accent        = Color3.fromRGB(255, 40, 160),
-        Text          = Color3.fromRGB(240, 235, 255),
-        TextDisabled  = Color3.fromRGB(150, 120, 185),
-        Border        = Color3.fromRGB(90, 240, 255),
-        FrameInactive = Color3.fromRGB(22, 12, 38),
-        FrameActive   = Color3.fromRGB(40, 20, 64),
-        Button        = Color3.fromRGB(28, 14, 48),
-        ButtonHovered = Color3.fromRGB(46, 22, 74),
-        ButtonActive  = Color3.fromRGB(64, 30, 100),
-        GroupBoxBg    = Color3.fromRGB(16, 8, 28),
-        WindowBg      = Color3.fromRGB(8, 4, 16),
-    },
-    Firework = {
-        Accent        = Color3.fromRGB(255, 170, 60),
-        Text          = Color3.fromRGB(240, 244, 255),
-        TextDisabled  = Color3.fromRGB(140, 150, 180),
-        Border        = Color3.fromRGB(120, 190, 255),
-        FrameInactive = Color3.fromRGB(18, 20, 42),
-        FrameActive   = Color3.fromRGB(30, 34, 66),
-        Button        = Color3.fromRGB(22, 25, 52),
-        ButtonHovered = Color3.fromRGB(36, 40, 78),
-        ButtonActive  = Color3.fromRGB(52, 58, 104),
-        GroupBoxBg    = Color3.fromRGB(12, 14, 32),
-        WindowBg      = Color3.fromRGB(6, 8, 20),
-    },
-}
-
--- Fonts offered by the INTERFACE menu's "Font" drop list (bold is used for titles).
-local function enumFont(name)
-    local ok, f = pcall(function() return Enum.Font[name] end)
-    return ok and f or Enum.Font.GothamMedium
-end
-local FONT_LIST = { "Museo", "Gotham", "Gotham Bold", "Jura", "Code", "Arcade", "Sci-Fi", "Fantasy", "Antique", "Roboto", "Source Sans", "Oswald", "Nunito", "Garamond" }
-local FontOptions = {
-    ["Museo"]       = { regular = Fonts.Museo500, bold = Fonts.Museo900 },
-    ["Gotham"]      = { regular = enumFont("GothamMedium"), bold = enumFont("GothamBold") },
-    ["Gotham Bold"] = { regular = enumFont("GothamBold"), bold = enumFont("GothamBlack") },
-    ["Jura"]        = { regular = enumFont("Jura"), bold = enumFont("Jura") },
-    ["Code"]        = { regular = enumFont("Code"), bold = enumFont("Code") },
-    ["Arcade"]      = { regular = enumFont("Arcade"), bold = enumFont("Arcade") },
-    ["Sci-Fi"]      = { regular = enumFont("SciFi"), bold = enumFont("SciFi") },
-    ["Fantasy"]     = { regular = enumFont("Fantasy"), bold = enumFont("Fantasy") },
-    ["Antique"]     = { regular = enumFont("Antique"), bold = enumFont("Antique") },
-    ["Roboto"]      = { regular = enumFont("Roboto"), bold = enumFont("RobotoCondensed") },
-    ["Source Sans"] = { regular = enumFont("SourceSans"), bold = enumFont("SourceSansBold") },
-    ["Oswald"]      = { regular = enumFont("Oswald"), bold = enumFont("Oswald") },
-    ["Nunito"]      = { regular = enumFont("Nunito"), bold = enumFont("Nunito") },
-    ["Garamond"]    = { regular = enumFont("Garamond"), bold = enumFont("Garamond") },
-}
-
-local function applyFont(obj, font)
-    if not (obj and font) then return end
-    if typeof(font) == "Font" then obj.FontFace = font else obj.Font = font end
-end
-local function colorKey(c)
-    return math.floor(c.R * 255 + 0.5) .. "_" .. math.floor(c.G * 255 + 0.5) .. "_" .. math.floor(c.B * 255 + 0.5)
-end
-
-local function New(class, props, children)
-    local o = Instance.new(class)
-    for k, v in pairs(props or {}) do
-        if k == "Font" and typeof(v) == "Font" then
-            o.FontFace = v
-        elseif k ~= "Parent" then
-            o[k] = v
-        end
-    end
-    for _, c in ipairs(children or {}) do c.Parent = o end
-    if props and props.Parent then o.Parent = props.Parent end
-    return o
-end
-
-local function Corner(r) return New("UICorner", { CornerRadius = UDim.new(0, r) }) end
-local function Stroke(color, trans)
-    return New("UIStroke", {
-        Color = color or Theme.Border,
-        Transparency = trans or Theme.BorderTransparency,
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-        Thickness = 1,
-    })
-end
-
-local function Tween(obj, t, props, style, dir)
-    local tw = TweenService:Create(obj, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
-    tw:Play()
-    return tw
-end
-
-local function Label(props)
-    props.BackgroundTransparency = 1
-    props.Font = props.Font or Theme.Font
-    props.TextSize = props.TextSize or Theme.TextSize
-    props.TextColor3 = props.TextColor3 or Theme.Text
-    props.TextXAlignment = props.TextXAlignment or Enum.TextXAlignment.Left
-    return New("TextLabel", props)
-end
-
-local function Icon(id, size, color, props)
-    props = props or {}
-    props.BackgroundTransparency = 1
-    props.Image = id or ""
-    props.ImageColor3 = color or Theme.Accent
-    props.Size = UDim2.fromOffset(size, size)
-    props.ScaleType = Enum.ScaleType.Fit
-    return New("ImageLabel", props)
-end
-
-local function GetParentGui()
-    local ok, hui = pcall(function() return gethui and gethui() end)
-    if ok and hui then return hui end
-    local ok2, core = pcall(function() return game:GetService("CoreGui") end)
-    if ok2 and core then
-        local test = pcall(function() local f = Instance.new("Folder"); f.Parent = core; f:Destroy() end)
-        if test then return core end
-    end
-    return LocalPlayer:WaitForChild("PlayerGui")
-end
-
-local Library = { Flags = {}, Icons = Icons, Theme = Theme, ToggleKey = Enum.KeyCode.Insert }
-Library.__index = Library
-
-function Library:CreateWindow(cfg)
-    cfg = cfg or {}
-    local Window = { Tabs = {}, CurrentTab = nil }
-
-    local gui = New("ScreenGui", {
-        Name = "NeverloseUI",
-        ResetOnSpawn = false,
-        ZIndexBehavior = Enum.ZIndexBehavior.Global,
-        IgnoreGuiInset = true,
-        Parent = GetParentGui(),
-    })
-    Window.Gui = gui
-
-    local WIDTH, HEIGHT = 860, 500
-    local CONTENT_W = WIDTH - 94
-    local COL_W = math.floor((CONTENT_W - 8) / 2)
-
-    local main = New("CanvasGroup", {
-        Name = "Main",
-        Size = UDim2.fromOffset(WIDTH, HEIGHT),
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5),
-        BackgroundTransparency = 1,
-        Visible = false,
-        Parent = gui,
-    })
-    Window.Main = main
-
-    local uiScale = New("UIScale", { Scale = 1, Parent = main })
-
-    local menuOpen, baseScale, menuAnimating = false, 1, false
-    local userScale, dpiScale = 1, 1
-    local function effScale() return baseScale * userScale * dpiScale end
-    local function computeScale()
-        local cam = workspace.CurrentCamera
-        local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
-        return math.clamp(math.min((vp.X - 24) / WIDTH, (vp.Y - 24) / HEIGHT), 0.4, 1)
-    end
-    local function fitToScreen()
-        baseScale = computeScale()
-        if menuOpen and not menuAnimating then uiScale.Scale = effScale() end
-    end
-    local function setMenu(open)
-        if menuOpen == open then return end
-        menuOpen = open
-        menuAnimating = true
-        if open then
-            baseScale = computeScale()
-            main.Visible = true
-            main.GroupTransparency = 1
-            uiScale.Scale = effScale() * 0.85
-            Tween(main, .6, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-            Tween(uiScale, .72, { Scale = effScale() }, Enum.EasingStyle.Back).Completed:Connect(function()
-                menuAnimating = false
-            end)
-        else
-            Tween(main, .28, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            Tween(uiScale, .34, { Scale = effScale() * 0.85 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In).Completed:Connect(function()
-                if not menuOpen then main.Visible = false; main.GroupTransparency = 0 end
-                menuAnimating = false
-            end)
-        end
-    end
-    Window.SetMenu = setMenu
-    fitToScreen()
-    uiScale.Scale = effScale()
-    local camera = workspace.CurrentCamera
-    if camera then camera:GetPropertyChangedSignal("ViewportSize"):Connect(fitToScreen) end
-
-    -- Menu scale (slider) and DPI scale (drop list) both resize the whole window
-    local function applyScale()
-        if menuOpen and not menuAnimating then Tween(uiScale, .25, { Scale = effScale() }, Enum.EasingStyle.Quint) end
-    end
-    function Window:SetMenuScale(pct) userScale = (tonumber(pct) or 100) / 100; applyScale() end
-    function Window:SetDpiScale(pct) dpiScale = (tonumber(pct) or 100) / 100; applyScale() end
-
-    -- Themed toast alerts (compact pills that slide in from the right, then fade out)
-    local toastHolder = New("Frame", {
-        Name = "Toasts", AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, -18, 1, -18),
-        Size = UDim2.fromOffset(196, 320), BackgroundTransparency = 1, ZIndex = 50, Parent = gui,
-    }, {
-        New("UIListLayout", {
-            Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder,
-            HorizontalAlignment = Enum.HorizontalAlignment.Right,
-            VerticalAlignment = Enum.VerticalAlignment.Bottom,
-        }),
-    })
-    local toastOrder = 0
-    function Window:Notify(text, titleTxt)
-        toastOrder += 1
-        local wrap = New("Frame", {
-            Size = UDim2.fromOffset(196, 38), BackgroundTransparency = 1,
-            LayoutOrder = toastOrder, ZIndex = 50, Parent = toastHolder,
-        })
-        local card = New("CanvasGroup", {
-            Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(46, 0),
-            BackgroundColor3 = Theme.Button, GroupTransparency = 1, ZIndex = 50, Parent = wrap,
-        }, { Corner(19), Stroke(Theme.Accent, 0.4) })
-        local badge = New("Frame", {
-            Size = UDim2.fromOffset(24, 24), Position = UDim2.fromOffset(7, 7),
-            BackgroundColor3 = Theme.Accent, ZIndex = 51, Parent = card,
-        }, { Corner(100) })
-        Icon(Icons.crown, 12, Theme.Button, {
-            AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), ZIndex = 52, Parent = badge })
-        Label({ Text = titleTxt or "Enabled", Font = Theme.FontBold, TextSize = 13, TextColor3 = Theme.Text,
-            Size = UDim2.new(1, -40, 0, 14), Position = UDim2.fromOffset(37, 5), ZIndex = 51, Parent = card })
-        Label({ Text = text, Font = Theme.Font, TextSize = 11, TextColor3 = Theme.TextDisabled,
-            Size = UDim2.new(1, -40, 0, 13), Position = UDim2.fromOffset(37, 20), ZIndex = 51, Parent = card })
-        local pop = New("UIScale", { Scale = 0.7, Parent = card })
-        Tween(pop, .4, { Scale = 1 }, Enum.EasingStyle.Back)
-        Tween(card, .3, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-        Tween(card, .4, { Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Back)
-        task.delay(2.6, function()
-            if not card.Parent then return end
-            Tween(card, .3, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            Tween(card, .3, { Position = UDim2.fromOffset(46, 0) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            task.wait(.34)
-            wrap:Destroy()
-        end)
-    end
-
-    -- Custom crown cursor that follows the mouse / touch (toggled from the MENU settings)
-    local crownCursor = New("ImageLabel", {
-        Name = "CrownCursor", Size = UDim2.fromOffset(30, 30), AnchorPoint = Vector2.new(0.5, 0.5),
-        BackgroundTransparency = 1, Image = Icons.crown, ImageColor3 = Theme.Accent,
-        Visible = false, ZIndex = 150, Parent = gui,
-    })
-    New("UIStroke", { Color = Theme.Accent, Transparency = 0.35, Thickness = 2, Parent = crownCursor })
-    local cursorActive = false
-    function Window:SetCrownCursor(on)
-        cursorActive = on and true or false
-        crownCursor.Visible = cursorActive
-        crownCursor.ImageColor3 = Theme.Accent
-        pcall(function() UserInputService.MouseIconEnabled = not cursorActive end)
-    end
-    -- input.Position is measured from the topbar, but this ScreenGui ignores the GUI
-    -- inset (its origin is the true top-left of the screen), so add the inset back to
-    -- line the cursor up exactly with the mouse / touch point.
-    local GuiService = game:GetService("GuiService")
-    local function placeCrownCursor(p)
-        local inset = GuiService:GetGuiInset()
-        crownCursor.Position = UDim2.fromOffset(p.X + inset.X, p.Y + inset.Y)
-    end
-    UserInputService.InputChanged:Connect(function(input)
-        if not cursorActive then return end
-        local it = input.UserInputType
-        if it == Enum.UserInputType.MouseMovement or it == Enum.UserInputType.Touch then
-            placeCrownCursor(input.Position)
-        end
-    end)
-    UserInputService.InputBegan:Connect(function(input)
-        if not cursorActive then return end
-        local it = input.UserInputType
-        if it == Enum.UserInputType.Touch or it == Enum.UserInputType.MouseButton1 then
-            placeCrownCursor(input.Position)
-        end
-    end)
-
-    local CORNER = 30
-    local function Panel(x, y, w, h, ox, oy, ew, eh, alpha, radius)
-        local clip = New("Frame", {
-            Size = UDim2.fromOffset(w, h), Position = UDim2.fromOffset(x, y),
-            BackgroundTransparency = 1, ClipsDescendants = true, BorderSizePixel = 0, Parent = main,
-        })
-        local bg = New("Frame", {
-            Size = UDim2.fromOffset(w + ew, h + eh), Position = UDim2.fromOffset(ox, oy),
-            BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = alpha, BorderSizePixel = 0, Parent = clip,
-        }, { Corner(radius or CORNER) })
-        return clip, bg
-    end
-
-    -- Entire menu drawn as one rounded panel (more curved corners)
-    local _, menuBg = Panel(0, 0, WIDTH, HEIGHT, 0, 0, 0, 0, 0.06, CORNER)
-    local menuStroke = New("UIStroke", {
-        Color = Theme.Accent, Transparency = 0.82, Thickness = 2,
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = menuBg,
-    })
-    -- Edge lightning: a bright band that chases around a rounded border (themed live)
-    local themeGlows = {}
-    local function glowSequence(accent)
-        return ColorSequence.new({
-            ColorSequenceKeypoint.new(0.00, accent),
-            ColorSequenceKeypoint.new(0.42, accent),
-            ColorSequenceKeypoint.new(0.50, accent:Lerp(Color3.new(1, 1, 1), 0.75)),
-            ColorSequenceKeypoint.new(0.58, accent),
-            ColorSequenceKeypoint.new(1.00, accent),
-        })
-    end
-    local function makeGlow(stroke)
-        local g = New("UIGradient", {
-            Rotation = 0,
-            Color = glowSequence(Theme.Accent),
-            Transparency = NumberSequence.new({
-                NumberSequenceKeypoint.new(0.00, 0.7),
-                NumberSequenceKeypoint.new(0.42, 0.7),
-                NumberSequenceKeypoint.new(0.50, 0.0),
-                NumberSequenceKeypoint.new(0.58, 0.7),
-                NumberSequenceKeypoint.new(1.00, 0.7),
-            }),
-            Parent = stroke,
-        })
-        table.insert(themeGlows, g)
-        return g
-    end
-    makeGlow(menuStroke)
-
-    -- Liquid effect: the panel's rounded edges slowly morph like a soft blob
-    do
-        local menuCorner = menuBg:FindFirstChildOfClass("UICorner")
-        if menuCorner then
-            task.spawn(function()
-                local t = 0
-                while menuBg.Parent do
-                    t += task.wait(0.04)
-                    local w = (math.sin(t * 0.85) + 1) * 0.5
-                    menuCorner.CornerRadius = UDim.new(0, 24 + w * 14)
-                end
-            end)
-        end
-    end
-
-    local currentTheme = "Crimson"
-
-    -- Swap the whole palette live (rebuilds colours on every existing element)
-    local function recolorInstance(inst, map)
-        if inst:IsA("GuiObject") then
-            local bg = map[colorKey(inst.BackgroundColor3)]; if bg then inst.BackgroundColor3 = bg end
-        end
-        if inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox") then
-            local tc = map[colorKey(inst.TextColor3)]; if tc then inst.TextColor3 = tc end
-        end
-        if inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
-            local ic = map[colorKey(inst.ImageColor3)]; if ic then inst.ImageColor3 = ic end
-        end
-        if inst:IsA("TextBox") then
-            local pc = map[colorKey(inst.PlaceholderColor3)]; if pc then inst.PlaceholderColor3 = pc end
-        end
-        if inst:IsA("ScrollingFrame") then
-            local sc = map[colorKey(inst.ScrollBarImageColor3)]; if sc then inst.ScrollBarImageColor3 = sc end
-        end
-        if inst:IsA("UIStroke") then
-            local c = map[colorKey(inst.Color)]; if c then inst.Color = c end
-        end
-    end
-
-    function Window:SetTheme(name)
-        local t = Themes[name]
-        if not t then return end
-        currentTheme = name
-        local map = {}
-        for _, k in ipairs(THEME_COLOR_KEYS) do
-            local oldC, newC = Theme[k], t[k]
-            if typeof(oldC) == "Color3" and typeof(newC) == "Color3" then
-                local kk = colorKey(oldC)
-                if map[kk] == nil then map[kk] = newC end
-            end
-        end
-        for _, k in ipairs(THEME_COLOR_KEYS) do
-            if t[k] then Theme[k] = t[k] end
-        end
-        for _, g in ipairs(themeGlows) do g.Color = glowSequence(Theme.Accent) end
-        for _, d in ipairs(gui:GetDescendants()) do recolorInstance(d, map) end
-        -- The Cyberpunk theme uses the Sci-Fi font
-        if name == "Cyberpunk" and Window.SetFont then Window:SetFont("Sci-Fi") end
-    end
-    Window.Themes = Themes
-
-    -- Tabs sit in their own rounded bubble, spaced out vertically.
-    -- A profile bubble sits at the very top of the tab column, above the tabs.
-    local RAIL_X, RAIL_W, RAIL_H = 6, 64, HEIGHT - 72
-    local PROFILE_SIZE = 54
-    local tabBubbleStroke = Stroke(Theme.Border, 0.85)
-    local tabBubble = New("Frame", {
-        Size = UDim2.fromOffset(RAIL_W, RAIL_H), Position = UDim2.fromOffset(RAIL_X, 60),
-        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.16, Parent = main,
-    }, { Corner(28), tabBubbleStroke })
-    makeGlow(tabBubbleStroke)
-
-    -- Profile picture in its own circular bubble, above the tab bubble
-    local profileStroke = Stroke(Theme.Accent, 0.55)
-    local profileBubble = New("Frame", {
-        Size = UDim2.fromOffset(PROFILE_SIZE, PROFILE_SIZE),
-        Position = UDim2.fromOffset(RAIL_X + (RAIL_W - PROFILE_SIZE) / 2, 4),
-        BackgroundColor3 = Theme.Button, Parent = main,
-    }, { Corner(100), profileStroke })
-    makeGlow(profileStroke)
-    local avatarImg = cfg.Avatar or Icons.avatar
-    local profilePic = New("ImageLabel", {
-        Size = UDim2.fromOffset(PROFILE_SIZE - 12, PROFILE_SIZE - 12), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Theme.FrameActive, Image = avatarImg, Parent = profileBubble,
-    }, { Corner(100), Stroke(Theme.Accent, 0.4) })
-    if avatarImg == "rbxassetid://0" then
-        pcall(function()
-            profilePic.Image = Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size48x48)
-        end)
-    end
-
-    -- Pulsing glow around the tab bubble
-    task.spawn(function()
-        local clock = 0
-        while tabBubble.Parent do
-            clock += task.wait(0.03)
-            local wave = (math.sin(clock * 2.2) + 1) * 0.5
-            tabBubbleStroke.Transparency = 0.4 + (1 - wave) * 0.5
-            tabBubbleStroke.Thickness = 1 + wave * 1.5
-            tabBubble.BackgroundTransparency = 0.16 - wave * 0.08
-        end
-    end)
-
-    -- Faint divider under the header
-    New("Frame", { Size = UDim2.fromOffset(WIDTH - 94, 1), Position = UDim2.fromOffset(80, 62), BackgroundColor3 = Theme.Border, BackgroundTransparency = 0.92, BorderSizePixel = 0, Parent = main })
-
-    local title = cfg.Title or "URIEL"
-
-    -- Title inside a bubble (top-left); the profile picture now lives in the tab column
-    local titleStroke = Stroke(Theme.Accent, 0.55)
-    local bubble = New("Frame", {
-        Size = UDim2.fromOffset(112, 42), Position = UDim2.fromOffset(80, 12),
-        BackgroundColor3 = Theme.Button, Parent = main,
-    }, { Corner(28), titleStroke })
-    local titleLabel = Label({ Text = title, Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
-        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -42, 1, 0), Position = UDim2.fromOffset(34, 0), Parent = bubble })
-    Icon(Icons.crown, 18, Theme.Accent, {
-        AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 12, 0.5, 0), Parent = bubble })
-
-    -- Travels the edge-lightning band around every themed border
-    task.spawn(function()
-        local clock = 0
-        while main.Parent do
-            clock += task.wait(0.03)
-            local rot = (clock * 120) % 360
-            for _, g in ipairs(themeGlows) do g.Rotation = rot end
-        end
-    end)
-
-    -- Shows only the tab the user is currently on (in its own bubble)
-    local tabTitleStroke = Stroke(Theme.Accent, 0.55)
-    local tabTitleBubble = New("Frame", {
-        Size = UDim2.fromOffset(168, 42), Position = UDim2.fromOffset(196, 12),
-        BackgroundColor3 = Theme.Button, Parent = main,
-    }, { Corner(28), tabTitleStroke })
-    local tabTitle = Label({ Text = "", Font = Theme.FontBold, TextSize = 20, TextColor3 = Theme.Text,
-        TextXAlignment = Enum.TextXAlignment.Left, Size = UDim2.new(1, -28, 1, 0), Position = UDim2.fromOffset(16, 0), Parent = tabTitleBubble })
-
-    -- Search bar for the current tab (bigger, with a breathing glow)
-    local searchStroke = Stroke()
-    local searchFrame = New("Frame", {
-        Size = UDim2.fromOffset(340, 42), Position = UDim2.fromOffset(WIDTH - 404, 12),
-        BackgroundColor3 = Theme.FrameInactive, Parent = main,
-    }, { Corner(28), searchStroke })
-    New("Frame", { Size = UDim2.fromOffset(13, 13), Position = UDim2.fromOffset(15, 15),
-        BackgroundTransparency = 1, Parent = searchFrame }, { Corner(100), Stroke(Theme.TextDisabled, 0.2) })
-    New("Frame", { Size = UDim2.fromOffset(9, 2), Position = UDim2.fromOffset(25, 26), Rotation = 45,
-        BackgroundColor3 = Theme.TextDisabled, BorderSizePixel = 0, Parent = searchFrame }, { Corner(1) })
-    local searchInput = New("TextBox", {
-        Size = UDim2.new(1, -54, 1, 0), Position = UDim2.fromOffset(42, 0), BackgroundTransparency = 1,
-        Text = "", PlaceholderText = "Search...", ClearTextOnFocus = false,
-        Font = Theme.Font, TextSize = 17, TextColor3 = Theme.Text, PlaceholderColor3 = Theme.TextDisabled,
-        TextXAlignment = Enum.TextXAlignment.Left, Parent = searchFrame,
-    })
-    task.spawn(function()
-        local clock = 0
-        while searchFrame.Parent do
-            clock += task.wait(0.03)
-            if not searchInput:IsFocused() then
-                local wave = (math.sin(clock * 2.4) + 1) * 0.5
-                searchStroke.Transparency = 0.55 + (1 - wave) * 0.4
-                searchStroke.Thickness = 1 + wave * 1.5
-            end
-        end
-    end)
-    searchFrame.MouseEnter:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive:Lerp(Theme.FrameActive, .5) }, Enum.EasingStyle.Quint) end)
-    searchFrame.MouseLeave:Connect(function() if not searchInput:IsFocused() then Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end end)
-    searchInput.Focused:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameActive }, Enum.EasingStyle.Quint) end)
-    searchInput.FocusLost:Connect(function() Tween(searchFrame, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end)
-
-    -- Swap the whole font live (driven by the "Font" drop list in the INTERFACE menu)
-    function Window:SetFont(name)
-        local opt = FontOptions[name]
-        if not opt then return end
-        local reg, bold = opt.regular, opt.bold or opt.regular
-        if reg then Theme.Font = reg end
-        if bold then Theme.FontBold = bold end
-        for _, d in ipairs(gui:GetDescendants()) do
-            if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then applyFont(d, reg) end
-        end
-        applyFont(titleLabel, bold)
-        applyFont(tabTitle, bold)
-        applyFont(searchInput, reg)
-    end
-
-    Window.Searchables = {}
-    Window.SearchQuery = ""
-    Window.Elements = {}
-    local function runSearch()
-        local q = (Window.SearchQuery or ""):lower()
-        local page = Window.CurrentTab and Window.CurrentTab.Current and Window.CurrentTab.Current.Page
-        for _, e in ipairs(Window.Searchables) do
-            if e.page == page then
-                e.obj.Visible = (q == "" or string.find(e.text, q, 1, true) ~= nil)
-            end
-        end
-    end
-    Window.Search = runSearch
-    searchInput:GetPropertyChangedSignal("Text"):Connect(function()
-        Window.SearchQuery = searchInput.Text
-        runSearch()
-    end)
-
-    local tabLayout = New("UIListLayout", {
-        Padding = UDim.new(0, 12), SortOrder = Enum.SortOrder.LayoutOrder,
-        HorizontalAlignment = Enum.HorizontalAlignment.Center,
-        VerticalAlignment = Enum.VerticalAlignment.Center,
-    })
-    local tabPad = New("UIPadding", { PaddingTop = UDim.new(0, 8), PaddingBottom = UDim.new(0, 8) })
-    local tabList = New("Frame", {
-        Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = tabBubble,
-    }, { tabLayout, tabPad })
-    local order = 0
-    local function nextOrder() order += 1 return order end
-
-    -- Distribute every rail entry evenly so each gap (top edge, between items,
-    -- bottom edge) is identical and the column always fits inside the bubble.
-    local railHeights = {}
-    local function layoutRail()
-        local n = #railHeights
-        if n == 0 then return end
-        local total = 0
-        for _, h in ipairs(railHeights) do total += h end
-        local gap = math.max(0, (RAIL_H - total) / (n + 1))
-        tabLayout.Padding = UDim.new(0, gap)
-        tabPad.PaddingTop = UDim.new(0, gap)
-        tabPad.PaddingBottom = UDim.new(0, gap)
-    end
-
-    -- Live pulsing-ring animation for the circular tab buttons
-    task.spawn(function()
-        local clock = 0
-        while tabList.Parent do
-            clock += task.wait(0.03)
-            local wave = (math.sin(clock * 2.6) + 1) * 0.5
-            for _, t in ipairs(Window.Tabs) do
-                if t.Ring then
-                    if Window.CurrentTab == t then
-                        t.Ring.Transparency = 0.1 + (1 - wave) * 0.5
-                        t.Ring.Thickness = 1.5 + wave * 1.5
-                    else
-                        t.Ring.Transparency = 0.75 + wave * 0.15
-                        t.Ring.Thickness = 1.5
-                    end
-                end
-            end
-        end
-    end)
-
-    -- "Firework" theme overlay: colourful bursts pop across the menu
-    local fxLayer = New("Frame", {
-        Name = "Fireworks", Size = UDim2.fromScale(1, 1),
-        BackgroundTransparency = 1, ClipsDescendants = true, Visible = false, ZIndex = 24, Parent = main,
-    })
-
-    local function spawnFirework()
-        local px = math.random(80, WIDTH - 80)
-        local py = math.random(90, HEIGHT - 90)
-        local baseHue = math.random()
-        local count = 20
-        for i = 1, count do
-            local ang = (i / count) * math.pi * 2
-            local color = Color3.fromHSV((baseHue + (i / count) * 0.3) % 1, 0.85, 1)
-            local spark = New("Frame", {
-                Size = UDim2.fromOffset(30, 30), AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.fromOffset(px, py), BackgroundColor3 = color,
-                BorderSizePixel = 0, Parent = fxLayer,
-            }, { Corner(100), Stroke(color, 0.3) })
-            local dist = 160 + math.random(0, 90)
-            Tween(spark, 1.05, {
-                Position = UDim2.fromOffset(px + math.cos(ang) * dist, py + math.sin(ang) * dist),
-                BackgroundTransparency = 1, Size = UDim2.fromOffset(9, 9),
-            }, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-            task.delay(1.25, function() if spark.Parent then spark:Destroy() end end)
-        end
-    end
-
-    task.spawn(function()
-        while gui.Parent do
-            if currentTheme == "Firework" then
-                fxLayer.Visible = true
-                spawnFirework()
-                task.wait(math.random(70, 130) / 100)
-            else
-                fxLayer.Visible = false
-                task.wait(0.3)
-            end
-        end
-    end)
-
-    -- "Hacker" theme only: scramble the text (and tab icons) every 3 seconds
-    local function binaryLike(s)
-        local out = {}
-        for i = 1, #s do
-            local ch = string.sub(s, i, i)
-            out[i] = (ch == " ") and " " or tostring(math.random(0, 1))
-        end
-        return table.concat(out)
-    end
-    task.spawn(function()
-        while gui.Parent do
-            task.wait(3)
-            if currentTheme == "Hacker" then
-                local targets = {}
-                for _, d in ipairs(gui:GetDescendants()) do
-                    if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
-                        table.insert(targets, { obj = d, pos = d.Position, trans = d.TextTransparency, text = d.Text, isBox = d:IsA("TextBox") })
-                    end
-                end
-                local icons = {}
-                for _, t in ipairs(Window.Tabs) do
-                    if t.IconLbl then
-                        table.insert(icons, { obj = t.IconLbl, pos = t.IconLbl.Position, trans = t.IconLbl.ImageTransparency, color = t.IconLbl.ImageColor3 })
-                    end
-                end
-                for i = 1, 6 do
-                    for _, e in ipairs(targets) do
-                        e.obj.Position = e.pos + UDim2.fromOffset(math.random(-2, 2), math.random(-1, 1))
-                        e.obj.TextTransparency = (i % 2 == 0) and 0.45 or 0
-                        if not e.isBox then
-                            e.obj.Text = binaryLike(e.text)
-                        end
-                    end
-                    for _, e in ipairs(icons) do
-                        e.obj.Position = e.pos + UDim2.fromOffset(math.random(-3, 3), math.random(-3, 3))
-                        e.obj.ImageTransparency = (i % 2 == 0) and 0.5 or 0
-                        e.obj.ImageColor3 = (i % 2 == 0) and Color3.new(1, 1, 1) or e.color
-                    end
-                    task.wait(0.03)
-                end
-                for _, e in ipairs(targets) do
-                    e.obj.Position = e.pos
-                    e.obj.TextTransparency = e.trans
-                    if not e.isBox then
-                        e.obj.Text = e.text
-                    end
-                end
-                for _, e in ipairs(icons) do
-                    e.obj.Position = e.pos
-                    e.obj.ImageTransparency = e.trans
-                    e.obj.ImageColor3 = e.color
-                end
-            elseif currentTheme == "Cyberpunk" then
-                -- Pixelated pulse: the text jumps in chunky, whole-pixel steps
-                local targets = {}
-                for _, d in ipairs(gui:GetDescendants()) do
-                    if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
-                        table.insert(targets, { obj = d, pos = d.Position, size = d.TextSize })
-                    end
-                end
-                local steps = { 2, 4, 3, 1, 4, 2, 0 }
-                for _, off in ipairs(steps) do
-                    for _, e in ipairs(targets) do
-                        if e.obj.Parent then
-                            e.obj.TextSize = e.size + off
-                            e.obj.Position = e.pos + UDim2.fromOffset(math.random(-2, 2) * 2, math.random(-1, 1) * 2)
-                        end
-                    end
-                    task.wait(0.05)
-                end
-                for _, e in ipairs(targets) do
-                    if e.obj.Parent then
-                        e.obj.TextSize = e.size
-                        e.obj.Position = e.pos
-                    end
-                end
-            end
-        end
-    end)
-
-    local subHolder = New("Frame", { Size = UDim2.fromOffset(WIDTH - 94, 26), Position = UDim2.fromOffset(80, 74), BackgroundTransparency = 1, Parent = main })
-
-    local pageHolder = New("Frame", {
-        Size = UDim2.fromOffset(WIDTH - 94, 377), Position = UDim2.fromOffset(80, 108),
-        BackgroundTransparency = 1, ClipsDescendants = true, Parent = main,
-    })
-    local fade = New("CanvasGroup", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = pageHolder })
-
-    local function animatePage()
-        fade.GroupTransparency = 1
-        pageHolder.Position = UDim2.fromOffset(80, 116)
-        Tween(fade, 0.42, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-        Tween(pageHolder, 0.42, { Position = UDim2.fromOffset(80, 108) }, Enum.EasingStyle.Quint)
-    end
-    Window.Animate = animatePage
-
-    do
-        local dragging, dragStart, startPos
-        -- Header drag handle (kept clear of the search box so typing still works)
-        local dragArea = New("Frame", { Size = UDim2.fromOffset(WIDTH - 408, 56), BackgroundTransparency = 1, Parent = main })
-        local function begin(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                dragging, dragStart, startPos = true, input.Position, main.Position
-                input.Changed:Connect(function() if input.UserInputState == Enum.UserInputState.End then dragging = false end end)
-            end
-        end
-        dragArea.InputBegan:Connect(begin)
-
-        -- Move handle sitting just to the right of the search bar (drag here to move the script)
-        local moveHandle = New("TextButton", {
-            Name = "MoveHandle", Size = UDim2.fromOffset(42, 42), Position = UDim2.fromOffset(WIDTH - 56, 12),
-            BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = main,
-        }, { Corner(14), Stroke() })
-        local moveGlyph = New("Frame", { Size = UDim2.fromOffset(26, 26), AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.fromScale(0.5, 0.5), BackgroundTransparency = 1, Parent = moveHandle })
-        for _, d in ipairs({ { 0, -9, 0 }, { 9, 0, 90 }, { 0, 9, 180 }, { -9, 0, 270 } }) do
-            Label({ Text = "▲", TextSize = 11, TextColor3 = Theme.Text, TextXAlignment = Enum.TextXAlignment.Center,
-                TextYAlignment = Enum.TextYAlignment.Center, Size = UDim2.fromOffset(12, 12),
-                AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) + UDim2.fromOffset(d[1], d[2]),
-                Rotation = d[3], Parent = moveGlyph })
-        end
-        moveHandle.InputBegan:Connect(begin)
-        moveHandle.MouseEnter:Connect(function() Tween(moveHandle, .2, { BackgroundColor3 = Theme.FrameActive }, Enum.EasingStyle.Quint) end)
-        moveHandle.MouseLeave:Connect(function() Tween(moveHandle, .2, { BackgroundColor3 = Theme.FrameInactive }, Enum.EasingStyle.Quint) end)
-        UserInputService.InputChanged:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                local d = input.Position - dragStart
-                main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-            end
-        end)
-    end
-
-    UserInputService.InputBegan:Connect(function(input, gp)
-        if not gp and input.KeyCode == Library.ToggleKey then
-            setMenu(not menuOpen)
-        end
-    end)
-
-    local toggleBtn = New("TextButton", {
-        Name = "MenuToggle",
-        Size = UDim2.fromOffset(46, 46),
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0, 100, 0, 110),
-        BackgroundColor3 = Theme.Button,
-        AutoButtonColor = false,
-        Text = "",
-        Parent = gui,
-    }, { Corner(100), Stroke(Theme.Accent, 0.35) })
-    Icon(Icons.crown, 24, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = toggleBtn })
-    local tbStroke = toggleBtn:FindFirstChildOfClass("UIStroke")
-    local tbScale = New("UIScale", { Scale = 1, Parent = toggleBtn })
-
-    -- Halo behind the button, used for the touch "glow pulse"
-    local tbGlow = New("Frame", {
-        Name = "Glow", Size = UDim2.fromScale(1, 1), AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Theme.Accent,
-        BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 0, Parent = toggleBtn,
-    }, { Corner(100) })
-
-    local function pulse()
-        tbGlow.Size = UDim2.fromScale(0.85, 0.85)
-        tbGlow.BackgroundTransparency = 0.5
-        Tween(tbGlow, 0.55, { Size = UDim2.fromScale(2.1, 2.1), BackgroundTransparency = 1 }, Enum.EasingStyle.Quint)
-        if tbStroke then
-            tbStroke.Transparency = 0.05
-            tbStroke.Thickness = 2
-            Tween(tbStroke, 0.55, { Transparency = 0.35, Thickness = 1 }, Enum.EasingStyle.Quint)
-        end
-    end
-    toggleBtn.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            pulse()
-        end
-    end)
-
-    -- Idle breathing animation so the button feels alive
-    task.spawn(function()
-        while toggleBtn.Parent do
-            Tween(tbScale, 1.3, { Scale = 1.07 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-            task.wait(1.3)
-            Tween(tbScale, 1.3, { Scale = 1 }, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
-            task.wait(1.3)
-        end
-    end)
-
-    toggleBtn.MouseEnter:Connect(function() Tween(toggleBtn, .15, { BackgroundColor3 = Theme.ButtonHovered }) end)
-    toggleBtn.MouseLeave:Connect(function() Tween(toggleBtn, .15, { BackgroundColor3 = Theme.Button }) end)
-
-    do
-        local dragging, moved, dragStart, startPos
-        toggleBtn.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                dragging, moved, dragStart, startPos = true, false, input.Position, toggleBtn.Position
-                input.Changed:Connect(function()
-                    if input.UserInputState == Enum.UserInputState.End then
-                        dragging = false
-                        if not moved then setMenu(not menuOpen) end
-                    end
-                end)
-            end
-        end)
-        UserInputService.InputChanged:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                local d = input.Position - dragStart
-                if d.Magnitude > 4 then moved = true end
-                if moved then
-                    toggleBtn.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
-                end
-            end
-        end)
-    end
-
-    function Window:AddCategory(name)
-        if order > 0 then
-            New("Frame", { Size = UDim2.fromOffset(RAIL_W, 10), BackgroundTransparency = 1, LayoutOrder = nextOrder(), Parent = tabList })
-            table.insert(railHeights, 10)
-            layoutRail()
-        end
-    end
-
-    function Window:AddTab(name, icon)
-        local Tab = { Subtabs = {}, Current = nil }
-
-        local btn = New("TextButton", {
-            Size = UDim2.fromOffset(40, 40), BackgroundColor3 = Theme.Accent, BackgroundTransparency = 1,
-            AutoButtonColor = false, Text = "", LayoutOrder = nextOrder(), Parent = tabList,
-        }, { Corner(100) })
-        table.insert(railHeights, 40)
-        layoutRail()
-        -- Animated ring that hugs the circular tab symbol
-        local ring = New("UIStroke", {
-            Color = Theme.Accent, Transparency = 0.85, Thickness = 1.5,
-            ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = btn,
-        })
-        local btnScale = New("UIScale", { Scale = 1, Parent = btn })
-        local iconLbl = Icon(icon or "", 20, Theme.Accent, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = btn })
-        btn.MouseEnter:Connect(function()
-            if Window.CurrentTab ~= Tab then Tween(btnScale, .25, { Scale = 1.14 }, Enum.EasingStyle.Back) end
-        end)
-        btn.MouseLeave:Connect(function()
-            Tween(btnScale, .25, { Scale = 1 }, Enum.EasingStyle.Quint)
-        end)
-
-        local subBar = New("Frame", {
-            Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, BackgroundTransparency = 0.12, Visible = false, Parent = subHolder,
-        }, { Corner(13), Stroke(), New("UIListLayout", { FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder }) })
-
-        Tab.Button, Tab.SubBar, Tab.IconLbl, Tab.Scale, Tab.Name, Tab.Ring = btn, subBar, iconLbl, btnScale, name, ring
-
-        local function layoutSubs()
-            local n = #Tab.Subtabs
-            subBar.Visible = n > 0 and Window.CurrentTab == Tab
-            for _, s in ipairs(Tab.Subtabs) do s.Button.Size = UDim2.new(1 / math.max(n, 1), 0, 1, 0) end
-        end
-
-        function Tab:Select()
-            if Window.CurrentTab == Tab then return end
-            for _, t in ipairs(Window.Tabs) do
-                Tween(t.Button, .35, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint)
-                if t.IconLbl then Tween(t.IconLbl, .3, { ImageColor3 = Theme.Accent }, Enum.EasingStyle.Quint) end
-                if t.Scale then Tween(t.Scale, .3, { Scale = 1 }, Enum.EasingStyle.Quint) end
-                t.SubBar.Visible = false
-                for _, s in ipairs(t.Subtabs) do s.Page.Visible = false end
-            end
-            Window.CurrentTab = Tab
-            Tween(btn, .35, { BackgroundTransparency = 0.45 }, Enum.EasingStyle.Quint)
-            Tween(iconLbl, .3, { ImageColor3 = Theme.Text }, Enum.EasingStyle.Quint)
-            btnScale.Scale = 0.88
-            Tween(btnScale, .45, { Scale = 1 }, Enum.EasingStyle.Back)
-            tabTitle.TextTransparency = 1
-            tabTitle.Text = Tab.Name
-            Tween(tabTitle, .35, { TextTransparency = 0 }, Enum.EasingStyle.Quint)
-            layoutSubs()
-            if Tab.Current then Tab.Current.Page.Visible = true elseif Tab.Subtabs[1] then Tab.Subtabs[1]:Select() end
-            animatePage()
-            runSearch()
-        end
-        btn.MouseButton1Click:Connect(function() Tab:Select() end)
-
-        function Tab:AddSubtab(sname)
-            local Sub = {}
-            local sb = New("TextButton", {
-                BackgroundColor3 = Theme.FrameActive, BackgroundTransparency = 1, AutoButtonColor = false,
-                Text = sname, Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled,
-                LayoutOrder = #Tab.Subtabs + 1, Parent = subBar,
-            }, { Corner(13) })
-
-            local page = New("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false, Parent = fade })
-            local function column(x)
-                return New("ScrollingFrame", {
-                    Size = UDim2.fromOffset(COL_W, 377), Position = UDim2.fromOffset(x, 0),
-                    BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
-                    CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = page,
-                }, { New("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }) })
-            end
-            Sub.Left, Sub.Right = column(0), column(COL_W + 8)
-            Sub.Button, Sub.Page = sb, page
-
-            function Sub:Select()
-                for _, s in ipairs(Tab.Subtabs) do
-                    s.Page.Visible = false
-                    Tween(s.Button, .35, { BackgroundTransparency = 1 }, Enum.EasingStyle.Quint)
-                    s.Button.TextColor3 = Theme.TextDisabled
-                end
-                Tab.Current = Sub
-                page.Visible = true
-                Tween(sb, .35, { BackgroundTransparency = 0.2 }, Enum.EasingStyle.Quint)
-                sb.TextColor3 = Theme.Text
-                animatePage()
-                runSearch()
-            end
-            sb.MouseButton1Click:Connect(function() Sub:Select() end)
-
-            function Sub:AddGroup(gname, gicon, side, height)
-                local col = (side == "Right") and Sub.Right or Sub.Left
-                local G = {}
-                local holder = New("Frame", {
-                    Size = UDim2.fromOffset(COL_W, height or 377), BackgroundTransparency = 1,
-                    LayoutOrder = #col:GetChildren(), Parent = col,
-                })
-                local tx = 12
-                if gicon then
-                    Icon(gicon, 12, Theme.Text, { Position = UDim2.fromOffset(12, 2), ImageTransparency = 0.5, Parent = holder })
-                    tx = 28
-                end
-                Label({ Text = gname, TextTransparency = 0.5, Size = UDim2.fromOffset(200, 16), Position = UDim2.fromOffset(tx, 0), Parent = holder })
-                local box = New("Frame", {
-                    Size = UDim2.new(1, 0, 1, -20), Position = UDim2.fromOffset(0, 20),
-                    BackgroundColor3 = Theme.GroupBoxBg, BackgroundTransparency = 0.12, BorderSizePixel = 0, Parent = holder,
-                }, { Corner(14), Stroke() })
-                local list = New("ScrollingFrame", {
-                    Size = UDim2.new(1, -24, 1, -1), Position = UDim2.fromOffset(12, 1),
-                    BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 0,
-                    CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = box,
-                }, {
-                    New("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }),
-                    New("UIPadding", { PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10) }),
-                })
-                local n = 0
-                local function row(h, text)
-                    n += 1
-                    local f = New("Frame", { Size = UDim2.new(1, 0, 0, h), BackgroundTransparency = 1, LayoutOrder = n, Parent = list })
-                    if text and text ~= "" then
-                        table.insert(Window.Searchables, { obj = f, text = string.lower(text), page = page })
-                    end
-                    return f
-                end
-                local function flag(f, v) if f then Library.Flags[f] = v end end
-                local function reg(f, obj) if f then Window.Elements[f] = obj end end
-
-                -- Shared color-picker popup builder (used standalone and inline on rows).
-                local function buildColorPicker(prev, defaultColor, flagName, callback, alphaDefault)
-                    local h, s, v = (defaultColor or Color3.new(1, 1, 1)):ToHSV()
-                    local alpha = alphaDefault or 1
-                    local pop = New("Frame", {
-                        Visible = false, ZIndex = 60, Size = UDim2.fromOffset(180, 214),
-                        BackgroundColor3 = Theme.FrameInactive, Parent = gui,
-                    }, { Corner(4), Stroke() })
-                    local sv = New("ImageButton", {
-                        ZIndex = 61, Size = UDim2.fromOffset(164, 164), Position = UDim2.fromOffset(8, 8),
-                        BackgroundColor3 = Color3.fromHSV(h, 1, 1), AutoButtonColor = false, Image = "", Parent = pop,
-                    }, { Corner(4) })
-                    New("Frame", { ZIndex = 62, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), Parent = sv }, {
-                        Corner(4), New("UIGradient", { Transparency = NumberSequence.new(0, 1) }) })
-                    New("Frame", { ZIndex = 63, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), Parent = sv }, {
-                        Corner(4), New("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(1, 0) }) })
-                    local svKnob = New("Frame", { ZIndex = 64, Size = UDim2.fromOffset(8, 8), AnchorPoint = Vector2.new(.5, .5),
-                        BackgroundTransparency = 1, Parent = sv }, { Corner(4), Stroke(Color3.new(1, 1, 1), 0) })
-
-                    local hue = New("ImageButton", {
-                        ZIndex = 61, Size = UDim2.fromOffset(164, 8), Position = UDim2.fromOffset(8, 178),
-                        BackgroundColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, Image = "", Parent = pop,
-                    }, { Corner(4), New("UIGradient", { Color = ColorSequence.new({
-                        ColorSequenceKeypoint.new(0, Color3.fromHSV(0, 1, 1)), ColorSequenceKeypoint.new(1 / 6, Color3.fromHSV(1 / 6, 1, 1)),
-                        ColorSequenceKeypoint.new(2 / 6, Color3.fromHSV(2 / 6, 1, 1)), ColorSequenceKeypoint.new(3 / 6, Color3.fromHSV(3 / 6, 1, 1)),
-                        ColorSequenceKeypoint.new(4 / 6, Color3.fromHSV(4 / 6, 1, 1)), ColorSequenceKeypoint.new(5 / 6, Color3.fromHSV(5 / 6, 1, 1)),
-                        ColorSequenceKeypoint.new(1, Color3.fromHSV(1, 1, 1)) }) }) })
-                    local hueKnob = New("Frame", { ZIndex = 62, Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(.5, .5),
-                        Position = UDim2.new(h, 0, .5, 0), BackgroundColor3 = Color3.fromHSV(h, 1, 1), Parent = hue }, { Corner(6) })
-
-                    local abar = New("ImageButton", {
-                        ZIndex = 61, Size = UDim2.fromOffset(164, 8), Position = UDim2.fromOffset(8, 196),
-                        BackgroundColor3 = Color3.fromHSV(h, s, v), AutoButtonColor = false, Image = "", Parent = pop,
-                    }, { Corner(3), New("UIGradient", { Transparency = NumberSequence.new(1, 0) }) })
-                    local aKnob = New("Frame", { ZIndex = 62, Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(.5, .5),
-                        Position = UDim2.new(alpha, 0, .5, 0), BackgroundColor3 = Color3.fromHSV(h, s, v), Parent = abar }, { Corner(6) })
-
-                    local obj = {}
-                    local function refresh()
-                        local c = Color3.fromHSV(h, s, v)
-                        prev.BackgroundColor3 = c
-                        sv.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
-                        svKnob.Position = UDim2.fromScale(s, 1 - v)
-                        hueKnob.Position = UDim2.new(h, 0, .5, 0); hueKnob.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
-                        abar.BackgroundColor3 = c; aKnob.Position = UDim2.new(alpha, 0, .5, 0); aKnob.BackgroundColor3 = c
-                        flag(flagName, c)
-                        if callback then task.spawn(callback, c, alpha) end
-                    end
-                    function obj:Set(c, a) h, s, v = c:ToHSV(); alpha = a or alpha; refresh() end
-                    function obj:Get() return Color3.fromHSV(h, s, v), alpha end
-
-                    local mode
-                    local function drag(pos)
-                        if mode == "sv" then
-                            s = math.clamp((pos.X - sv.AbsolutePosition.X) / sv.AbsoluteSize.X, 0, 1)
-                            v = 1 - math.clamp((pos.Y - sv.AbsolutePosition.Y) / sv.AbsoluteSize.Y, 0, 1)
-                        elseif mode == "h" then
-                            h = math.clamp((pos.X - hue.AbsolutePosition.X) / hue.AbsoluteSize.X, 0, 0.999)
-                        elseif mode == "a" then
-                            alpha = math.clamp((pos.X - abar.AbsolutePosition.X) / abar.AbsoluteSize.X, 0, 1)
-                        end
-                        refresh()
-                    end
-                    for el, m in pairs({ [sv] = "sv", [hue] = "h", [abar] = "a" }) do
-                        el.InputBegan:Connect(function(i)
-                            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then mode = m; drag(i.Position) end
-                        end)
-                    end
-                    UserInputService.InputChanged:Connect(function(i)
-                        if mode and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then drag(i.Position) end
-                    end)
-                    UserInputService.InputEnded:Connect(function(i)
-                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then mode = nil end
-                    end)
-                    prev.MouseButton1Click:Connect(function()
-                        pop.Visible = not pop.Visible
-                        local ap = prev.AbsolutePosition
-                        pop.Position = UDim2.fromOffset(ap.X + 24, ap.Y)
-                    end)
-                    UserInputService.InputBegan:Connect(function(i)
-                        if pop.Visible and i.UserInputType == Enum.UserInputType.MouseButton1 then
-                            local m, p, sz = i.Position, pop.AbsolutePosition, pop.AbsoluteSize
-                            local b = prev.AbsolutePosition
-                            local inPop = m.X >= p.X and m.X <= p.X + sz.X and m.Y >= p.Y and m.Y <= p.Y + sz.Y
-                            local inPrev = m.X >= b.X and m.X <= b.X + 16 and m.Y >= b.Y and m.Y <= b.Y + 16
-                            if not inPop and not inPrev then pop.Visible = false end
-                        end
-                    end)
-                    refresh()
-                    reg(flagName, obj)
-                    return obj
-                end
-
-                function G:AddCheckbox(o)
-                    o = type(o) == "string" and { Name = o } or o
-                    local state = o.Default or false
-                    local hasColor = o.ColorFlag ~= nil
-                    local r = row(18, o.Name)
-                    local lbl = Label({ Text = o.Name, Size = UDim2.new(1, hasColor and -70 or -48, 1, 0), TextColor3 = state and Theme.Text or Theme.TextDisabled, Parent = r })
-                    if o.Icon then
-                        Icon(o.Icon, 12, lbl.TextColor3, { Position = UDim2.fromOffset(lbl.TextBounds.X + 4, 3), Parent = r })
-                    end
-                    if hasColor then
-                        local prev = New("TextButton", {
-                            Size = UDim2.fromOffset(16, 16), Position = UDim2.new(1, -60, 0, 1),
-                            BackgroundColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, Text = "", Parent = r,
-                        }, { Corner(8) })
-                        buildColorPicker(prev, o.Color, o.ColorFlag, o.ColorCallback, o.ColorAlpha)
-                    end
-                    local stroke = Stroke()
-                    local sw = New("TextButton", {
-                        Size = UDim2.fromOffset(38, 20), Position = UDim2.new(1, -38, 0, 0),
-                        BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = r,
-                    }, { Corner(10), stroke })
-                    local knob = New("Frame", {
-                        Size = UDim2.fromOffset(16, 16), AnchorPoint = Vector2.new(0.5, 0.5),
-                        Position = UDim2.new(0, 10, 0.5, 0), BackgroundColor3 = Theme.FrameActive, Parent = sw,
-                    }, { Corner(8) })
-                    local knobIcon = Icon(Icons.crown, 10, Theme.TextDisabled, { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Parent = knob })
-                    local obj = {}
-                    function obj:Set(v)
-                        state = v
-                        Tween(sw, .3, { BackgroundColor3 = v and Theme.Accent or Theme.FrameInactive }, Enum.EasingStyle.Quint)
-                        Tween(knob, .3, { Position = UDim2.new(0, v and 28 or 10, 0.5, 0), BackgroundColor3 = v and Theme.Text or Theme.FrameActive }, Enum.EasingStyle.Back)
-                        Tween(knobIcon, .3, { ImageColor3 = v and Theme.Accent or Theme.TextDisabled }, Enum.EasingStyle.Quint)
-                        Tween(stroke, .3, { Color = v and Theme.Accent or Theme.Border, Transparency = v and 0.5 or Theme.BorderTransparency })
-                        lbl.TextColor3 = v and Theme.Text or Theme.TextDisabled
-                        flag(o.Flag, v)
-                        if o.Callback then task.spawn(o.Callback, v) end
-                    end
-                    function obj:Get() return state end
-                    sw.MouseButton1Click:Connect(function()
-                        local nv = not state
-                        obj:Set(nv)
-                        if nv and Window.Notify and o.Notify ~= false then Window:Notify(o.Name, "Enabled") end
-                    end)
-                    if state then
-                        sw.BackgroundColor3 = Theme.Accent
-                        knob.Position = UDim2.new(0, 28, 0.5, 0); knob.BackgroundColor3 = Theme.Text
-                        knobIcon.ImageColor3 = Theme.Accent
-                        stroke.Color = Theme.Accent; stroke.Transparency = 0.5
-                    end
-                    flag(o.Flag, state)
-                    reg(o.Flag, obj)
-                    return obj
-                end
-
-                function G:AddSlider(o)
-                    local min, max = o.Min or 0, o.Max or 100
-                    local val = math.clamp(o.Default or min, min, max)
-                    local suffix = o.Suffix or ""
-                    local r = row(16, o.Name)
-                    Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
-                    local bar = New("TextButton", {
-                        Size = UDim2.fromOffset(92, 4), Position = UDim2.new(1, -130, 0, 6),
-                        BackgroundColor3 = Theme.FrameActive, AutoButtonColor = false, Text = "", Parent = r,
-                    }, { Corner(5) })
-                    local fillGlow = Stroke(Theme.Accent, 0.55); fillGlow.Thickness = 3
-                    local fill = New("Frame", { Size = UDim2.new(0, 0, 1, 0), BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, ClipsDescendants = true, Parent = bar }, { Corner(5), fillGlow })
-                    -- Liquid wave: a soft highlight band that flows across the filled portion.
-                    local wave = New("Frame", {
-                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0,
-                        ZIndex = 2, Parent = fill,
-                    }, { Corner(5) })
-                    local waveGrad = New("UIGradient", {
-                        Color = ColorSequence.new(Color3.new(1, 1, 1)),
-                        Transparency = NumberSequence.new({
-                            NumberSequenceKeypoint.new(0, 1),
-                            NumberSequenceKeypoint.new(0.25, 0.55),
-                            NumberSequenceKeypoint.new(0.5, 0.85),
-                            NumberSequenceKeypoint.new(0.75, 0.55),
-                            NumberSequenceKeypoint.new(1, 1),
-                        }),
-                        Offset = Vector2.new(-1, 0), Parent = wave,
-                    })
-                    TweenService:Create(waveGrad,
-                        TweenInfo.new(1.8, Enum.EasingStyle.Linear, Enum.EasingDirection.InOut, -1, false),
-                        { Offset = Vector2.new(1, 0) }):Play()
-                    New("Frame", {
-                        Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 0, 0),
-                        BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.55, BorderSizePixel = 0,
-                        ZIndex = 3, Parent = fill,
-                    })
-                    local grabGlow = Stroke(Theme.Accent, 0.35); grabGlow.Thickness = 3
-                    local grab = New("Frame", {
-                        Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0, -2, 0.5, 0),
-                        BackgroundColor3 = Theme.Accent, Parent = bar,
-                    }, { Corner(6), grabGlow })
-                    -- Soft halo that travels with the knob for a glowing look
-                    New("Frame", {
-                        Size = UDim2.fromScale(2.1, 2.1), AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-                        BackgroundColor3 = Theme.Accent, BackgroundTransparency = 0.78, BorderSizePixel = 0, ZIndex = 0, Parent = grab,
-                    }, { Corner(100) })
-                    local box = New("Frame", {
-                        Size = UDim2.fromOffset(30, 17), Position = UDim2.new(1, -30, 0, 1),
-                        BackgroundColor3 = Theme.FrameInactive, Parent = r,
-                    }, { Corner(8), Stroke() })
-                    local vt = Label({ Text = "", TextSize = 13, TextXAlignment = Enum.TextXAlignment.Center, Size = UDim2.fromScale(1, 1), Parent = box })
-                    local obj = {}
-                    function obj:Set(v, instant)
-                        v = math.clamp(v, min, max)
-                        if not o.Decimals then v = math.floor(v + 0.5) else v = math.floor(v * 10 ^ o.Decimals + .5) / 10 ^ o.Decimals end
-                        val = v
-                        local p = (v - min) / (max - min)
-                        local t = instant and 0 or .12
-                        Tween(fill, t, { Size = UDim2.new(p, 0, 1, 0) })
-                        Tween(grab, t, { Position = UDim2.new(p, -2, 0.5, 0) })
-                        vt.Text = tostring(v) .. suffix
-                        flag(o.Flag, v)
-                        if o.Callback then task.spawn(o.Callback, v) end
-                    end
-                    function obj:Get() return val end
-                    local sliding = false
-                    local function update(x) obj:Set(min + (max - min) * math.clamp((x - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)) end
-                    bar.InputBegan:Connect(function(i)
-                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = true; update(i.Position.X) end
-                    end)
-                    UserInputService.InputEnded:Connect(function(i)
-                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then sliding = false end
-                    end)
-                    UserInputService.InputChanged:Connect(function(i)
-                        if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then update(i.Position.X) end
-                    end)
-                    obj:Set(val, true)
-                    reg(o.Flag, obj)
-                    return obj
-                end
-
-                function G:AddDropdown(o)
-                    local items = o.Items or {}
-                    local multi = o.Multi and true or false
-                    local sel
-                    if multi then
-                        sel = o.Default or {}
-                        if typeof(sel) ~= "table" then sel = sel ~= nil and { [sel] = true } or {} end
-                    else
-                        sel = o.Default or items[1]
-                    end
-                    local function selText()
-                        if not multi then return tostring(sel or "") end
-                        local n = 0
-                        for _ in pairs(sel) do n += 1 end
-                        if n == 0 then return "None" end
-                        if n == 1 then for k in pairs(sel) do return tostring(k) end end
-                        return n .. " selected"
-                    end
-                    local r = row(20, o.Name)
-                    r.ZIndex = 5
-                    Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
-                    local box = New("TextButton", {
-                        Size = UDim2.fromOffset(130, 20), Position = UDim2.new(1, -130, 0, 0),
-                        BackgroundColor3 = Theme.FrameInactive, AutoButtonColor = false, Text = "", Parent = r,
-                    }, { Corner(8), Stroke() })
-                    local pv = Label({ Text = selText(), TextColor3 = Theme.TextDisabled, ClipsDescendants = true,
-                        Size = UDim2.new(1, -24, 1, 0), Position = UDim2.fromOffset(4, 0), Parent = box })
-                    local arrow = Label({ Text = "▼", TextSize = 9, TextXAlignment = Enum.TextXAlignment.Center,
-                        Size = UDim2.fromOffset(14, 20), Position = UDim2.new(1, -17, 0, 0), Parent = box })
-
-                    local popup = New("ScrollingFrame", {
-                        Visible = false, ZIndex = 50, Size = UDim2.fromOffset(130, 0),
-                        BackgroundColor3 = Theme.FrameInactive, BackgroundTransparency = 0.1, BorderSizePixel = 0,
-                        ScrollBarThickness = 2, ScrollBarImageColor3 = Theme.Accent,
-                        CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = gui,
-                    }, { Corner(12), Stroke(), New("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }) })
-                    local obj, open, posConn = {}, false, nil
-                    local function isSel(it)
-                        if multi then return sel[it] == true end
-                        return it == sel
-                    end
-                    local function build()
-                        local s = (uiScale and uiScale.Scale) or 1
-                        local rowH = math.max(14, math.floor(20 * s + 0.5))
-                        local rowText = math.max(8, math.floor(Theme.TextSize * s + 0.5))
-                        for _, c in ipairs(popup:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
-                        for i, it in ipairs(items) do
-                            local selected = isSel(it)
-                            local b = New("TextButton", {
-                                Size = UDim2.new(1, 0, 0, rowH), BackgroundColor3 = Theme.FrameActive,
-                                BackgroundTransparency = selected and 0.3 or 1, AutoButtonColor = false, ZIndex = 51,
-                                Text = (multi and (selected and "  [x] " or "  [ ] ") or "  ") .. tostring(it),
-                                Font = Theme.Font, TextSize = rowText,
-                                TextColor3 = selected and Theme.Text or Theme.TextDisabled,
-                                TextXAlignment = Enum.TextXAlignment.Left, LayoutOrder = i, Parent = popup,
-                            })
-                            b.MouseEnter:Connect(function() if not isSel(it) then b.TextColor3 = Theme.Text end end)
-                            b.MouseLeave:Connect(function() if not isSel(it) then b.TextColor3 = Theme.TextDisabled end end)
-                            b.MouseButton1Click:Connect(function()
-                                if multi then
-                                    sel[it] = (not sel[it]) and true or nil
-                                    obj:Set(sel)
-                                    build()
-                                else
-                                    obj:Set(it)
-                                    obj:Close()
-                                end
-                            end)
-                        end
-                    end
-                    function obj:Close()
-                        open = false
-                        if posConn then posConn:Disconnect(); posConn = nil end
-                        Tween(popup, .15, { Size = UDim2.fromOffset(popup.AbsoluteSize.X, 0) }).Completed:Connect(function() if not open then popup.Visible = false end end)
-                    end
-                    function obj:Open()
-                        open = true
-                        build()
-                        local s = (uiScale and uiScale.Scale) or 1
-                        local rowH = math.max(14, math.floor(20 * s + 0.5))
-                        popup.AnchorPoint = Vector2.new(0, 0)
-                        local function place()
-                            -- Hang the list off the control's BOTTOM-left edge. The control
-                            -- lives inside the scaled menu canvas while the popup is parented
-                            -- to the (unscaled) ScreenGui, so instead of converting between
-                            -- coordinate spaces by hand we nudge the popup by the gap between
-                            -- the control's and the popup's own AbsolutePosition. Position
-                            -- shifts AbsolutePosition 1:1, so this lands exactly under the
-                            -- control, and any GUI-inset offset cancels out because both are
-                            -- GuiObjects inside the same ScreenGui.
-                            local boxPos, boxSize = box.AbsolutePosition, box.AbsoluteSize
-                            local cur = popup.AbsolutePosition
-                            popup.Position = popup.Position + UDim2.fromOffset(
-                                boxPos.X - cur.X,
-                                boxPos.Y + boxSize.Y + 2 - cur.Y
-                            )
-                        end
-                        place()
-                        popup.Visible = true
-                        Tween(popup, .2, { Size = UDim2.fromOffset(box.AbsoluteSize.X, math.min(#items, 8) * rowH) })
-                        -- Keep the list pinned to the control's bottom edge for as long as
-                        -- it is open (menu DPI scale, scrolling and dragging all move the
-                        -- control, and the popup must follow it exactly).
-                        if not posConn then
-                            posConn = RunService.RenderStepped:Connect(function()
-                                if open and box.Parent then place() end
-                            end)
-                        end
-                    end
-                    function obj:Set(v)
-                        if multi then
-                            if typeof(v) ~= "table" then v = {} end
-                            sel = v
-                        else
-                            sel = v
-                        end
-                        pv.Text = selText()
-                        flag(o.Flag, sel)
-                        if o.Callback then task.spawn(o.Callback, sel) end
-                    end
-                    function obj:Refresh(newItems) items = newItems; pv.Text = selText(); if open then build() end end
-                    function obj:Get() return sel end
-                    box.MouseEnter:Connect(function() Tween(box, .2, { BackgroundColor3 = Theme.FrameInactive:Lerp(Theme.FrameActive, .5) }) end)
-                    box.MouseLeave:Connect(function() Tween(box, .2, { BackgroundColor3 = Theme.FrameInactive }) end)
-                    box.MouseButton1Click:Connect(function() if open then obj:Close() else obj:Open() end end)
-                    UserInputService.InputBegan:Connect(function(i)
-                        if open and i.UserInputType == Enum.UserInputType.MouseButton1 then
-                            local m, p, s = i.Position, popup.AbsolutePosition, popup.AbsoluteSize
-                            local b, bs = box.AbsolutePosition, box.AbsoluteSize
-                            local inPop = m.X >= p.X and m.X <= p.X + s.X and m.Y >= p.Y and m.Y <= p.Y + s.Y
-                            local inBox = m.X >= b.X and m.X <= b.X + bs.X and m.Y >= b.Y and m.Y <= b.Y + bs.Y
-                            if not inPop and not inBox then obj:Close() end
-                        end
-                    end)
-                    flag(o.Flag, sel)
-                    reg(o.Flag, obj)
-                    return obj
-                end
-                G.AddCombo = G.AddDropdown
-
-                function G:AddTextbox(o)
-                    local r = row(20, o.Name)
-                    Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -135, 1, 0), Parent = r })
-                    local frame = New("Frame", {
-                        Size = UDim2.fromOffset(130, 20), Position = UDim2.new(1, -130, 0, 0),
-                        BackgroundColor3 = Theme.FrameInactive, Parent = r,
-                    }, { Corner(8), Stroke() })
-                    local tb = New("TextBox", {
-                        Size = UDim2.new(1, -8, 1, 0), Position = UDim2.fromOffset(4, 0), BackgroundTransparency = 1,
-                        Text = o.Default or "", PlaceholderText = o.Placeholder or "", ClearTextOnFocus = false,
-                        Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.Text,
-                        PlaceholderColor3 = Theme.TextDisabled, TextXAlignment = Enum.TextXAlignment.Left,
-                        ClipsDescendants = true, Parent = frame,
-                    })
-                    local mid = Theme.FrameInactive:Lerp(Theme.FrameActive, .5)
-                    frame.MouseEnter:Connect(function() if not tb:IsFocused() then Tween(frame, .2, { BackgroundColor3 = Theme.FrameInactive:Lerp(Theme.FrameActive, .25) }) end end)
-                    frame.MouseLeave:Connect(function() if not tb:IsFocused() then Tween(frame, .2, { BackgroundColor3 = Theme.FrameInactive }) end end)
-                    tb.Focused:Connect(function() Tween(frame, .2, { BackgroundColor3 = mid }) end)
-                    tb.FocusLost:Connect(function(enter)
-                        Tween(frame, .2, { BackgroundColor3 = Theme.FrameInactive })
-                        flag(o.Flag, tb.Text)
-                        if o.Callback then task.spawn(o.Callback, tb.Text, enter) end
-                    end)
-                    flag(o.Flag, tb.Text)
-                    local obj = { Set = function(_, v) tb.Text = v; flag(o.Flag, v) end, Get = function() return tb.Text end }
-                    reg(o.Flag, obj)
-                    return obj
-                end
-                G.AddInput = G.AddTextbox
-
-                function G:AddColorPicker(o)
-                    local r = row(16, o.Name)
-                    Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -30, 1, 0), Parent = r })
-                    local prev = New("TextButton", {
-                        Size = UDim2.fromOffset(16, 16), Position = UDim2.new(1, -16, 0, 0),
-                        BackgroundColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, Text = "", Parent = r,
-                    }, { Corner(8) })
-                    return buildColorPicker(prev, o.Default, o.Flag, o.Callback, o.Alpha)
-                end
-
-                function G:AddButton(o)
-                    o = type(o) == "string" and { Name = o } or o
-                    local r = row(25, o.Name)
-                    local b = New("TextButton", {
-                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = Theme.Button, AutoButtonColor = false,
-                        Text = o.Name, Font = Theme.Font, TextSize = Theme.TextSize, TextColor3 = Theme.TextDisabled, Parent = r,
-                    }, { Corner(10), Stroke() })
-                    local bScale = New("UIScale", { Scale = 1, Parent = b })
-                    b.MouseEnter:Connect(function()
-                        Tween(b, .15, { BackgroundColor3 = Theme.ButtonHovered }); b.TextColor3 = Theme.Text
-                        Tween(bScale, .25, { Scale = 1.02 }, Enum.EasingStyle.Back)
-                    end)
-                    b.MouseLeave:Connect(function()
-                        Tween(b, .15, { BackgroundColor3 = Theme.Button }); b.TextColor3 = Theme.TextDisabled
-                        Tween(bScale, .25, { Scale = 1 }, Enum.EasingStyle.Quint)
-                    end)
-                    b.MouseButton1Down:Connect(function()
-                        Tween(b, .1, { BackgroundColor3 = Theme.ButtonActive })
-                        bScale.Scale = 0.94
-                    end)
-                    b.MouseButton1Up:Connect(function()
-                        Tween(b, .1, { BackgroundColor3 = Theme.ButtonHovered })
-                        Tween(bScale, .4, { Scale = 1.02 }, Enum.EasingStyle.Back)
-                    end)
-                    b.MouseButton1Click:Connect(function() if o.Callback then task.spawn(o.Callback) end end)
-                    return b
-                end
-
-                function G:AddKeybind(o)
-                    local key = o.Default
-                    local r = row(20, o.Name)
-                    Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -75, 1, 0), Parent = r })
-                    local b = New("TextButton", {
-                        Size = UDim2.fromOffset(70, 20), Position = UDim2.new(1, -70, 0, 0), BackgroundColor3 = Theme.FrameInactive,
-                        AutoButtonColor = false, Text = key and key.Name or "None", Font = Theme.Font, TextSize = 13,
-                        TextColor3 = Theme.TextDisabled, Parent = r,
-                    }, { Corner(8), Stroke() })
-                    local obj = {}
-                    function obj:Set(v)
-                        key = v
-                        b.Text = key and key.Name or "None"
-                        flag(o.Flag, key)
-                    end
-                    function obj:Get() return key end
-                    local listening = false
-                    b.MouseButton1Click:Connect(function() listening = true; b.Text = "..." end)
-                    UserInputService.InputBegan:Connect(function(i, gp)
-                        if listening and i.UserInputType == Enum.UserInputType.Keyboard then
-                            listening = false
-                            obj:Set((i.KeyCode ~= Enum.KeyCode.Escape) and i.KeyCode or nil)
-                        elseif not gp and key and i.KeyCode == key and o.Callback then
-                            task.spawn(o.Callback, key)
-                        end
-                    end)
-                    reg(o.Flag, obj)
-                    flag(o.Flag, key)
-                    return obj
-                end
-
-                function G:AddSeparator()
-                    local r = row(1)
-                    r.BackgroundColor3 = Theme.Border; r.BackgroundTransparency = 0.94; r.BorderSizePixel = 0
-                end
-
-                function G:AddLabel(text)
-                    local r = row(14, text)
-                    return Label({ Text = text, TextColor3 = Theme.TextDisabled, Size = UDim2.fromScale(1, 1), Parent = r })
-                end
-
-                -- Live 3D viewport (used by the CHARACTER preview). Parents a
-                -- ViewportFrame + its own Camera into a rounded holder and hands
-                -- back a small handle so callers can set the rendered object.
-                function G:AddViewport(o)
-                    o = o or {}
-                    local r = row(o.Height or 200, o.Name or "Viewport")
-                    local holder = New("Frame", {
-                        Size = UDim2.fromScale(1, 1), BackgroundColor3 = o.Background or Theme.FrameInactive,
-                        BackgroundTransparency = 0, BorderSizePixel = 0, Parent = r,
-                    }, { Corner(o.Radius or 12), Stroke() })
-                    local vp = New("ViewportFrame", {
-                        Name = "Preview", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
-                        BorderSizePixel = 0, Parent = holder,
-                    })
-                    vp.Ambient = Color3.fromRGB(160, 160, 170)
-                    vp.LightColor = Color3.fromRGB(255, 255, 255)
-                    vp.LightDirection = Vector3.new(-0.4, -1, -0.7)
-                    local cam = New("Camera", { FieldOfView = 50, Parent = vp })
-                    vp.CurrentCamera = cam
-
-                    local obj = { Frame = vp, Camera = cam, Holder = holder, Container = holder }
-                    local current
-                    function obj:SetObject(model)
-                        if current and current.Parent then current:Destroy() end
-                        current = model
-                        if model then model.Parent = vp end
-                    end
-                    function obj:GetObject() return current end
-                    function obj:SetCameraCFrame(cf) cam.CFrame = cf end
-                    function obj:SetFieldOfView(f) cam.FieldOfView = f end
-                    return obj
-                end
-
-                return G
-            end
-
-            table.insert(Tab.Subtabs, Sub)
-            layoutSubs()
-            if Window.CurrentTab == Tab and not Tab.Current then Sub:Select() end
-            return Sub
-        end
-
-        function Tab:AddGroup(...)
-            Tab._default = Tab._default or Tab:AddSubtab("General")
-            return Tab._default:AddGroup(...)
-        end
-
-        table.insert(Window.Tabs, Tab)
-        if not Window.CurrentTab then Tab:Select() end
-        return Tab
-    end
-
-    function Window:Destroy()
-        gui:Destroy()
-    end
-
-    -- Launch loader: a huge "URIEL" splash on top of everything, shown for ~2 seconds
-    do
-        -- Pick a striking display font for the wordmark (with safe fallbacks)
-        local function sysFont(name)
-            local ok, f = pcall(function() return Enum.Font[name] end)
-            return ok and f or nil
-        end
-        local splashFont = sysFont("Michroma") or sysFont("SciFi") or sysFont("GothamBlack") or Theme.FontBold
-
-        local splash = New("CanvasGroup", {
-            Name = "LaunchSplash", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(720, 200), BackgroundTransparency = 1, GroupTransparency = 1,
-            ZIndex = 200, Parent = gui,
-        })
-        local splashScale = New("UIScale", { Scale = 0.6, Parent = splash })
-        local row = New("Frame", {
-            Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Parent = splash,
-        }, {
-            New("UIListLayout", {
-                FillDirection = Enum.FillDirection.Horizontal, SortOrder = Enum.SortOrder.LayoutOrder,
-                HorizontalAlignment = Enum.HorizontalAlignment.Center, VerticalAlignment = Enum.VerticalAlignment.Center,
-                Padding = UDim.new(0, 2),
-            }),
-        })
-
-        -- Build each letter as its own wrapper (so it can animate independently)
-        local letters = {}
-        local word = "URIEL"
-        for i = 1, #word do
-            local wrap = New("Frame", {
-                Size = UDim2.fromOffset(112, 170), BackgroundTransparency = 1,
-                LayoutOrder = i, ZIndex = 200, Parent = row,
-            })
-            local ch = Label({
-                Text = string.sub(word, i, i), Font = splashFont, TextSize = 120, TextColor3 = Theme.Accent,
-                TextXAlignment = Enum.TextXAlignment.Center, TextYAlignment = Enum.TextYAlignment.Center,
-                Size = UDim2.fromScale(1, 1), Position = UDim2.fromOffset(0, 60), TextTransparency = 1,
-                ZIndex = 201, Parent = wrap,
-            })
-            New("UIStroke", { Color = Theme.Accent, Transparency = 0.2, Thickness = 2, Parent = ch })
-            New("UIGradient", { Color = glowSequence(Theme.Accent), Rotation = 0, Parent = ch })
-            local chScale = New("UIScale", { Scale = 0.5, Parent = wrap })
-            table.insert(letters, { ch = ch, scale = chScale })
-        end
-
-        -- Staggered pop-in (rise + fade + elastic scale)
-        Tween(splash, 0.4, { GroupTransparency = 0 }, Enum.EasingStyle.Quint)
-        Tween(splashScale, 0.7, { Scale = 1 }, Enum.EasingStyle.Back)
-        for i, L in ipairs(letters) do
-            task.delay((i - 1) * 0.075, function()
-                Tween(L.ch, 0.5, { TextTransparency = 0, Position = UDim2.fromOffset(0, 0) }, Enum.EasingStyle.Back)
-                Tween(L.scale, 0.6, { Scale = 1 }, Enum.EasingStyle.Back)
-            end)
-        end
-
-        -- Flowing shimmer across the letters while the loader is up
-        task.spawn(function()
-            local t = 0
-            while splash.Parent do
-                t += task.wait(0.03)
-                for _, L in ipairs(letters) do
-                    local g = L.ch:FindFirstChildOfClass("UIGradient")
-                    if g then g.Rotation = (t * 100) % 360 end
-                end
-            end
-        end)
-
-        -- Hold ~2s, then letters fly out and the splash fades
-        task.delay(2, function()
-            for i, L in ipairs(letters) do
-                task.delay((#letters - i) * 0.05, function()
-                    Tween(L.ch, 0.3, { TextTransparency = 1, Position = UDim2.fromOffset(0, -50) }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-                end)
-            end
-            Tween(splash, 0.5, { GroupTransparency = 1 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            Tween(splashScale, 0.5, { Scale = 1.25 }, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
-            task.wait(0.6)
-            splash:Destroy()
-        end)
-    end
-
-    task.defer(function() setMenu(true) end)
-
-    return Window
-end
+local Icons = Library.Icons
+local Theme = Library.Theme
+local FONT_LIST = Library.FONT_LIST
 
 local Window = Library:CreateWindow({
     Title = "URIEL",
@@ -2230,6 +486,14 @@ local function collectFlags()
     return out
 end
 
+-- Flags whose widget does not exist yet. Modules build their widgets inside
+-- their init blocks, and those init blocks yield (WaitForChild, Character:Wait,
+-- ...), so a config applied while loading hits widgets that have not been built.
+-- Each widget constructor resets its flag to the default (AddCheckbox does
+-- flag(o.Flag, state)), so the loaded value would be wiped. We stash the raw
+-- value here and re-apply it once every module has finished building.
+local pendingFlags = {}
+
 local function applyFlags(data)
     for k, raw in pairs(data) do
         if type(k) == "string" and not string.match(k, "^cfg_") then
@@ -2239,7 +503,21 @@ local function applyFlags(data)
                 pcall(function() el:Set(v) end)
             elseif v ~= nil then
                 Library.Flags[k] = v
+                pendingFlags[k] = raw
             end
+        end
+    end
+end
+
+-- Called once the whole script has finished loading (all modules built), so any
+-- config applied earlier lands on the real widgets. Also usable from a live
+-- "Load config" press while the script is still initialising.
+local function flushPendingFlags()
+    for k, raw in pairs(pendingFlags) do
+        local el = Window.Elements[k]
+        if el and el.Set then
+            pcall(function() el:Set(decodeValue(raw)) end)
+            pendingFlags[k] = nil
         end
     end
 end
@@ -6743,247 +5021,1046 @@ local function TSG_InitMain(Window, Library, Icons)
     end
 
     -- ========================================================================
-    -- COSMETICS -- wear / colour head, body, pants and back pieces
+    -- COSMETICS BACKEND -- a 1:1 port of the URIEL cosmetics system
+    -- (head / body / pants / back wear, avatar-hair hiding, joint cleaner,
+    -- glow, gear + body recolour, category-gated tinting). Defined as its own
+    -- function so its locals don't count against TSG_InitMain's Luau limit.
     -- ========================================================================
-    local COSMETIC_ADJUST = {
-        ["Crown Of The Sky Dragon"] = CFrame.new(0, 0.0, -0.3) * CFrame.Angles(0, math.rad(90), 0),
-        ["Flower Crown"] = CFrame.new(0, -0.5, 0),
-        ["Tyrants Crown"] = CFrame.new(0, -0.5, 0),
-        ["Golden Laurel"] = CFrame.Angles(0, math.rad(90), 0),
-        ["Golden Horns Of Victory"] = CFrame.new(0, 0.4, 0) * CFrame.Angles(0, math.rad(90), 0),
-        ["Royal Vizier Mask"] = CFrame.new(0, 1.1, -0.6) * CFrame.Angles(0, math.rad(90), 0),
-        ["Admin Helmet"] = CFrame.new(0, -0.5, 0),
-        ["Mod Helmet"] = CFrame.new(0, -0.5, 0),
-        ["Spikes Of Chaos"] = CFrame.new(0, -0.5, 0),
-        ["Raider"] = CFrame.new(0, 0.3, 0) * CFrame.Angles(0, math.rad(-90), 0),
-        ["Skeleton Crown"] = CFrame.new(0, -0.5, 0),
-        ["Classic Crown"] = CFrame.new(0, 0.5, 0),
-        ["Imperial Hat"] = CFrame.new(0, 0, -0.5) * CFrame.Angles(0, math.rad(90), 0),
-        ["Royal Knight Hat"] = CFrame.Angles(0, math.rad(90), 0),
-        ["Golden Spartan"] = CFrame.new(0, 0.3, 0) * CFrame.Angles(0, math.rad(90), 0),
-        ["Golden Valkyrie"] = CFrame.new(0, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0),
-        ["Plague Mask"] = CFrame.new(0, -0.5, -0.9) * CFrame.Angles(0, math.rad(90), 0),
-        ["Magma Horned Helm"] = CFrame.new(0.0, 0.4, -0.7) * CFrame.Angles(0, math.rad(90), 0),
-        ["Ancient Skull"] = CFrame.Angles(0, math.rad(90), 0),
-        ["Shaded Warrior"] = CFrame.new(0, -1, 0),
-        ["Obsidian Lion"] = CFrame.new(0, 0, 0.5) * CFrame.Angles(0, math.rad(90), 0),
-        ["Golden Lion"] = CFrame.new(0, 0, 0.5) * CFrame.Angles(0, math.rad(90), 0),
-        ["Horned Helm Of Loki"] = CFrame.new(0, 0.5, -0.7) * CFrame.Angles(0, math.rad(90), 0),
-        ["Crown Of The Royal Dragon"] = CFrame.new(0, 0, -0.5) * CFrame.Angles(0, math.rad(90), 0),
-        ["Arctic Cap"] = CFrame.new(0, -0.3, 0),
-        ["Witch Hat Brown"] = CFrame.new(-0.3, 0.9, 0.4) * CFrame.Angles(0, math.rad(-90), 0),
-    }
-    local COSMETIC_PATHS = {
-        ["Admin Helmet"] = { "game", "Items", "models", "Admin Helmet" },
-        ["Mod Helmet"] = { "game", "Items", "models", "Mod Helmet" },
-        ["Raider"] = { "game", "AIModels", "Arena Barbarian 1", "RaiderCosmetics" },
-        ["Imperial Hat"] = { "game", "AIModels", "Arena Imperial 1", "Head", "Meshes/Cosmetics_Hats.026" },
-        ["Classic Crown"] = { "game", "Cosmetics", "cosmetics", "Classic Crown", "Meshes/Cosmetics_Hats.023" },
-        ["Royal Knight Hat"] = { "game", "AIModels", "Arena Royal Knight 1", "Head", "Meshes/Cosmetics_Hats.058" },
-    }
-    local GLOW_ITEMS = { ["Admin Helmet"] = true, ["Admin Armor"] = true, ["Admin Pants"] = true, ["Admin Bag"] = true }
-
-    -- category -> the character part the piece is glued to
-    local CATEGORY_ANCHOR = { ["Head"] = "Head", ["Shirt"] = "UpperTorso", ["Pants"] = "LowerTorso", ["Bag"] = "UpperTorso" }
-
-    local cosmeticFrames = {}   -- category -> { {part=..., offset=...}, ... }
-
-    local function collectParts(root)
-        local parts = {}
-        if root:IsA("BasePart") then table.insert(parts, root) end
-        for _, d in ipairs(root:GetDescendants()) do
-            if d:IsA("BasePart") then table.insert(parts, d) end
+    local function CosmeticBackend()
+        -- ----- shared helpers ------------------------------------------------
+        local function isWearColorOn(category)
+            -- "Color Cosmetics" is the master switch; the "Recolor Cosmetics"
+            -- dropdown only decides which pieces get tinted once it is on.
+            if not flag("mn_cos_colorcos") then return false end
+            local sel = flag("mn_cos_recolorcos")
+            return typeof(sel) == "table" and sel[category] == true
         end
-        return parts
-    end
-
-    local function clearCosmetic(category)
-        local char = getCharacter()
-        if not char then return end
-        for _, obj in ipairs(char:GetDescendants()) do
-            if obj:GetAttribute("TSGCosmeticCat") == category then obj:Destroy() end
+        local function lowGraphics()
+            return flag("nl_throttle") == true or flag("perf_lowgraphics") == true
         end
-        cosmeticFrames[category] = nil
-    end
-
-    local function bloom(on)
-        local existing = Lighting:FindFirstChild("TSGGlowBloom")
-        if on then
-            if not existing or not existing:IsA("BloomEffect") then
-                if existing then existing:Destroy() end
-                local b = Instance.new("BloomEffect")
-                b.Name = "TSGGlowBloom"; b.Intensity = 1.1; b.Size = 20; b.Threshold = 0.95
-                b.Parent = Lighting
+        local function collectParts(root)
+            local parts = {}
+            if not root then return parts end
+            if root:IsA("BasePart") then table.insert(parts, root) end
+            for _, d in ipairs(root:GetDescendants()) do
+                if d:IsA("BasePart") then table.insert(parts, d) end
             end
-        elseif existing then
-            existing:Destroy()
+            return parts
         end
-    end
-
-    local function anchorPartFor(category)
-        local char = getCharacter()
-        if not char then return nil end
-        local name = CATEGORY_ANCHOR[category] or "Head"
-        return char:FindFirstChild(name) or char:FindFirstChild("Torso") or char:FindFirstChild("Head")
-    end
-
-    local function wearCosmetic(name, category)
-        local char = getCharacter()
-        local anchor = anchorPartFor(category)
-        if not (char and anchor) or name == "None" then return end
-        clearCosmetic(category)
-
-        local path = COSMETIC_PATHS[name] or { "game", "Cosmetics", "cosmetics", name }
-        local template = resolvePath(ReplicatedStorage, table.unpack(path))
-        if not template then return end
-
-        local clone = template:Clone()
-        clone.Name = "TSGCosmetic"
-        clone:SetAttribute("TSGCosmeticCat", category)
-        clone:SetAttribute("TSGCosmeticName", name)
-
-        local parts = collectParts(clone)
-        if #parts == 0 then clone:Destroy(); return end
-        for _, d in ipairs(clone:GetDescendants()) do
-            if d:IsA("JointInstance") or d:IsA("WeldConstraint") or d:IsA("Humanoid")
-                or d:IsA("Animator") or d:IsA("AnimationController") or d:IsA("Script") or d:IsA("LocalScript") then
-                d:Destroy()
-            end
+        local function normalizeName(n) return (n:gsub("[%s_%-]", ""):lower()) end
+        local function weldToPart(target, handle, weldName)
+            local existing = target:FindFirstChild(weldName)
+            if existing then existing:Destroy() end
+            local weld = Instance.new("Motor6D")
+            weld.Name = weldName
+            weld.Part0 = target
+            weld.Part1 = handle
+            weld.C0 = target.CFrame:ToObjectSpace(handle.CFrame)
+            weld.C1 = CFrame.new()
+            weld.Parent = target
         end
-        for _, part in ipairs(parts) do part.CanCollide = false; part.Massless = true end
 
-        local handle = clone:FindFirstChild("Handle")
-        if not (handle and handle:IsA("BasePart")) then handle = parts[1] end
-
-        local anchorTop = anchor.CFrame * CFrame.new(0, anchor.Size.Y * 0.5, 0) * (COSMETIC_ADJUST[name] or CFrame.new())
-        if clone:IsA("BasePart") then
-            clone.CFrame = anchorTop
-        else
-            local ok = pcall(function() clone.PrimaryPart = handle; clone:PivotTo(anchorTop) end)
-            if not ok then handle.CFrame = anchorTop end
+        -- The shared onChange keeps only ONE handler per flag, but the colour
+        -- wiring below needs several handlers on the same flag, so use a small
+        -- multi-subscriber watcher instead.
+        local watchSubs, watchLast = {}, {}
+        local function watch(flagName, fn)
+            local list = watchSubs[flagName]
+            if not list then list = {}; watchSubs[flagName] = list; watchLast[flagName] = flag(flagName) end
+            table.insert(list, fn)
+            task.spawn(function() pcall(fn, flag(flagName)) end)
         end
-        clone.Parent = char
-
-        local frames = {}
-        for i, part in ipairs(parts) do
-            part.Anchored = true; part.CanCollide = false; part.Massless = true
-            if GLOW_ITEMS[name] then
-                part:SetAttribute("TSGGlow", true); part.Material = Enum.Material.Neon; bloom(true)
-            end
-            frames[i] = { part = part, offset = anchor.CFrame:Inverse() * part.CFrame }
-        end
-        cosmeticFrames[category] = frames
-    end
-
-    local function applyCategoryColor(category, color)
-        local frames = cosmeticFrames[category]
-        if not frames then return end
-        for _, entry in ipairs(frames) do
-            if entry.part:IsA("BasePart") then entry.part.Color = color end
-        end
-    end
-
-    local function followCosmetics()
-        for category, frames in pairs(cosmeticFrames) do
-            local anchor = anchorPartFor(category)
-            if anchor then
-                for _, entry in ipairs(frames) do
-                    if entry.part.Parent then entry.part.CFrame = anchor.CFrame * entry.offset end
+        LoopConnect(function()
+            for f, list in pairs(watchSubs) do
+                local cur = flag(f)
+                if cur ~= watchLast[f] then
+                    watchLast[f] = cur
+                    for _, fn in ipairs(list) do pcall(fn, cur) end
                 end
             end
-        end
-    end
+        end)
 
-    -- Body colour / gear recolour
-    local function applyBodyColor()
-        local char = getCharacter()
-        if not char or not flag("mn_cos_bodycolor") then return end
-        local color = flag("mn_cos_bodycolor_pick") or Color3.fromRGB(255, 255, 255)
-        local targets = flag("mn_cos_target") or {}
-        local function wants(t) return targets[t] == true end
-        local map = {
-            Head = { "Head", "face" },
-            Shirt = { "Shirt", "RightUpperArm", "LeftUpperArm", "RightLowerArm", "LeftLowerArm", "UpperTorso", "RightHand", "LeftHand" },
-            Pants = { "RightUpperLeg", "LeftUpperLeg", "RightLowerLeg", "LeftLowerLeg", "LowerTorso", "RightFoot", "LeftFoot" },
+        -- ----- glow (Admin pieces) ------------------------------------------
+        local GLOW_ITEMS = { ["Admin Helmet"] = true, ["Admin Armor"] = true, ["Admin Pants"] = true, ["Admin Bag"] = true }
+        local glowParts = {}
+        local function setBloomActive(active)
+            local bloom = Lighting:FindFirstChild("TSGGlowBloom")
+            -- Boost Performance / Throttle skips the bloom (a full-screen
+            -- post-process pass, one of the most expensive things on mobile).
+            if active and lowGraphics() then active = false end
+            if active then
+                if not bloom or not bloom:IsA("BloomEffect") then
+                    if bloom then bloom:Destroy() end
+                    bloom = Instance.new("BloomEffect")
+                    bloom.Name = "TSGGlowBloom"; bloom.Intensity = 1.1; bloom.Size = 20; bloom.Threshold = 0.95
+                    bloom.Parent = Lighting
+                end
+                bloom.Enabled = true
+            elseif bloom then
+                bloom:Destroy()
+            end
+        end
+        local function refreshGlowBloom()
+            for part in pairs(glowParts) do
+                if not part.Parent then glowParts[part] = nil end
+            end
+            setBloomActive(next(glowParts) ~= nil)
+        end
+        local function applyGlow(part)
+            if not part:IsA("BasePart") then return end
+            if part:GetAttribute("TSGGlow") then return end
+            part:SetAttribute("TSGGlow", true)
+            part.Material = Enum.Material.Neon
+            glowParts[part] = true
+            setBloomActive(true)
+        end
+
+        -- ----- head cosmetics -------------------------------------------------
+        local COSMETIC_ADJUST = {
+            ["Crown Of The Sky Dragon"] = CFrame.new(0, 0.0, -0.3) * CFrame.Angles(0, math.rad(90), 0),
+            ["Flower Crown"] = CFrame.new(0, -0.5, 0),
+            ["Tyrants Crown"] = CFrame.new(0, -0.5, 0),
+            ["Golden Laurel"] = CFrame.Angles(0, math.rad(90), 0),
+            ["Golden Horns Of Victory"] = CFrame.new(0, 0.4, 0) * CFrame.Angles(0, math.rad(90), 0),
+            ["Royal Vizier Mask"] = CFrame.new(0, 1.1, -0.6) * CFrame.Angles(0, math.rad(90), 0),
+            ["Admin Helmet"] = CFrame.new(0, -0.5, 0),
+            ["Mod Helmet"] = CFrame.new(0, -0.5, 0),
+            ["Spikes Of Chaos"] = CFrame.new(0, -0.5, 0),
+            ["Raider"] = CFrame.new(0, 0.3, 0) * CFrame.Angles(0, math.rad(-90), 0),
+            ["Skeleton Crown"] = CFrame.new(0, -0.5, 0),
+            ["Classic Crown"] = CFrame.new(0, 0.5, 0),
+            ["Imperial Hat"] = CFrame.new(0, 0, -0.5) * CFrame.Angles(0, math.rad(90), 0),
+            ["Royal Knight Hat"] = CFrame.Angles(0, math.rad(90), 0),
+            ["Golden Spartan"] = CFrame.new(0, 0.3, 0) * CFrame.Angles(0, math.rad(90), 0),
+            ["Golden Valkyrie"] = CFrame.new(0, 0.5, 0) * CFrame.Angles(0, math.rad(90), 0),
+            ["Plague Mask"] = CFrame.new(0, -0.5, -0.9) * CFrame.Angles(0, math.rad(90), 0),
+            ["Magma Horned Helm"] = CFrame.new(0.0, 0.4, -0.7) * CFrame.Angles(0, math.rad(90), 0),
+            ["Ancient Skull"] = CFrame.Angles(0, math.rad(90), 0),
+            ["Shaded Warrior"] = CFrame.new(0, -1, 0),
+            ["Obsidian Lion"] = CFrame.new(0, 0, 0.5) * CFrame.Angles(0, math.rad(90), 0),
+            ["Golden Lion"] = CFrame.new(0, 0, 0.5) * CFrame.Angles(0, math.rad(90), 0),
+            ["Horned Helm Of Loki"] = CFrame.new(0, 0.5, -0.7) * CFrame.Angles(0, math.rad(90), 0),
+            ["Crown Of The Royal Dragon"] = CFrame.new(0, 0, -0.5) * CFrame.Angles(0, math.rad(90), 0),
+            ["Arctic Cap"] = CFrame.new(0, -0.3, 0),
+            ["Witch Hat Brown"] = CFrame.new(-0.3, 0.9, 0.4) * CFrame.Angles(0, math.rad(-90), 0),
         }
-        for group, names in pairs(map) do
-            if wants(group) then
-                for _, n in ipairs(names) do
-                    local p = char:FindFirstChild(n)
-                    if p and p:IsA("BasePart") then p.Color = color end
+        local COSMETIC_PATHS = {
+            ["Admin Helmet"] = { "game", "Items", "models", "Admin Helmet" },
+            ["Mod Helmet"] = { "game", "Items", "models", "Mod Helmet" },
+            ["Raider"] = { "game", "AIModels", "Arena Barbarian 1", "RaiderCosmetics" },
+            ["Imperial Hat"] = { "game", "AIModels", "Arena Imperial 1", "Head", "Meshes/Cosmetics_Hats.026" },
+            ["Classic Crown"] = { "game", "Cosmetics", "cosmetics", "Classic Crown", "Meshes/Cosmetics_Hats.023" },
+            ["Royal Knight Hat"] = { "game", "AIModels", "Arena Royal Knight 1", "Head", "Meshes/Cosmetics_Hats.058" },
+        }
+
+        -- Several head pieces can be worn at once, tracked per name.
+        local activeCosmetics = {}
+
+        local function clearCosmetic(name)
+            local char = getCharacter()
+            if not char then return end
+            for _, obj in ipairs(char:GetDescendants()) do
+                local tag = obj:GetAttribute("TSGCosmetic")
+                if tag and (name == nil or tag == name) then obj:Destroy() end
+            end
+        end
+
+        local function wearCosmetic(name)
+            local char = getCharacter()
+            local head = char and char:FindFirstChild("Head")
+            if not (char and head and getHumanoid()) then return end
+
+            clearCosmetic(name)
+
+            local path = COSMETIC_PATHS[name] or { "game", "Cosmetics", "cosmetics", name }
+            local template = resolvePath(ReplicatedStorage, table.unpack(path))
+            if not template then notify(name .. " not found", "Cosmetics"); return end
+
+            local clone = template:Clone()
+            clone.Name = "TSGCosmetic"
+            clone:SetAttribute("TSGCosmetic", name)
+
+            local parts = collectParts(clone)
+            if #parts == 0 then clone:Destroy(); return end
+
+            -- Strip the template's own joints/animation so the piece stays put
+            for _, d in ipairs(clone:GetDescendants()) do
+                if d:IsA("JointInstance") or d:IsA("WeldConstraint")
+                    or d:IsA("Humanoid") or d:IsA("Animator") or d:IsA("AnimationController")
+                    or d:IsA("Script") or d:IsA("LocalScript") then
+                    d:Destroy()
+                end
+            end
+            for _, part in ipairs(parts) do part.CanCollide = false; part.Massless = true end
+
+            local anchor = clone:FindFirstChild("Handle")
+            if not (anchor and anchor:IsA("BasePart")) then anchor = parts[1] end
+
+            local headTop = head.CFrame * CFrame.new(0, head.Size.Y * 0.5, 0) * (COSMETIC_ADJUST[name] or CFrame.new())
+            if clone:IsA("BasePart") then
+                clone.CFrame = headTop
+            else
+                local ok = pcall(function() clone.PrimaryPart = anchor; clone:PivotTo(headTop) end)
+                if not ok then anchor.CFrame = headTop end
+            end
+            clone.Parent = char
+
+            -- Anchor every part and remember how each one sits relative to the
+            -- head. Anchored parts never wobble or get knocked around, and the
+            -- piece is re-glued onto the head each frame so it stays stuck.
+            local frames = {}
+            local useColor = isWearColorOn("Head Wear")
+            local headColor = flag("mn_cos_head_col") or Color3.fromRGB(255, 255, 255)
+            for i, part in ipairs(parts) do
+                part.Anchored = true
+                part.CanCollide = false
+                part.Massless = true
+                if useColor then part.Color = headColor end
+                if GLOW_ITEMS[name] then applyGlow(part) end
+                frames[i] = { part = part, offset = head.CFrame:Inverse() * part.CFrame }
+            end
+            activeCosmetics[name] = frames
+        end
+
+        local function applyHeadColor()
+            local color = flag("mn_cos_head_col") or Color3.fromRGB(255, 255, 255)
+            for _, frames in pairs(activeCosmetics) do
+                for _, entry in ipairs(frames) do
+                    if entry.part:IsA("BasePart") then entry.part.Color = color end
                 end
             end
         end
-        if wants("Bag") then
-            for _, d in ipairs(char:GetDescendants()) do
-                if d:IsA("BasePart") and d:GetAttribute("TSGCosmeticCat") == "Shirt" then d.Color = color end
-            end
-        end
-    end
 
-    local function applyGearColor()
-        local char = getCharacter()
-        if not char or not flag("mn_cos_recolor") then return end
-        local color = flag("mn_cos_gearcolor") or Color3.fromRGB(255, 255, 255)
-        for _, tool in ipairs(char:GetChildren()) do
-            if tool:IsA("Tool") then
-                for _, d in ipairs(tool:GetDescendants()) do
-                    if d:IsA("BasePart") then d.Color = color end
+        local function restoreHeadColors()
+            for name in pairs(activeCosmetics) do wearCosmetic(name) end
+        end
+
+        -- ----- avatar hair hiding (Admin/Mod helmet) --------------------------
+        local function findAvatarHair()
+            local containers = {}
+            local folder = workspace:FindFirstChild("Characters")
+            if folder then
+                local model = folder:FindFirstChild(LocalPlayer.Name)
+                if model then table.insert(containers, model) end
+            end
+            local char = getCharacter()
+            if char then table.insert(containers, char) end
+            for _, container in ipairs(containers) do
+                local hair = container:FindFirstChild("avatarHair")
+                if hair then return hair end
+            end
+            return nil
+        end
+
+        local function syncAvatarHair()
+            local hair = findAvatarHair()
+            if not hair then return end
+            local hidden = activeCosmetics["Admin Helmet"] ~= nil or activeCosmetics["Mod Helmet"] ~= nil
+            local function applyPart(part)
+                if hidden then
+                    if part:GetAttribute("TSGHairTransparency") == nil then
+                        part:SetAttribute("TSGHairTransparency", part.Transparency)
+                    end
+                    part.Transparency = 1
+                else
+                    local original = part:GetAttribute("TSGHairTransparency")
+                    if original ~= nil then
+                        part.Transparency = original
+                        part:SetAttribute("TSGHairTransparency", nil)
+                    end
+                end
+            end
+            if hair:IsA("BasePart") then
+                applyPart(hair)
+            else
+                for _, d in ipairs(hair:GetDescendants()) do
+                    if d:IsA("BasePart") then applyPart(d) end
                 end
             end
         end
-    end
 
-    -- Rebuild the worn set whenever a wear dropdown changes.
-    local function syncCategory(category, flagName)
-        local cur = flag(flagName)
-        local wanted = {}
-        if typeof(cur) == "table" then
-            for name, on in pairs(cur) do
-                if on == true and name ~= "None" then wanted[name] = true end
-            end
+        -- The game can try to weld our pieces to the head itself; that would
+        -- fight our anchoring. Drop any joint that touches one of our parts the
+        -- moment it is added instead of scanning the character on a timer.
+        local function hookJointCleaner(char)
+            disconnect("CosC_JointClean")
+            if not char then return end
+            track("CosC_JointClean", char.DescendantAdded:Connect(function(obj)
+                if not (obj:IsA("JointInstance") or obj:IsA("WeldConstraint")) then return end
+                local p0, p1 = obj.Part0, obj.Part1
+                if not p0 and not p1 then return end
+                for _, frames in pairs(activeCosmetics) do
+                    for _, entry in ipairs(frames) do
+                        if entry.part == p0 or entry.part == p1 then obj:Destroy(); return end
+                    end
+                end
+            end))
         end
-        -- Remove pieces no longer selected
-        if cosmeticFrames[category] then
-            local stillWorn = false
-            for _, entry in ipairs(cosmeticFrames[category]) do
-                if entry.part.Parent and wanted[entry.part:GetAttribute("TSGCosmeticName") or ""] then stillWorn = true end
-            end
-            if not stillWorn then clearCosmetic(category) end
-        end
-        for name in pairs(wanted) do
-            local already = false
-            if cosmeticFrames[category] then
-                for _, entry in ipairs(cosmeticFrames[category]) do
-                    if entry.part:GetAttribute("TSGCosmeticName") == name then already = true break end
+
+        local function syncHeadWear()
+            local selected = flag("mn_cos_head")
+            local wanted = {}
+            if typeof(selected) == "table" then
+                for name, on in pairs(selected) do
+                    if on == true and name ~= "None" then wanted[name] = true end
                 end
             end
-            if not already then wearCosmetic(name, category) end
+            for name in pairs(activeCosmetics) do
+                if not wanted[name] then clearCosmetic(name); activeCosmetics[name] = nil end
+            end
+            for name in pairs(wanted) do
+                if not activeCosmetics[name] then wearCosmetic(name) end
+            end
+            syncAvatarHair()
+            if next(activeCosmetics) ~= nil then hookJointCleaner(getCharacter()) end
         end
-        local colorFlag = ({ Head = "mn_cos_head_col", Shirt = "mn_cos_body_col", Pants = "mn_cos_pants_col", Bag = "mn_cos_back_col" })[category]
-        if flag("mn_cos_colorcos") and colorFlag and flag(colorFlag) then applyCategoryColor(category, flag(colorFlag)) end
+        watch("mn_cos_head", syncHeadWear)
+
+        watch("mn_cos_head_col", function()
+            if isWearColorOn("Head Wear") then applyHeadColor() end
+        end)
+
+        local headColorWasOn = false
+        local function refreshHeadColor()
+            local on = isWearColorOn("Head Wear")
+            if on == headColorWasOn then return end
+            headColorWasOn = on
+            if on then applyHeadColor() else restoreHeadColors() end
+        end
+        watch("mn_cos_colorcos", refreshHeadColor)
+        watch("mn_cos_recolorcos", refreshHeadColor)
+
+        -- ==================================================================
+        -- Body / Pants / Back wear -- welded to a body part, hides native
+        -- clothing, optional deform + stretch so pieces follow the limbs.
+        -- ==================================================================
+        local systems = {}
+        local function buildWearSystem(cfg)
+            local worn = {}
+            local activeIsClothing = false
+            local clothingStore = nil
+
+            local function getWearColor()
+                return flag(cfg.colorKey) or Color3.fromRGB(255, 255, 255)
+            end
+            local function wearColorEnabled()
+                return isWearColorOn(cfg.colorCategory)
+            end
+
+            local function applyWearColor()
+                local char = getCharacter()
+                if not char then return end
+                local color = getWearColor()
+                for _, obj in ipairs(char:GetChildren()) do
+                    if obj:GetAttribute(cfg.attribute) then
+                        if obj:IsA("BasePart") then obj.Color = color end
+                        for _, d in ipairs(obj:GetDescendants()) do
+                            if d:IsA("BasePart") then d.Color = color end
+                        end
+                    end
+                end
+            end
+
+            local function rootFor(name)
+                local char = getCharacter()
+                if not char then return nil end
+                for _, obj in ipairs(char:GetChildren()) do
+                    if obj:GetAttribute(cfg.attribute) == name then return obj end
+                end
+                return nil
+            end
+
+            local function clear(name)
+                local char = getCharacter()
+                if not char then return end
+                for _, obj in ipairs(char:GetDescendants()) do
+                    local tag = obj:GetAttribute(cfg.attribute)
+                    if tag and (name == nil or tag == name) then obj:Destroy() end
+                end
+            end
+
+            -- Remove the native Shirt/Pants/Backpack so only the added model shows
+            local function hideNativeClothing()
+                local char = getCharacter()
+                if not char then return end
+                for _, obj in ipairs(char:GetChildren()) do
+                    if obj:IsA(cfg.clothingClass) or obj.Name == cfg.clothingClass then obj:Destroy() end
+                end
+            end
+
+            local function wear(name)
+                local char = getCharacter()
+                if not char then return end
+
+                clear(name)
+                worn[name] = nil
+
+                local path = cfg.paths[name] or { "game", "Items", "models", name }
+                local template = resolvePath(ReplicatedStorage, table.unpack(path))
+                if not template then notify(name .. " not found", "Cosmetics"); return end
+
+                -- Classic clothing (Shirt/Pants): wear it as a texture so it fits
+                -- the body exactly and deforms with the limbs.
+                local clothing = template:IsA(cfg.clothingClass) and template or nil
+                if not clothing then
+                    for _, d in ipairs(template:GetDescendants()) do
+                        if d:IsA(cfg.clothingClass) then clothing = d; break end
+                    end
+                end
+                local clothingTemplate = clothing and clothing[cfg.clothingClass .. "Template"] or nil
+                if not clothingTemplate and cfg.preferClothing then
+                    for _, d in ipairs(template:GetDescendants()) do
+                        if d:IsA("Decal") or d:IsA("Texture") then
+                            local tex = d.Texture
+                            if typeof(tex) == "string" and tex ~= "" then clothingTemplate = tex; break end
+                        end
+                    end
+                end
+
+                if clothingTemplate and (cfg.preferClothing or #collectParts(template) == 0) then
+                    activeIsClothing = true
+                    local item = char:FindFirstChildOfClass(cfg.clothingClass)
+                    if not item then
+                        item = Instance.new(cfg.clothingClass)
+                        item.Name = cfg.clothingClass
+                        item.Parent = char
+                    end
+                    if clothingStore == nil then clothingStore = item[cfg.clothingClass .. "Template"] end
+                    item[cfg.clothingClass .. "Template"] = clothingTemplate
+                    worn[name] = true
+                    return
+                end
+
+                activeIsClothing = false
+                local target, targetOffset = cfg.getTarget()
+                if not (target and getHumanoid()) then return end
+
+                hideNativeClothing()
+
+                local clone = template:Clone()
+                clone.Name = cfg.attribute .. "_" .. name
+                clone:SetAttribute(cfg.attribute, name)
+
+                local parts = collectParts(clone)
+                if #parts == 0 then clone:Destroy(); return end
+
+                for _, d in ipairs(clone:GetDescendants()) do
+                    if d:IsA("JointInstance") or d:IsA("WeldConstraint")
+                        or d:IsA("Humanoid") or d:IsA("Animator") or d:IsA("AnimationController")
+                        or d:IsA("Script") or d:IsA("LocalScript") then
+                        d:Destroy()
+                    end
+                end
+                for _, part in ipairs(parts) do
+                    part.Anchored = false
+                    part.CanCollide = false
+                    part.Massless = true
+                end
+
+                local anchor = clone:FindFirstChild("Handle")
+                if not (anchor and anchor:IsA("BasePart")) then anchor = parts[1] end
+
+                local dest = target.CFrame * (targetOffset or CFrame.new()) * (cfg.adjust[name] or CFrame.new())
+                if clone:IsA("BasePart") then
+                    clone.CFrame = dest
+                else
+                    local ok = pcall(function() clone.PrimaryPart = anchor; clone:PivotTo(dest) end)
+                    if not ok then anchor.CFrame = dest end
+                end
+
+                -- Optional per-item stretch: a fixed Vector3 or a function
+                -- (part, t) with t running 0 (bottom) -> 1 (top), applied on the
+                -- character's own axes regardless of the model's rotation.
+                local stretch = cfg.stretch and cfg.stretch[name]
+                if stretch then
+                    local minY, maxY = math.huge, -math.huge
+                    for _, part in ipairs(parts) do
+                        local y = part.Position.Y
+                        if y < minY then minY = y end
+                        if y > maxY then maxY = y end
+                    end
+                    local span = math.max(maxY - minY, 0.001)
+                    for _, part in ipairs(parts) do
+                        local mult, shift = stretch, nil
+                        if typeof(stretch) == "function" then
+                            mult, shift = stretch(part, (part.Position.Y - minY) / span)
+                        end
+                        if mult and mult ~= Vector3.new(1, 1, 1) then
+                            local cf = part.CFrame
+                            local function axisMult(axisVec)
+                                if math.abs(axisVec.X) > 0.5 then return mult.X end
+                                if math.abs(axisVec.Y) > 0.5 then return mult.Y end
+                                return mult.Z
+                            end
+                            local mr = axisMult(cf:VectorToObjectSpace(target.CFrame.RightVector))
+                            local mu = axisMult(cf:VectorToObjectSpace(target.CFrame.UpVector))
+                            local mf = axisMult(cf:VectorToObjectSpace(target.CFrame.LookVector))
+                            part.Size = Vector3.new(part.Size.X * mr, part.Size.Y * mu, part.Size.Z * mf)
+                        end
+                        if shift then
+                            part.CFrame = part.CFrame
+                                + target.CFrame.RightVector * shift.X
+                                + target.CFrame.UpVector * shift.Y
+                                + target.CFrame.LookVector * shift.Z
+                        end
+                    end
+                end
+
+                -- Deform mode (pants): weld each piece to the body part it
+                -- belongs to so the item bends with the limbs instead of sitting
+                -- rigidly on the hips. Exact name match wins; otherwise nearest.
+                local matched = {}
+                if cfg.deform then
+                    local bodyParts = {}
+                    for _, obj in ipairs(char:GetChildren()) do
+                        if obj:IsA("BasePart") then table.insert(bodyParts, obj) end
+                    end
+                    local topPart, pinAboveY
+                    if cfg.deformTop then
+                        topPart = char:FindFirstChild(cfg.deformTop.part or "LowerTorso")
+                            or char:FindFirstChild("UpperTorso")
+                            or char:FindFirstChild("Torso")
+                            or char:FindFirstChild("Hips")
+                        if topPart then
+                            pinAboveY = topPart.Position.Y - topPart.Size.Y * 0.5
+                        end
+                    end
+                    for _, part in ipairs(parts) do
+                        local bestPart, bestDist
+                        if topPart and pinAboveY and part.Position.Y >= pinAboveY then
+                            bestPart = topPart
+                        else
+                            local nname = normalizeName(part.Name)
+                            for _, bodyPart in ipairs(bodyParts) do
+                                if normalizeName(bodyPart.Name) == nname then
+                                    bestPart, bestDist = bodyPart, -1
+                                    break
+                                end
+                                local dist = (bodyPart.Position - part.Position).Magnitude
+                                if not bestDist or dist < bestDist then
+                                    bestPart = bodyPart
+                                    bestDist = dist
+                                end
+                            end
+                        end
+                        if bestPart then
+                            matched[part] = true
+                            local weld = Instance.new("Motor6D")
+                            weld.Name = cfg.weldName .. "_" .. part.Name
+                            weld.Part0 = bestPart
+                            weld.Part1 = part
+                            weld.C0 = bestPart.CFrame:ToObjectSpace(part.CFrame)
+                            weld.C1 = CFrame.new()
+                            weld.Parent = bestPart
+                        end
+                    end
+                end
+
+                -- Weld the remaining parts to the anchor BEFORE parenting,
+                -- otherwise gravity nudges the unanchored parts for a frame.
+                for _, part in ipairs(parts) do
+                    if part ~= anchor and not matched[part] then
+                        local weld = Instance.new("Weld")
+                        weld.Name = "TSGPartWeld"
+                        weld.Part0 = anchor
+                        weld.Part1 = part
+                        weld.C0 = anchor.CFrame:ToObjectSpace(part.CFrame)
+                        weld.C1 = CFrame.new()
+                        weld.Parent = anchor
+                    end
+                end
+
+                clone.Parent = char
+                if not matched[anchor] then
+                    weldToPart(target, anchor, cfg.weldName .. "_" .. name)
+                end
+                if wearColorEnabled() then
+                    local wearColor = getWearColor()
+                    for _, part in ipairs(parts) do part.Color = wearColor end
+                end
+                if GLOW_ITEMS[name] then
+                    for _, part in ipairs(parts) do applyGlow(part) end
+                end
+                worn[name] = true
+            end
+
+            local function restoreWearColors()
+                local names = {}
+                for name in pairs(worn) do table.insert(names, name) end
+                for _, name in ipairs(names) do wear(name) end
+            end
+
+            local function refresh(name)
+                local char = getCharacter()
+                if not char then return end
+
+                if activeIsClothing then
+                    if not char:FindFirstChildOfClass(cfg.clothingClass) then wear(name) end
+                    return
+                end
+
+                local target = cfg.getTarget()
+                if not target then return end
+
+                local root = rootFor(name)
+                local anchor
+                if root then
+                    if root:IsA("BasePart") then
+                        anchor = root
+                    else
+                        anchor = root:FindFirstChild("Handle") or root:FindFirstChildWhichIsA("BasePart")
+                    end
+                end
+
+                if not anchor or root.Parent ~= char then wear(name); return end
+
+                local function fixPart(part)
+                    if part:IsA("BasePart") then
+                        part.Anchored = false
+                        part.CanCollide = false
+                        part.Massless = true
+                    end
+                end
+                fixPart(root)
+                for _, obj in ipairs(root:GetDescendants()) do
+                    fixPart(obj)
+                    if (obj:IsA("JointInstance") or obj:IsA("WeldConstraint")) and obj.Name ~= "TSGPartWeld" then
+                        obj:Destroy()
+                    end
+                end
+
+                local weld = target:FindFirstChild(cfg.weldName .. "_" .. name)
+                if cfg.deform then
+                    local welded = false
+                    for _, obj in ipairs(char:GetChildren()) do
+                        if obj:IsA("BasePart") then
+                            local w = obj:FindFirstChild(cfg.weldName .. "_" .. anchor.Name)
+                            if w and w.Part1 == anchor then welded = true; break end
+                        end
+                    end
+                    if not welded then weldToPart(target, anchor, cfg.weldName .. "_" .. name) end
+                elseif not weld or weld.Part1 ~= anchor then
+                    weldToPart(target, anchor, cfg.weldName .. "_" .. name)
+                end
+            end
+
+            local function names()
+                local out = {}
+                for name in pairs(worn) do table.insert(out, name) end
+                return out
+            end
+
+            local function sync()
+                local selected = flag(cfg.dropdown)
+                local wanted = {}
+                if typeof(selected) == "table" then
+                    for name, on in pairs(selected) do
+                        if on == true and name ~= "None" then wanted[name] = true end
+                    end
+                elseif selected and selected ~= "None" then
+                    wanted[selected] = true
+                end
+
+                for name in pairs(worn) do
+                    if not wanted[name] then clear(name); worn[name] = nil end
+                end
+                for name in pairs(wanted) do
+                    if not worn[name] then wear(name) end
+                end
+
+                if next(worn) == nil then
+                    if activeIsClothing and clothingStore ~= nil then
+                        local char = getCharacter()
+                        local item = char and char:FindFirstChildOfClass(cfg.clothingClass)
+                        if item then item[cfg.clothingClass .. "Template"] = clothingStore end
+                    end
+                    activeIsClothing = false
+                    clothingStore = nil
+                end
+            end
+            watch(cfg.dropdown, sync)
+
+            watch(cfg.colorKey, function()
+                if wearColorEnabled() then applyWearColor() end
+            end)
+
+            local colorWasOn = false
+            local function refreshWearColor()
+                local on = wearColorEnabled()
+                if on == colorWasOn then return end
+                colorWasOn = on
+                if on then applyWearColor() else restoreWearColors() end
+            end
+            watch("mn_cos_colorcos", refreshWearColor)
+            watch("mn_cos_recolorcos", refreshWearColor)
+
+            systems[#systems + 1] = {
+                refreshAll = function()
+                    if next(worn) == nil then return end
+                    if not activeIsClothing then hideNativeClothing() end
+                    for _, name in ipairs(names()) do refresh(name) end
+                end,
+                rebuild = function()
+                    for _, name in ipairs(names()) do wear(name) end
+                end,
+            }
+        end
+
+        -- Shared placement/sizing so the Mod pieces sit exactly like the Admin ones
+        local adminArmorStretch = function(_, t)
+            return Vector3.new(1, 1, 1), Vector3.new(0, 0.24 * t, 0)
+        end
+        local adminPantsAdjust = CFrame.new(-0.1, -0.45, -0.25) * CFrame.Angles(0, math.rad(90), 0)
+        local adminPantsStretch = function(_, t)
+            local width = 1.42 - 0.47 * t
+            local lean = 0.07 * t - 0.1 * t * t * t
+            local knee = math.max(0, 1 - math.abs(t - 0.4) / 0.3)
+            local seam = math.max(0, 1 - math.abs(t - 0.6) / 0.25)
+            local down = 0.04 * knee - 0.10 * t + 0.04 * seam
+            return Vector3.new(width, 1, 1.15), Vector3.new(0, down, lean)
+        end
+        local adminBagAdjust = CFrame.new(0, 0.5, 0.2) * CFrame.Angles(0, math.rad(90), 0)
+        local adminBagStretch = function(_, t)
+            return Vector3.new(1, 1, 1), Vector3.new(0, -0.3 * (1 - t), 0)
+        end
+
+        buildWearSystem({
+            dropdown = "mn_cos_body",
+            colorKey = "mn_cos_body_col",
+            colorCategory = "Body Wear",
+            attribute = "TSGBodyWear",
+            weldName = "TSGBodyWeld",
+            clothingClass = "Shirt",
+            paths = {
+                ["Admin Armor"] = { "game", "Items", "models", "Admin Armor" },
+                ["Mod Armor"] = { "game", "Items", "models", "Mod Armor" },
+                ["Target Practice"] = { "game", "Cosmetics", "cosmetics", "Target Practice" },
+            },
+            adjust = {},
+            stretch = {
+                ["Admin Armor"] = adminArmorStretch,
+                ["Mod Armor"] = adminArmorStretch,
+            },
+            getTarget = function()
+                local char = getCharacter()
+                if not char then return nil end
+                local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+                if torso then return torso, CFrame.new() end
+                return char:FindFirstChild("HumanoidRootPart"), CFrame.new()
+            end,
+        })
+
+        buildWearSystem({
+            dropdown = "mn_cos_pants",
+            colorKey = "mn_cos_pants_col",
+            colorCategory = "Pants Wear",
+            attribute = "TSGPantsWear",
+            weldName = "TSGPantsWeld",
+            clothingClass = "Pants",
+            deform = true,
+            deformTop = { part = "LowerTorso" },
+            paths = {
+                ["Admin Pants"] = { "game", "Items", "models", "Admin Pants" },
+                ["Mod Pants"] = { "game", "Items", "models", "Mod Pants" },
+            },
+            adjust = {
+                ["Admin Pants"] = adminPantsAdjust,
+                ["Mod Pants"] = adminPantsAdjust,
+            },
+            stretch = {
+                ["Admin Pants"] = adminPantsStretch,
+                ["Mod Pants"] = adminPantsStretch,
+            },
+            getTarget = function()
+                local char = getCharacter()
+                if not char then return nil end
+                local lower = char:FindFirstChild("LowerTorso") or char:FindFirstChild("Hips")
+                if lower then return lower, CFrame.new(0.5, -lower.Size.Y * 0.5 - 1.5, 0) end
+                local torso = char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso")
+                if torso then return torso, CFrame.new(0, -torso.Size.Y * 0.5, 0) end
+                return char:FindFirstChild("HumanoidRootPart"), CFrame.new()
+            end,
+        })
+
+        buildWearSystem({
+            dropdown = "mn_cos_back",
+            colorKey = "mn_cos_back_col",
+            colorCategory = "Back Wear",
+            attribute = "TSGBackWear",
+            weldName = "TSGBackWeld",
+            clothingClass = "Backpack",
+            paths = {
+                ["Admin Bag"] = { "game", "Items", "models", "Admin Bag" },
+                ["Mod Bag"] = { "game", "Items", "models", "Mod Bag" },
+                ["Xpie101gamers Cape"] = { "game", "Cosmetics", "cosmetics", "Xpie101gamers Cape" },
+                ["Wolf Pelt Cape"] = { "game", "Cosmetics", "cosmetics", "Wolf Pelt Cape" },
+                ["Grey Wolf Pelt Cape"] = { "game", "Cosmetics", "cosmetics", "Grey Wolf Pelt Cape" },
+                ["Royal Embroidered Cape"] = { "game", "Cosmetics", "cosmetics", "Royal Embroidered Cape" },
+                ["Angelic Wings"] = { "game", "Cosmetics", "cosmetics", "Angelic Wings" },
+                ["Demonic Wings"] = { "game", "Cosmetics", "cosmetics", "Demonic Wings" },
+            },
+            adjust = {
+                ["Admin Bag"] = adminBagAdjust,
+                ["Mod Bag"] = adminBagAdjust,
+                ["Xpie101gamers Cape"] = CFrame.new(0, -1.0, 2.4) * CFrame.Angles(0, math.rad(90), 0),
+                ["Royal Embroidered Cape"] = CFrame.new(0, -1.1, 2.0) * CFrame.Angles(0, math.rad(90), 0),
+                ["Angelic Wings"] = CFrame.new(0, 0, 1.1) * CFrame.Angles(0, math.rad(90), 0),
+                ["Demonic Wings"] = CFrame.new(0, 0, 1.1) * CFrame.Angles(0, math.rad(90), 0),
+            },
+            stretch = {
+                ["Admin Bag"] = adminBagStretch,
+                ["Mod Bag"] = adminBagStretch,
+            },
+            getTarget = function()
+                local char = getCharacter()
+                if not char then return nil end
+                local torso = char:FindFirstChild("UpperTorso") or char:FindFirstChild("Torso")
+                if torso then return torso, CFrame.new(0, 0, torso.Size.Z * 0.5) end
+                return char:FindFirstChild("HumanoidRootPart"), CFrame.new()
+            end,
+        })
+
+        -- ==================================================================
+        -- Recolour the player's currently equipped gear + own body colour.
+        -- Original colours are restored when the checkbox is turned off and
+        -- the colour is re-applied after respawning.
+        -- ==================================================================
+        local STANDARD_NAMES = {
+            Head = true, UpperTorso = true, LowerTorso = true, Torso = true,
+            LeftUpperArm = true, LeftLowerArm = true, LeftHand = true,
+            RightUpperArm = true, RightLowerArm = true, RightHand = true,
+            ["Left Arm"] = true, ["Right Arm"] = true,
+            LeftUpperLeg = true, LeftLowerLeg = true, LeftFoot = true,
+            RightUpperLeg = true, RightLowerLeg = true, RightFoot = true,
+            ["Left Leg"] = true, ["Right Leg"] = true,
+            HumanoidRootPart = true, Humanoid = true,
+        }
+        local SCRIPT_ATTRIBUTES = {
+            "TSGCosmetic", "TSGBodyWear", "TSGPantsWear",
+            "TSGBackWear", "TSGGlow", "TSGHairTransparency",
+        }
+        local function isScriptOwned(obj)
+            for _, attr in ipairs(SCRIPT_ATTRIBUTES) do
+                if obj:GetAttribute(attr) ~= nil then return true end
+            end
+            return false
+        end
+
+        local originalColors = {}
+        local bodyOriginals = {}
+        local function storeOriginal(store, part)
+            if store[part] == nil then store[part] = part.Color end
+        end
+        local function restoreStore(store)
+            for part, color in pairs(store) do
+                if part.Parent then part.Color = color end
+                store[part] = nil
+            end
+        end
+
+        local function findEquippedModel(keywords)
+            local char = getCharacter()
+            if not char then return nil end
+            for _, obj in ipairs(char:GetChildren()) do
+                if not STANDARD_NAMES[obj.Name]
+                    and not obj:IsA("Shirt") and not obj:IsA("Pants")
+                    and not obj:IsA("Humanoid") and not obj:IsA("Backpack")
+                    and not isScriptOwned(obj) then
+                    local name = obj.Name:lower()
+                    for _, kw in ipairs(keywords) do
+                        if name:find(kw:lower(), 1, true) then return obj end
+                    end
+                end
+            end
+            return nil
+        end
+
+        local function partsFromNameList(namesList)
+            local char = getCharacter()
+            if not char then return {} end
+            local out = {}
+            for _, name in ipairs(namesList) do
+                local p = char:FindFirstChild(name)
+                if p and p:IsA("BasePart") and not isScriptOwned(p) then table.insert(out, p) end
+            end
+            return out
+        end
+
+        local function getTargetParts(targets)
+            local char = getCharacter()
+            if not char then return {} end
+            local parts = {}
+
+            if targets["Head"] then
+                for _, p in ipairs(collectParts(char:FindFirstChild("Head"))) do
+                    if not isScriptOwned(p) then table.insert(parts, p) end
+                end
+            end
+
+            if targets["Shirt"] then
+                local model = findEquippedModel({ "shirt", "armor", "armour", "chest", "torso", "top", "jacket", "vest", "plate" })
+                if model then
+                    for _, p in ipairs(collectParts(model)) do
+                        if not isScriptOwned(p) then table.insert(parts, p) end
+                    end
+                else
+                    for _, p in ipairs(partsFromNameList({
+                        "UpperTorso", "LowerTorso", "Torso",
+                        "LeftUpperArm", "LeftLowerArm", "LeftHand",
+                        "RightUpperArm", "RightLowerArm", "RightHand",
+                        "Left Arm", "Right Arm",
+                    })) do table.insert(parts, p) end
+                end
+            end
+
+            if targets["Pants"] then
+                local model = findEquippedModel({ "pant", "leg", "bottom", "trouser", "short" })
+                if model then
+                    for _, p in ipairs(collectParts(model)) do
+                        if not isScriptOwned(p) then table.insert(parts, p) end
+                    end
+                else
+                    for _, p in ipairs(partsFromNameList({
+                        "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+                        "RightUpperLeg", "RightLowerLeg", "RightFoot",
+                        "Left Leg", "Right Leg",
+                    })) do table.insert(parts, p) end
+                end
+            end
+
+            if targets["Bag"] then
+                local model = findEquippedModel({ "bag", "back", "pack", "cape", "wing", "sack", "satchel" })
+                if not model then
+                    for _, obj in ipairs(char:GetChildren()) do
+                        if obj:IsA("Accessory") and not isScriptOwned(obj) then model = obj; break end
+                    end
+                end
+                if model then
+                    for _, p in ipairs(collectParts(model)) do
+                        if not isScriptOwned(p) then table.insert(parts, p) end
+                    end
+                end
+            end
+
+            return parts
+        end
+
+        local function selectedSet(set)
+            local out = {}
+            if type(set) == "table" then
+                for k, v in pairs(set) do
+                    if v == true then out[k] = true
+                    elseif type(k) == "number" and type(v) == "string" then out[v] = true end
+                end
+            end
+            return out
+        end
+
+        local function bodyParts()
+            local char = getCharacter()
+            if not char then return {} end
+            local out = {}
+            for _, name in ipairs({
+                "Head", "UpperTorso", "LowerTorso", "Torso",
+                "LeftUpperArm", "LeftLowerArm", "LeftHand",
+                "RightUpperArm", "RightLowerArm", "RightHand",
+                "Left Arm", "Right Arm",
+                "LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+                "RightUpperLeg", "RightLowerLeg", "RightFoot",
+                "Left Leg", "Right Leg",
+            }) do
+                local p = char:FindFirstChild(name)
+                if p and p:IsA("BasePart") and not isScriptOwned(p) then table.insert(out, p) end
+            end
+            return out
+        end
+
+        local function applyRecolor()
+            local targets = selectedSet(flag("mn_cos_target"))
+            local color = flag("mn_cos_gearcolor") or Color3.fromRGB(255, 255, 255)
+            restoreStore(originalColors)
+            local seen = {}
+            for _, part in ipairs(getTargetParts(targets)) do
+                if not seen[part] then
+                    seen[part] = true
+                    storeOriginal(originalColors, part)
+                    part.Color = color
+                end
+            end
+        end
+        local function restoreRecolor() restoreStore(originalColors) end
+        local function recolorIsOn() return flag("mn_cos_recolor") == true end
+
+        local function applyBodyColor()
+            local color = flag("mn_cos_bodycolor_pick") or Color3.fromRGB(255, 255, 255)
+            restoreStore(bodyOriginals)
+            for _, part in ipairs(bodyParts()) do
+                storeOriginal(bodyOriginals, part)
+                part.Color = color
+            end
+        end
+        local function bodyColorIsOn() return flag("mn_cos_bodycolor") == true end
+
+        watch("mn_cos_recolor", function()
+            if recolorIsOn() then applyRecolor() else restoreRecolor() end
+        end)
+        watch("mn_cos_gearcolor", function() if recolorIsOn() then applyRecolor() end end)
+        watch("mn_cos_target", function() if recolorIsOn() then applyRecolor() end end)
+        watch("mn_cos_bodycolor", function()
+            if bodyColorIsOn() then applyBodyColor() else restoreStore(bodyOriginals) end
+        end)
+        watch("mn_cos_bodycolor_pick", function() if bodyColorIsOn() then applyBodyColor() end end)
+
+        -- ----- follow head + keep wear attached + refresh glow/hair ----------
+        local cachedHead, cachedHeadCFrame = nil, nil
+        local function followHead()
+            local head = cachedHead
+            if not head or not head.Parent then
+                local char = getCharacter()
+                head = char and char:FindFirstChild("Head")
+                cachedHead = head
+                cachedHeadCFrame = nil
+            end
+            if not head then return end
+            local headCFrame = head.CFrame
+            if headCFrame == cachedHeadCFrame then return end
+            cachedHeadCFrame = headCFrame
+            for _, frames in pairs(activeCosmetics) do
+                for _, entry in ipairs(frames) do
+                    if entry.part.Parent then entry.part.CFrame = headCFrame * entry.offset end
+                end
+            end
+        end
+
+        local lastCheck = 0
+        LoopConnect(function()
+            followHead()
+            local now = os.clock()
+            if now - lastCheck < 1 then return end
+            lastCheck = now
+            syncAvatarHair()
+            refreshGlowBloom()
+            for _, sys in ipairs(systems) do sys.refreshAll() end
+        end)
+
+        -- ----- respawn -------------------------------------------------------
+        track("CosC_Respawn", LocalPlayer.CharacterAdded:Connect(function()
+            task.wait(0.5)
+            cachedHead, cachedHeadCFrame = nil, nil
+            for name in pairs(activeCosmetics) do wearCosmetic(name) end
+            syncAvatarHair()
+            hookJointCleaner(getCharacter())
+            for _, sys in ipairs(systems) do sys.rebuild() end
+            if recolorIsOn() then applyRecolor() end
+            if bodyColorIsOn() then applyBodyColor() end
+        end))
+
+        -- Re-apply everything once on load in case the character already exists.
+        syncHeadWear()
+        for _, sys in ipairs(systems) do sys.rebuild() end
+        hookJointCleaner(getCharacter())
     end
-
-    onChange("mn_cos_head",  function() syncCategory("Head", "mn_cos_head") end)
-    onChange("mn_cos_body",  function() syncCategory("Shirt", "mn_cos_body") end)
-    onChange("mn_cos_pants", function() syncCategory("Pants", "mn_cos_pants") end)
-    onChange("mn_cos_back",  function() syncCategory("Bag", "mn_cos_back") end)
-
-    LoopConnect(function()
-        if next(cosmeticFrames) ~= nil then followCosmetics() end
-        applyBodyColor()
-        applyGearColor()
-        for _, pair in ipairs({ { "Head", "mn_cos_head_col" }, { "Shirt", "mn_cos_body_col" }, { "Pants", "mn_cos_pants_col" }, { "Bag", "mn_cos_back_col" } }) do
-            if flag("mn_cos_colorcos") then applyCategoryColor(pair[1], flag(pair[2]) or Color3.fromRGB(255, 255, 255)) end
-        end
-    end)
-    track("CosmeticsRespawn", LocalPlayer.CharacterAdded:Connect(function()
-        task.wait(0.5)
-        cosmeticFrames = {}
-        for _, pair in ipairs({ { "Head", "mn_cos_head" }, { "Shirt", "mn_cos_body" }, { "Pants", "mn_cos_pants" }, { "Bag", "mn_cos_back" } }) do
-            syncCategory(pair[1], pair[2])
-        end
-    end))
+    pcall(CosmeticBackend)
 
     -- ---------- cosmetics presets ----------
     local COSMETIC_FOLDER = "NEVERLOSE/cosmetics"
@@ -9849,5 +8926,10 @@ do
     local ok, err = pcall(TSG_InitMovement, Window, Library, Icons)
     if not ok then warn("[Neverlose] Movement init failed: " .. tostring(err)) end
 end
+
+-- Every module has finished building its widgets now, so re-apply anything a
+-- config set while the script was still loading. This is what lets a config
+-- load without waiting for the per-module "backend loaded" toasts.
+pcall(flushPendingFlags)
 
 return Library
