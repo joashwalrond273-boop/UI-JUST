@@ -1652,7 +1652,7 @@ local Window = Library:CreateWindow({
 
 Window:AddCategory("Aimbot")
 local Ragebot  = Window:AddTab("Ragebot",  Icons.crosshairs)
-local AntiAim  = Window:AddTab("Anti-aim", Icons.ghost)
+local CombatTab = Window:AddTab("COMBAT", Icons.dagger)
 local Legitbot = Window:AddTab("Legitbot", Icons.mouse)
 
 Window:AddCategory("Visuals")
@@ -1712,25 +1712,6 @@ a2:AddCheckbox({ Name = "Stop on release", Default = true, Flag = "adv_release" 
 local p1 = RPre:AddGroup("Presets", Icons.crown, "Left")
 p1:AddDropdown({ Name = "Preset", Items = { "Balanced", "Aggressive", "Safe", "Custom" }, Flag = "pre_preset" })
 p1:AddButton({ Name = "Load preset", Callback = function() print("preset loaded") end })
-
-local AAGen = AntiAim:AddSubtab("General")
-AntiAim:AddSubtab("Conditions")
-local b1 = AAGen:AddGroup("Base", Icons.baby, "Left", 220)
-b1:AddCheckbox({ Name = "Enabled", Flag = "aa_enabled" })
-b1:AddDropdown({ Name = "Pitch", Items = { "None", "Up", "Down", "Zero", "Random" }, Flag = "aa_pitch" })
-b1:AddDropdown({ Name = "Yaw base", Items = { "Local view", "At targets", "Static" }, Flag = "aa_yawbase" })
-b1:AddSlider({ Name = "Yaw offset", Min = -180, Max = 180, Default = 0, Suffix = "°", Flag = "aa_yaw" })
-b1:AddSlider({ Name = "Jitter", Min = 0, Max = 90, Default = 0, Suffix = "°", Flag = "aa_jitter" })
-local b2 = AAGen:AddGroup("Keys", Icons.ad, "Left", 176)
-b2:AddKeybind({ Name = "Manual left", Default = Enum.KeyCode.Z, Flag = "aa_left" })
-b2:AddKeybind({ Name = "Manual right", Default = Enum.KeyCode.C, Flag = "aa_right" })
-b2:AddKeybind({ Name = "Manual back", Default = Enum.KeyCode.X, Flag = "aa_back" })
-local b3 = AAGen:AddGroup("Advanced", nil, "Right")
-b3:AddCheckbox({ Name = "Freestanding", Flag = "aa_free" })
-b3:AddCheckbox({ Name = "Disable on use", Default = true, Flag = "aa_use" })
-b3:AddCheckbox({ Name = "Randomize body", Flag = "aa_body" })
-b3:AddSlider({ Name = "Body limit", Min = 0, Max = 60, Default = 58, Suffix = "°", Flag = "aa_bodylim" })
-b3:AddDropdown({ Name = "Fake mode", Items = { "Off", "Static", "Jitter", "Random" }, Flag = "aa_fake" })
 
 local LGen = Legitbot:AddSubtab("General")
 local l1 = LGen:AddGroup("Assist", Icons.mouse, "Left")
@@ -3028,9 +3009,632 @@ local function TSG_InitCombat(Window, Library, Icons)
         end
     end
 
+    -- ---------- SILENT AIM (hook based) ----------
+    -- Ported from URIEL: it never moves the camera and never resizes body parts.
+    -- Instead it watches the game's own Raycast / FireServer / InvokeServer calls
+    -- through a __namecall hook and rewrites the arguments they carry (direction,
+    -- origin, hit position...) so the shot lands on the chosen target while
+    -- everything on screen stays untouched.
+
+    local function flagVal(n) return Library.Flags[n] end
+
+    local SilentAim = {
+        Target = nil,
+        Accum = 0,
+        Ring = nil,
+        WallCache = {},
+        MatchCache = nil,
+        Supported = (typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function" and typeof(checkcaller) == "function"),
+        MouseHook = nil,
+        CachedMouse = nil,
+        RingUnsupported = false,
+        ShotUntil = 0,
+        SHOT_WINDOW = 0.25,
+        InWater = false,
+        HeldWeapon = false,
+        SlotAllowed = true,
+        connected = false,
+    }
+
+    function SilentAim.markShot()
+        SilentAim.ShotUntil = tick() + (SilentAim.SHOT_WINDOW or 0.25)
+    end
+
+    function SilentAim.shotWindowOpen()
+        return tick() <= (SilentAim.ShotUntil or 0)
+    end
+
+    -- Opens the WallBang window on the player's own attack so the faked ray
+    -- result is only returned for the shot actually being taken.
+    function SilentAim.hookShotChar(char)
+        if not char then return end
+        disconnect("SilentAimShotTool")
+        track("SilentAimShotTool", char.ChildAdded:Connect(function(child)
+            if child:IsA("Tool") then
+                child.Activated:Connect(function() SilentAim.markShot() end)
+            end
+        end))
+        for _, child in ipairs(char:GetChildren()) do
+            if child:IsA("Tool") then
+                child.Activated:Connect(function() SilentAim.markShot() end)
+            end
+        end
+    end
+
+    SilentAim.RayParams = RaycastParams.new()
+    SilentAim.RayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+    local function keySet(...)
+        local set = {}
+        for i = 1, select("#", ...) do set[(select(i, ...))] = true end
+        return set
+    end
+
+    SilentAim.MouseKeys = keySet("Hit", "Target", "TargetFilter", "UnitRay", "X", "Y")
+    SilentAim.V3_DIR = keySet("direction", "lookvector", "dir", "aimdirection")
+    SilentAim.V3_ORG = keySet("origin", "start", "startpos", "startposition", "muzzleposition")
+    SilentAim.V3_HIT = keySet("hitposition", "hitpos", "endposition", "endpos", "targetposition")
+    SilentAim.CF_ORG = keySet("origin", "start", "startpos", "startposition")
+    SilentAim.TV_HIT = keySet("hitposition", "hitpos", "endposition")
+    SilentAim.TV_DIR = keySet("direction", "lookvector", "dir")
+    SilentAim.TV_ORG = keySet("origin", "start", "startposition")
+    SilentAim.KEY_DIR2 = keySet("direction", "lookvector")
+    SilentAim.WB_KEYS = keySet("hitthroughwall", "ignorewalls", "wallbang", "penetrate")
+
+    -- True whenever silent aim can be active at all: the main toggle, or the
+    -- Slot System, which arms silent aim by itself for the picked slots.
+    function SilentAim.armed()
+        return flagVal("SilentAimHK") == true or flagVal("SAHKSlotSystem") == true
+    end
+
+    function SilentAim.isEnabled()
+        if flagVal("SAHKSlotSystem") then
+            return SilentAim.SlotAllowed == true
+        end
+        return flagVal("SilentAimHK") == true
+    end
+
+    function SilentAim.getAimMethods()
+        local selected = flagVal("SAHKAimMethods")
+        local result = { ray = false, fire = false, invoke = false, mouse = false }
+        if type(selected) ~= "table" then
+            result.ray = true
+            return result
+        end
+        for key, value in pairs(selected) do
+            local name = type(key) == "string" and key or value
+            if name == "Raycast" then result.ray = true
+            elseif name == "FireServer" then result.fire = true
+            elseif name == "InvokeServer" then result.invoke = true
+            elseif name == "Mouse.Hit" then result.mouse = true end
+        end
+        if not (result.ray or result.fire or result.invoke or result.mouse) then
+            result.ray = true
+        end
+        return result
+    end
+
+    -- Remote names to intercept; the shot remotes are few and stable, so the
+    -- lowercase + match result is memoised.
+    function SilentAim.matchesRemote(name)
+        local names = { "hit", "bullet", "projectile", "hitscan" }
+        local cache = SilentAim.MatchCache
+        if not cache then cache = { hits = {} }; SilentAim.MatchCache = cache end
+        local hit = cache.hits[name]
+        if hit == nil then
+            local lower = string.lower(name)
+            hit = false
+            for i = 1, #names do
+                if string.find(lower, names[i], 1, true) then hit = true; break end
+            end
+            cache.hits[name] = hit
+        end
+        return hit
+    end
+
+    function SilentAim.getTargetPart(character)
+        local mode = flagVal("SAHKTargetPart") or "Head"
+        if mode == "Random" then
+            local chance = flagVal("SAHKHeadshotChance") or 100
+            if math.random(1, 100) <= chance then
+                return character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")
+            end
+            return character:FindFirstChild("HumanoidRootPart") or character:FindFirstChild("Head")
+        end
+        return character:FindFirstChild(mode)
+            or character:FindFirstChild("Head")
+            or character:FindFirstChild("HumanoidRootPart")
+    end
+
+    function SilentAim.predict(part)
+        if not part or not part.Parent then return part and part.Position or nil end
+        return part.Position
+    end
+
+    function SilentAim.findTarget()
+        local camera = workspace.CurrentCamera
+        local character = LocalPlayer.Character
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        if not camera or not root then return nil end
+
+        local threeSixty = flagVal("SAHK360Mode") or false
+        local radius = flagVal("SAHKFOVRadius") or 100
+        local range = flagVal("SAHKTargetRange") or 10000
+        local priority = flagVal("SAHKPriorityMode") or "Crosshair"
+        local targetPlayer = flagVal("SAHKTargetPlayer") or "All"
+
+        local center = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+        local bestPart, bestScore = nil, math.huge
+
+        for _, otherPlayer in ipairs(PlayerList) do
+            if otherPlayer ~= LocalPlayer and not isTeammate(otherPlayer)
+                and (targetPlayer == "All" or otherPlayer.Name == targetPlayer) then
+                local otherChar = otherPlayer.Character
+                local humanoid = otherChar and otherChar:FindFirstChildOfClass("Humanoid")
+                if otherChar and humanoid and humanoid.Health > 0 and not otherChar:FindFirstChildOfClass("ForceField") then
+                    local otherRoot = otherChar:FindFirstChild("HumanoidRootPart")
+                    if otherRoot then
+                        local worldDist = (otherRoot.Position - root.Position).Magnitude
+                        if worldDist <= range then
+                            local part = SilentAim.getTargetPart(otherChar)
+                            if part and part.Parent then
+                                local screenPos, onScreen = camera:WorldToViewportPoint(part.Position)
+                                local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                                local inFOV = threeSixty or (onScreen and screenDist <= radius)
+                                if inFOV then
+                                    local score
+                                    if priority == "Distance" then score = worldDist
+                                    elseif priority == "Health" then score = humanoid.Health
+                                    else score = screenDist end
+                                    if score < bestScore then
+                                        bestPart, bestScore = part, score
+                                    end
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return bestPart
+    end
+
+    -- FOV ring, drawn with the executor's Drawing API. Skipped if unavailable.
+    function SilentAim.drawRing(visible, radius, camera)
+        if visible and not SilentAim.Ring and not SilentAim.RingUnsupported then
+            if typeof(Drawing) == "table" and typeof(Drawing.new) == "function" then
+                pcall(function()
+                    local circle = Drawing.new("Circle")
+                    circle.Thickness = 1
+                    circle.NumSides = 60
+                    circle.Filled = false
+                    circle.Transparency = 1
+                    circle.Color = Color3.fromRGB(255, 255, 255)
+                    circle.Visible = false
+                    SilentAim.Ring = circle
+                end)
+            else
+                SilentAim.RingUnsupported = true
+            end
+        end
+        local circle = SilentAim.Ring
+        if circle and camera then
+            circle.Visible = visible and true or false
+            if visible then
+                SilentAim.RingTargetRadius = math.max(1, radius)
+                if not SilentAim.RingRadius then SilentAim.RingRadius = SilentAim.RingTargetRadius end
+                circle.Position = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+            end
+        end
+    end
+
+    function SilentAim.stepRing(dt)
+        local circle = SilentAim.Ring
+        if not circle or not circle.Visible then return end
+        local camera = workspace.CurrentCamera
+        if not camera then return end
+        local target = SilentAim.RingTargetRadius or 0
+        local current = SilentAim.RingRadius or target
+        local alpha = 1 - math.exp(-14 * (dt or 0))
+        current = current + (target - current) * alpha
+        if math.abs(target - current) < 0.5 then current = target end
+        SilentAim.RingRadius = current
+        circle.Radius = math.max(1, current)
+        circle.Position = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
+    end
+
+    function SilentAim.showRing()
+        return flagVal("SAHKShowRing") or false
+    end
+
+    function SilentAim.update()
+        local camera = workspace.CurrentCamera
+        if not isAlive() then
+            SilentAim.Target = nil
+            SilentAim.drawRing(false, 0, camera)
+            return
+        end
+        local radius = flagVal("SAHKFOVRadius") or 100
+        SilentAim.drawRing(SilentAim.isEnabled() and SilentAim.showRing(), radius, camera)
+        SilentAim.Target = SilentAim.findTarget()
+    end
+
+    -- Rebuilds a {X=,Y=,Z=} table with the supplied vector, keeping extra keys.
+    function SilentAim.makeVecTable(template, newVec)
+        local copied = table.clone(template)
+        for key in pairs(copied) do
+            local lower = type(key) == "string" and string.lower(key) or key
+            if lower == "x" then copied[key] = newVec.X
+            elseif lower == "y" then copied[key] = newVec.Y
+            elseif lower == "z" then copied[key] = newVec.Z end
+        end
+        return copied
+    end
+
+    function SilentAim.teleportClearance(hitPart)
+        if hitPart and hitPart.Parent then return (hitPart.Size.Magnitude * 0.5) + 3 end
+        return 5
+    end
+
+    -- Rewrites a single value the game passed to a ray/remote so it points at
+    -- the target. keyHint is the lowercase argument/field name it sat under.
+    function SilentAim.rewriteValue(val, keyHint, targetPos, hitPart, bulletTeleport)
+        local t = typeof(val)
+        local clearance = bulletTeleport and SilentAim.teleportClearance(hitPart) or 0
+        if t == "Vector3" then
+            if SilentAim.V3_DIR[keyHint] then
+                return (targetPos - val).Unit
+            elseif SilentAim.V3_ORG[keyHint] then
+                if bulletTeleport then return targetPos - ((targetPos - val).Unit * clearance) end
+                return val
+            elseif SilentAim.V3_HIT[keyHint] then
+                return targetPos
+            end
+            return val
+        elseif t == "CFrame" then
+            if SilentAim.CF_ORG[keyHint] then
+                if bulletTeleport then return CFrame.new(targetPos - ((targetPos - val.Position).Unit * clearance)) end
+                return val
+            end
+            return CFrame.lookAt(val.Position, targetPos)
+        elseif t == "Ray" then
+            local origin = val.Origin
+            if bulletTeleport then origin = targetPos - ((targetPos - origin).Unit * clearance) end
+            return Ray.new(origin, (targetPos - origin).Unit * 1000)
+        elseif t == "table" then
+            local isVec = (val.X ~= nil or val.x ~= nil)
+                and (val.Y ~= nil or val.y ~= nil)
+                and (val.Z ~= nil or val.z ~= nil)
+            if isVec then
+                local vec = Vector3.new(val.X or val.x, val.Y or val.y, val.Z or val.z)
+                if SilentAim.TV_HIT[keyHint] then
+                    return SilentAim.makeVecTable(val, targetPos)
+                elseif SilentAim.TV_DIR[keyHint] then
+                    return SilentAim.makeVecTable(val, (targetPos - vec).Unit)
+                elseif SilentAim.TV_ORG[keyHint] then
+                    if bulletTeleport then return SilentAim.makeVecTable(val, targetPos - ((targetPos - vec).Unit * clearance)) end
+                    return val
+                end
+                return val
+            end
+            local rebuilt = {}
+            local hasDirection, hasHitPosition, hasHitPart = false, false, false
+            for key, value in pairs(val) do
+                local lower = type(key) == "string" and string.lower(key) or key
+                rebuilt[key] = SilentAim.rewriteValue(value, lower, targetPos, hitPart, bulletTeleport)
+                if SilentAim.TV_DIR[lower] then
+                    if SilentAim.KEY_DIR2[lower] then hasDirection = true end
+                elseif SilentAim.TV_HIT[lower] then
+                    hasHitPosition = true
+                elseif lower == "hitpart" or lower == "target" then
+                    hasHitPart = true
+                end
+            end
+            if hasDirection then
+                if not hasHitPosition then rebuilt["hitPosition"] = targetPos end
+                if not hasHitPart then rebuilt["hitPart"] = hitPart end
+            end
+            return rebuilt
+        end
+        return val
+    end
+
+    -- The __namecall wrapper. The shared dispatcher calls it as
+    -- handler(previous, ...) and only registers it while silent aim is armed.
+    function SilentAim.Namecall(original, ...)
+        if not original then return end
+        if not SilentAim.isEnabled() then return original(...) end
+
+        local method = getnamecallmethod()
+        if method ~= "Raycast" and method ~= "FireServer" and method ~= "InvokeServer" then
+            return original(...)
+        end
+        if checkcaller() then return original(...) end
+
+        local methods = SilentAim.getAimMethods()
+        local isRay = (method == "Raycast")
+        if isRay then
+            if not methods.ray then return original(...) end
+        else
+            if method == "FireServer" then
+                if not methods.fire then return original(...) end
+            elseif not methods.invoke then
+                return original(...)
+            end
+            local remote = ...
+            if typeof(remote) ~= "Instance" then return original(...) end
+            local class = remote.ClassName
+            if class ~= "RemoteEvent" and class ~= "RemoteFunction" and class ~= "UnreliableRemoteEvent" then
+                return original(...)
+            end
+            if not SilentAim.matchesRemote(remote.Name) then return original(...) end
+        end
+
+        local chance = flagVal("SAHKHitChance") or 100
+        if chance <= 0 or (chance < 100 and math.random(1, 100) > chance) then
+            return original(...)
+        end
+
+        local hitPart = SilentAim.Target
+        if not hitPart or not hitPart.Parent then return original(...) end
+        local targetPos = SilentAim.predict(hitPart)
+        if not targetPos then return original(...) end
+
+        local bulletTeleport = flagVal("SAHKBulletTeleport") or false
+        local wallBang = bulletTeleport or (flagVal("SAHKWallBang") or false)
+
+        if isRay then
+            local raySelf, origin, direction = ...
+            if typeof(origin) ~= "Vector3" or typeof(direction) ~= "Vector3" then
+                return original(...)
+            end
+            local toTarget = targetPos - origin
+            if wallBang and SilentAim.shotWindowOpen() and not SilentAim.InWater then
+                local dist = toTarget.Magnitude
+                return {
+                    Instance = hitPart,
+                    Position = targetPos,
+                    Normal = dist > 0.001 and toTarget.Unit or -direction.Unit,
+                    Material = hitPart.Material,
+                    Distance = dist,
+                }
+            end
+            return original(raySelf, origin, toTarget.Unit * direction.Magnitude, select(4, ...))
+        end
+
+        local args = table.pack(...)
+        local count = args.n
+        for i = 1, count do
+            local arg = args[i]
+            local argType = typeof(arg)
+            if argType == "table" then
+                args[i] = SilentAim.rewriteValue(arg, nil, targetPos, hitPart, bulletTeleport)
+            elseif argType == "Vector3" or argType == "CFrame" or argType == "Ray" then
+                args[i] = SilentAim.rewriteValue(arg, "direction", targetPos, hitPart, bulletTeleport)
+            end
+        end
+
+        if wallBang and SilentAim.shotWindowOpen() then
+            for i = 1, count do
+                local arg = args[i]
+                if type(arg) == "table" then
+                    for key in pairs(arg) do
+                        local lower = type(key) == "string" and string.lower(key) or key
+                        if SilentAim.WB_KEYS[lower] then arg[key] = true end
+                    end
+                end
+            end
+        end
+
+        return original(table.unpack(args, 1, count))
+    end
+
+    -- Optional Mouse.Hit interception. Only installed while "Mouse.Hit" is one
+    -- of the chosen Aim Methods.
+    function SilentAim.mouseIndex(original, self, key)
+        if not SilentAim.MouseKeys[key] or self ~= SilentAim.CachedMouse then
+            return original(self, key)
+        end
+        if not SilentAim.isEnabled() or (typeof(checkcaller) == "function" and checkcaller()) then
+            return original(self, key)
+        end
+        if not SilentAim.HeldWeapon then return original(self, key) end
+        local part = SilentAim.Target
+        if not part or not part.Parent then return original(self, key) end
+        if key == "Target" then
+            return part
+        elseif key == "TargetFilter" then
+            return nil
+        end
+        local camera = workspace.CurrentCamera
+        if not camera then return original(self, key) end
+        local pos = SilentAim.predict(part)
+        if not pos then return original(self, key) end
+        if key == "X" or key == "Y" then
+            local screen = camera:WorldToViewportPoint(pos)
+            if key == "X" then return screen.X end
+            return screen.Y
+        end
+        local origin = camera.CFrame.Position
+        local direction = pos - origin
+        if direction.Magnitude < 0.001 then return original(self, key) end
+        if key == "Hit" then
+            return CFrame.lookAt(pos, pos + direction.Unit)
+        end
+        return Ray.new(origin, direction.Unit * (direction.Magnitude + 5))
+    end
+
+    function SilentAim.installMouseHook()
+        if SilentAim.MouseHook or not SilentAim.Supported or typeof(hookmetamethod) ~= "function" then return end
+        local mouse = LocalPlayer:GetMouse()
+        if not mouse then return end
+        SilentAim.CachedMouse = mouse
+        local previous
+        local ok = pcall(function()
+            previous = hookmetamethod(game, "__index", function(self, key)
+                return SilentAim.mouseIndex(previous, self, key)
+            end)
+        end)
+        if ok then SilentAim.MouseHook = previous end
+    end
+
+    function SilentAim.removeMouseHook()
+        if not SilentAim.MouseHook then return end
+        pcall(function() hookmetamethod(game, "__index", SilentAim.MouseHook) end)
+        SilentAim.MouseHook = nil
+        SilentAim.CachedMouse = nil
+    end
+
+    function SilentAim.syncMouseHook()
+        if SilentAim.armed() and SilentAim.getAimMethods().mouse then
+            SilentAim.installMouseHook()
+        else
+            SilentAim.removeMouseHook()
+        end
+    end
+
+    -- ---------- shared __namecall dispatcher ----------
+    -- Hooking game.__namecall is the most invasive thing the script does, so the
+    -- wrapper only exists while a feature needs it and the chain is rebuilt from
+    -- the game's untouched metamethod whenever a handler is added / removed.
+    local NamecallBase, NamecallTop, NamecallHooks = nil, nil, {}
+    local function namecallAvailable()
+        return typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function"
+    end
+    local function captureNamecallBase()
+        if NamecallBase then return true end
+        if not namecallAvailable() then return false end
+        local original
+        original = hookmetamethod(game, "__namecall", function(...) return original(...) end)
+        hookmetamethod(game, "__namecall", original)
+        NamecallBase, NamecallTop = original, original
+        return true
+    end
+    local function rebuildNamecall()
+        if not NamecallBase then return end
+        local chain = NamecallBase
+        for _, handler in ipairs(NamecallHooks) do
+            local previous = chain
+            chain = function(...) return handler(previous, ...) end
+        end
+        if chain ~= NamecallTop then
+            NamecallTop = chain
+            hookmetamethod(game, "__namecall", chain)
+        end
+    end
+    local function addNamecallHook(handler)
+        if not captureNamecallBase() then return end
+        if table.find(NamecallHooks, handler) then return end
+        table.insert(NamecallHooks, handler)
+        rebuildNamecall()
+    end
+    local function removeNamecallHook(handler)
+        local index = table.find(NamecallHooks, handler)
+        if not index then return end
+        table.remove(NamecallHooks, index)
+        rebuildNamecall()
+    end
+
+    -- ---------- cached held tool / weapon ----------
+    local function getHeldToolId()
+        local id = tonumber(LocalPlayer:GetAttribute("equippedTool"))
+        if id then return id end
+        local character = LocalPlayer.Character
+        if character ~= HeldToolChar or not HeldToolCached then refreshHeldTool() end
+        local tool = HeldTool
+        if not tool then return nil end
+        local toolModel = tool:FindFirstChild("toolModel")
+        if toolModel then
+            id = tonumber(toolModel:GetAttribute("itemId") or toolModel:GetAttribute("id"))
+        end
+        if id then return id end
+        return tonumber(tool:GetAttribute("itemId") or tool:GetAttribute("id"))
+    end
+
+    local function isHoldingWeapon()
+        local id = getHeldToolId()
+        if not id then return false end
+        local data = TSG.Items and TSG.Items.getItemData(id)
+        local types = data and data.itemType
+        if not types then return false end
+        if type(types) == "string" then return string.find(types, "Weapon", 1, true) ~= nil end
+        for _, itemType in ipairs(types) do
+            if type(itemType) == "string" and string.find(itemType, "Weapon", 1, true) then return true end
+        end
+        return false
+    end
+
+    -- Throttled water sample for the WallBang guard, refreshed off the hook's
+    -- stack so the intercept never triggers another engine call.
+    local waterSample, waterNext = false, 0
+    local function sampleInWater()
+        local now = tick()
+        if now >= waterNext then waterNext = now + 0.2; waterSample = isInWater() end
+        return waterSample
+    end
+
+    if not SilentAim.Supported then
+        warn("[URIEL]: Silent Aim needs hookmetamethod, getnamecallmethod and checkcaller")
+    end
+
+    track("SilentAimShotInput", UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if gameProcessed then return end
+        if not SilentAim.isEnabled() then return end
+        local inputType = input.UserInputType
+        if inputType == Enum.UserInputType.MouseButton1 or inputType == Enum.UserInputType.Touch then
+            SilentAim.markShot()
+        end
+    end))
+    if LocalPlayer.Character then SilentAim.hookShotChar(LocalPlayer.Character) end
+    track("SilentAimShotCharAdded", LocalPlayer.CharacterAdded:Connect(function(char)
+        SilentAim.hookShotChar(char)
+    end))
+
+    -- Connects / disconnects the silent aim loop and the __namecall wrapper.
+    -- Runs whenever either thing that can arm silent aim flips: the main toggle,
+    -- or the Slot System (which arms it by itself).
+    function SilentAim.sync()
+        local armed = SilentAim.armed()
+        if armed == SilentAim.connected then return end
+        SilentAim.connected = armed
+        if armed then
+            if SilentAim.Supported then addNamecallHook(SilentAim.Namecall) end
+        else
+            removeNamecallHook(SilentAim.Namecall)
+        end
+        disconnect("SilentAimLoop")
+        SilentAim.syncMouseHook()
+        if armed then
+            SilentAim.SlotAllowed = (not flagVal("SAHKSlotSystem")) or slotAllows(flagVal("SAHKSlotSystemSlot"))
+            SilentAim.Accum = 0
+            SilentAim.Target = nil
+            SilentAim.drawRing(SilentAim.showRing(), flagVal("SAHKFOVRadius") or 100, workspace.CurrentCamera)
+            track("SilentAimLoop", LoopConnect(function(dt)
+                SilentAim.stepRing(dt)
+                if flagVal("SAHKWallBang") or flagVal("SAHKBulletTeleport") then
+                    SilentAim.InWater = sampleInWater()
+                end
+                local heldId = getHeldToolId()
+                if heldId ~= SilentAim.HeldWeaponId then
+                    SilentAim.HeldWeaponId = heldId
+                    SilentAim.HeldWeapon = isHoldingWeapon()
+                end
+                SilentAim.SlotAllowed = (not flagVal("SAHKSlotSystem")) or slotAllows(flagVal("SAHKSlotSystemSlot"))
+                local responsiveness = flagVal("SAHKResponsiveness") or 0.5
+                SilentAim.Accum = SilentAim.Accum + (dt or 0)
+                if SilentAim.Accum < responsiveness then return end
+                SilentAim.Accum = 0
+                SilentAim.update()
+            end))
+            Window:Notify("Enabled", "Silent Aim")
+        else
+            SilentAim.Target = nil
+            SilentAim.drawRing(false, 0, workspace.CurrentCamera)
+            Window:Notify("Disabled", "Silent Aim")
+        end
+    end
+
     -- ================= UI =================
-    Window:AddCategory("Combat")
-    local CombatTab = Window:AddTab("COMBAT", Icons.dagger)
     local CombatSub = CombatTab:AddSubtab("Combat")
 
     local KA_SLOTS = {}
@@ -3040,6 +3644,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- function so the feature loops close over them; assign here, do not re-declare.)
     local autoSwingToggle, smartSwingToggle
     local camlockToggle, clTargetDD, clOutlineTargetDD, clIgnoreTeamsDD, clPlayerListDD
+    local saTargetPlayerDD
 
     -- KILL AURA -------------------------------------------------
     local kaG = CombatSub:AddGroup("KILL AURA", Icons.crosshairs, "Left", 330)
@@ -3219,6 +3824,44 @@ local function TSG_InitCombat(Window, Library, Icons)
         Callback = function() aimlockSync() end,
     })
 
+    -- SILENT AIM (hook based) -----------------------------------
+    local saG = CombatSub:AddGroup("SILENT AIM", Icons.crosshairs, "Right", 520)
+
+    saG:AddCheckbox({
+        Name = "Silent Aim", Flag = "SilentAimHK", Notify = false,
+        Callback = function() SilentAim.sync() end,
+    })
+    saG:AddCheckbox({
+        Name = "Slot System", Flag = "SAHKSlotSystem",
+        Callback = function() SilentAim.sync() end,
+    })
+    saG:AddDropdown({ Name = "Tool Slot", Multi = true, Items = KA_SLOTS, Default = { ["1"] = true }, Flag = "SAHKSlotSystemSlot" })
+    saG:AddSlider({ Name = "FOV Radius", Min = 0, Max = 1000, Default = 100, Flag = "SAHKFOVRadius",
+        Callback = function(v)
+            if SilentAim.armed() and SilentAim.showRing() then
+                SilentAim.drawRing(true, v or 100, workspace.CurrentCamera)
+            end
+        end })
+    saG:AddCheckbox({ Name = "Show FOV Circle", Default = true, Flag = "SAHKShowRing",
+        Callback = function(v)
+            if SilentAim.armed() then
+                SilentAim.drawRing(v and true or false, Library.Flags.SAHKFOVRadius or 100, workspace.CurrentCamera)
+            end
+        end })
+    saG:AddCheckbox({ Name = "360 Mode", Flag = "SAHK360Mode" })
+    saG:AddDropdown({ Name = "Target Part", Items = { "Random", "Head", "HumanoidRootPart" }, Default = "Head", Flag = "SAHKTargetPart" })
+    saG:AddSlider({ Name = "Target Range", Min = 5, Max = 10000, Default = 10000, Flag = "SAHKTargetRange" })
+    saG:AddSeparator()
+    saG:AddCheckbox({ Name = "WallBang", Flag = "SAHKWallBang" })
+    saG:AddCheckbox({ Name = "Bullet Teleport", Flag = "SAHKBulletTeleport" })
+    saTargetPlayerDD = saG:AddDropdown({ Name = "Target Player", Items = { "All" }, Flag = "SAHKTargetPlayer" })
+    saG:AddDropdown({ Name = "Priority Mode", Items = { "Crosshair", "Distance", "Health" }, Default = "Crosshair", Flag = "SAHKPriorityMode" })
+    saG:AddSlider({ Name = "Hit Chance", Min = 0, Max = 100, Default = 100, Suffix = "%", Flag = "SAHKHitChance" })
+    saG:AddSlider({ Name = "Headshot Chance", Min = 0, Max = 100, Default = 100, Suffix = "%", Flag = "SAHKHeadshotChance" })
+    saG:AddSlider({ Name = "Responsiveness", Min = 0.01, Max = 2, Default = 0.5, Decimals = 2, Flag = "SAHKResponsiveness" })
+    saG:AddDropdown({ Name = "Aim Methods", Multi = true, Items = { "Raycast", "FireServer", "InvokeServer", "Mouse.Hit" }, Default = { Raycast = true }, Flag = "SAHKAimMethods",
+        Callback = function() SilentAim.syncMouseHook() end })
+
     -- ---------- dynamic target / team dropdown refresh ----------
     local function syncSingle(dd, names)
         local cur = dd:Get()
@@ -3238,6 +3881,7 @@ local function TSG_InitCombat(Window, Library, Icons)
         syncSingle(kaTargetDD, names)
         syncSingle(clTargetDD, names)
         syncSingle(clOutlineTargetDD, names)
+        syncSingle(saTargetPlayerDD, names)
 
         local plist = {}
         for _, p in ipairs(Players:GetPlayers()) do
