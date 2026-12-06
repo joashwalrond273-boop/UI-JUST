@@ -1681,7 +1681,7 @@ local Window = Library:CreateWindow({
 })
 
 Window:AddCategory("Aimbot")
-local Ragebot  = Window:AddTab("Ragebot",  Icons.crosshairs)
+local MainTab = Window:AddTab("Main", Icons.crosshairs)
 local CombatTab = Window:AddTab("COMBAT", Icons.dagger)
 local MovementTab = Window:AddTab("Movement", Icons.mouse)
 
@@ -1693,55 +1693,97 @@ Window:AddCategory("Miscellaneous")
 local EspTab = Window:AddTab("ESP", Icons.ghost)
 local Config = Window:AddTab("Config", Icons.code)
 
-local Modes  = { "Default", "Smooth", "Instant", "Adaptive", "Custom" }
 local Styles = { "Flat", "Gradient", "Outline", "Glow", "Shadow" }
 
-local RGen = Ragebot:AddSubtab("General")
-local RAdv = Ragebot:AddSubtab("Advanced")
-local RPre = Ragebot:AddSubtab("Presets")
+-- ==== Main tab (ported from the URIEL script's MAIN menu) ====
+-- Source layout: CHARACTER / COSMETICS / SPECTATE / TELEPORT / SETTINGS / ATTACH / FLING.
+local mnChar      = MainTab:AddSubtab("Character")
+local mnCosmetics = MainTab:AddSubtab("Cosmetics")
+local mnSpectate  = MainTab:AddSubtab("Spectate")
+local mnTeleport  = MainTab:AddSubtab("Teleport")
+local mnSettings  = MainTab:AddSubtab("Settings")
+local mnAttach    = MainTab:AddSubtab("Attach")
+local mnFling     = MainTab:AddSubtab("Fling")
 
-local g = RGen:AddGroup("Main", Icons.feather, "Left", 250)
-g:AddCheckbox({ Name = "Enabled", Icon = Icons.dagger, Default = true, Flag = "rg_enabled" })
-g:AddKeybind({ Name = "Activation key", Default = Enum.KeyCode.E, Flag = "rg_key" })
-g:AddDropdown({ Name = "Mode", Items = Modes, Flag = "rg_mode" })
-g:AddSlider({ Name = "Field of view", Min = 0, Max = 180, Default = 90, Suffix = "°", Flag = "rg_fov" })
-g:AddSlider({ Name = "Smoothness", Min = 0, Max = 100, Default = 35, Suffix = "%", Flag = "rg_smooth" })
-g:AddCheckbox({ Name = "Show indicator", Default = true, Flag = "rg_indicator" })
-g:AddColorPicker({ Name = "Indicator color", Default = Color3.fromRGB(0, 180, 255), Flag = "rg_indicator_col" })
+-- ---------- CHARACTER (preview options) ----------
+-- NOTE: URIEL draws a live 3D viewport of your own character here. This library
+-- has no viewport control, so only the preview options are mirrored.
+local cg1 = mnChar:AddGroup("Character Preview", Icons.user, "Left", 210)
+cg1:AddSlider({ Name = "Size", Min = 10, Max = 100, Default = 73, Suffix = "%", Flag = "mn_char_size" })
+cg1:AddCheckbox({ Name = "Live Movement", Flag = "mn_char_live" })
+cg1:AddCheckbox({ Name = "Corner Box", Default = true, Flag = "mn_char_box" })
+cg1:AddCheckbox({ Name = "Health Bar", Default = true, Flag = "mn_char_healthbar" })
+cg1:AddCheckbox({ Name = "Health Number", Default = true, Flag = "mn_char_healthnum" })
+cg1:AddCheckbox({ Name = "Speed", Default = true, Flag = "mn_char_speed" })
 
-local g2 = RGen:AddGroup("Options", Icons.crown, "Right", 250)
-g2:AddCheckbox({ Name = "Auto toggle", Flag = "rg_auto" })
-g2:AddCheckbox({ Name = "Hold to use", Default = true, Flag = "rg_hold" })
-g2:AddCheckbox({ Name = "Ignore team", Flag = "rg_team" })
-g2:AddSeparator()
-g2:AddDropdown({ Name = "Priority", Items = { "Closest", "Lowest", "Random", "Crosshair" }, Flag = "rg_priority" })
-g2:AddSlider({ Name = "Delay", Min = 0, Max = 500, Default = 50, Suffix = "ms", Flag = "rg_delay" })
-g2:AddSlider({ Name = "Max distance", Min = 10, Max = 1000, Default = 300, Suffix = "m", Flag = "rg_dist" })
+-- ---------- COSMETICS ----------
+local cos1 = mnCosmetics:AddGroup("Wear", Icons.crown, "Left", 160)
+cos1:AddDropdown({ Name = "Head Wear", Multi = true, Default = {},
+    Items = { "None", "Villainous Crown", "Saviors Crown", "Tyrants Crown", "Crown Of The Sky Dragon", "Flower Crown", "Golden Laurel", "Golden Horns Of Victory", "Royal Vizier Mask", "Admin Helmet", "Mod Helmet", "Raider", "Spikes Of Chaos", "Skeleton Crown", "Imperial Hat", "Classic Crown", "Royal Knight Hat", "Golden Spartan", "Golden Valkyrie", "Plague Mask", "Magma Horned Helm", "Ancient Skull", "Shaded Warrior", "Obsidian Lion", "Golden Lion", "Horned Helm Of Loki", "Crown Of The Royal Dragon", "Arctic Cap", "Witch Hat Brown" },
+    Flag = "mn_cos_head" })
+cos1:AddDropdown({ Name = "Body Wear", Multi = true, Default = {},
+    Items = { "None", "Admin Armor", "Mod Armor", "Target Practice" }, Flag = "mn_cos_body" })
+cos1:AddDropdown({ Name = "Pants Wear", Multi = true, Default = {},
+    Items = { "None", "Admin Pants", "Mod Pants" }, Flag = "mn_cos_pants" })
+cos1:AddDropdown({ Name = "Back Wear", Multi = true, Default = {},
+    Items = { "None", "Admin Bag", "Mod Bag", "Xpie101gamers Cape", "Wolf Pelt Cape", "Grey Wolf Pelt Cape", "Royal Embroidered Cape", "Angelic Wings", "Demonic Wings" },
+    Flag = "mn_cos_back" })
 
-local g3 = RGen:AddGroup("Extras", Icons.axe_battle, "Left", 180)
-g3:AddCheckbox({ Name = "Notifications", Default = true, Flag = "rg_notify" })
-g3:AddCheckbox({ Name = "Sound on toggle", Flag = "rg_sound" })
-g3:AddDropdown({ Name = "Sound", Items = { "Click", "Pop", "Beep", "Ding" }, Flag = "rg_sound_type" })
-g3:AddSlider({ Name = "Volume", Min = 0, Max = 100, Default = 60, Suffix = "%", Flag = "rg_volume" })
+local cos2 = mnCosmetics:AddGroup("Config", Icons.pallet, "Right", 420)
+cos2:AddSlider({ Name = "Cosmetic Preset Slot", Min = 1, Max = 5, Default = 1, Flag = "mn_cos_preset" })
+cos2:AddButton({ Name = "Save Cosmetics", Callback = function() print("cosmetics: save") end })
+cos2:AddButton({ Name = "Load Cosmetics", Callback = function() print("cosmetics: load") end })
+cos2:AddCheckbox({ Name = "Change Body Color", Flag = "mn_cos_bodycolor" })
+cos2:AddColorPicker({ Name = "Body Color", Default = Color3.fromRGB(255, 255, 255), Flag = "mn_cos_bodycolor_pick" })
+cos2:AddCheckbox({ Name = "Recolor Equipped Gear", Flag = "mn_cos_recolor" })
+cos2:AddColorPicker({ Name = "Gear Color", Default = Color3.fromRGB(255, 255, 255), Flag = "mn_cos_gearcolor" })
+cos2:AddDropdown({ Name = "Target", Multi = true, Default = { Head = true }, Items = { "Head", "Shirt", "Pants", "Bag" }, Flag = "mn_cos_target" })
+cos2:AddCheckbox({ Name = "Color Cosmetics", Flag = "mn_cos_colorcos" })
+cos2:AddDropdown({ Name = "Recolor Cosmetics", Multi = true, Default = {}, Items = { "Head Wear", "Body Wear", "Pants Wear", "Back Wear" }, Flag = "mn_cos_recolorcos" })
+cos2:AddColorPicker({ Name = "Head Wear Color", Default = Color3.fromRGB(255, 255, 255), Flag = "mn_cos_head_col" })
+cos2:AddColorPicker({ Name = "Body Wear Color", Default = Color3.fromRGB(255, 255, 255), Flag = "mn_cos_body_col" })
+cos2:AddColorPicker({ Name = "Pants Wear Color", Default = Color3.fromRGB(255, 255, 255), Flag = "mn_cos_pants_col" })
+cos2:AddColorPicker({ Name = "Back Wear Color", Default = Color3.fromRGB(255, 255, 255), Flag = "mn_cos_back_col" })
 
-local g4 = RGen:AddGroup("Profile", Icons.save, "Right", 180)
-g4:AddTextbox({ Name = "Profile name", Flag = "rg_profile" })
-g4:AddButton({ Name = "Save profile", Callback = function() print("profile saved") end })
-g4:AddButton({ Name = "Reset to default", Callback = function() print("profile reset") end })
+-- ---------- SPECTATE ----------
+local spg1 = mnSpectate:AddGroup("Spectate", Icons.ghost, "Left", 210)
+spg1:AddCheckbox({ Name = "Spectate", Flag = "mn_spec" })
+-- URIEL fills this list with the server's players at runtime.
+spg1:AddDropdown({ Name = "Select Player", Items = {}, Default = "", Flag = "mn_spec_player" })
+spg1:AddCheckbox({ Name = "Freecam", Flag = "mn_spec_freecam" })
+spg1:AddSlider({ Name = "Freecam Speed", Min = 5, Max = 300, Default = 50, Flag = "mn_spec_freecam_speed" })
+spg1:AddSlider({ Name = "Turn Speed", Min = 10, Max = 150, Default = 100, Flag = "mn_spec_turn" })
+spg1:AddButton({ Name = "Teleport Body To Camera", Callback = function() print("spectate: teleport body to camera") end })
 
-local a1 = RAdv:AddGroup("Timing", Icons.hammer, "Left")
-a1:AddSlider({ Name = "Update rate", Min = 1, Max = 240, Default = 60, Suffix = "hz", Flag = "adv_rate" })
-a1:AddSlider({ Name = "Randomization", Min = 0, Max = 100, Default = 10, Suffix = "%", Flag = "adv_random" })
-a1:AddCheckbox({ Name = "Predict movement", Flag = "adv_predict" })
-a1:AddCheckbox({ Name = "Limit per second", Flag = "adv_limit" })
-local a2 = RAdv:AddGroup("Behaviour", Icons.code, "Right")
-a2:AddDropdown({ Name = "Curve", Items = { "Linear", "Ease in", "Ease out", "Ease in-out" }, Flag = "adv_curve" })
-a2:AddCheckbox({ Name = "Only when visible", Default = true, Flag = "adv_visible" })
-a2:AddCheckbox({ Name = "Stop on release", Default = true, Flag = "adv_release" })
+-- ---------- TELEPORT ----------
+local tpg1 = mnTeleport:AddGroup("Teleport", Icons.dagger, "Left", 160)
+tpg1:AddDropdown({ Name = "Select Player", Items = {}, Default = "", Flag = "mn_tp_player" })
+tpg1:AddDropdown({ Name = "Spawn Side", Items = { "Behind", "Front", "Left", "Right" }, Default = "Behind", Flag = "mn_tp_side" })
+tpg1:AddButton({ Name = "Teleport", Callback = function() print("teleport: to player") end })
+tpg1:AddSlider({ Name = "Spawn Distance", Min = 0, Max = 100, Default = 30, Flag = "mn_tp_dist" })
 
-local p1 = RPre:AddGroup("Presets", Icons.crown, "Left")
-p1:AddDropdown({ Name = "Preset", Items = { "Balanced", "Aggressive", "Safe", "Custom" }, Flag = "pre_preset" })
-p1:AddButton({ Name = "Load preset", Callback = function() print("preset loaded") end })
+-- ---------- SETTINGS (server) ----------
+local stg1 = mnSettings:AddGroup("Server", Icons.hammer, "Left", 140)
+stg1:AddButton({ Name = "Low Ping Server", Callback = function() print("settings: low ping server") end })
+stg1:AddButton({ Name = "Rejoin Server", Callback = function() print("settings: rejoin server") end })
+stg1:AddButton({ Name = "Switch Server", Callback = function() print("settings: switch server") end })
+
+-- ---------- ATTACH ----------
+local atg1 = mnAttach:AddGroup("Attach", Icons.axe_battle, "Left", 210)
+atg1:AddCheckbox({ Name = "Attach", Flag = "mn_attach" })
+atg1:AddCheckbox({ Name = "Reset First", Flag = "mn_attach_reset" })
+atg1:AddDropdown({ Name = "Player Action", Items = { "None", "Kill Player", "Fling Player" }, Default = "None", Flag = "mn_attach_action" })
+atg1:AddSlider({ Name = "Attach Distance", Min = 0, Max = 20, Default = 2.5, Decimals = 1, Flag = "mn_attach_dist" })
+atg1:AddDropdown({ Name = "Target Player", Items = {}, Default = "", Flag = "mn_attach_player" })
+atg1:AddDropdown({ Name = "Attach Position", Items = { "Behind", "Front", "Float Over", "Hide Beneath", "Orbit" }, Default = "Behind", Flag = "mn_attach_pos" })
+
+-- ---------- FLING ----------
+local flg1 = mnFling:AddGroup("Fling", Icons.dagger, "Left", 180)
+flg1:AddCheckbox({ Name = "Touch To Fling", Flag = "mn_fling_touch" })
+flg1:AddSlider({ Name = "Fling Power", Min = 10, Max = 5000, Default = 100, Flag = "mn_fling_power" })
+flg1:AddCheckbox({ Name = "Dropkick", Flag = "mn_fling_dropkick" })
+flg1:AddDropdown({ Name = "Fling Animation", Items = { "Dropkick", "Dropkicking [TRENDY]", "Tenna Kick", "MMA Kick", "Slap", "Slap2", "Push", "Push2" }, Default = "Dropkick", Flag = "mn_fling_anim" })
+flg1:AddCheckbox({ Name = "Anti Fling", Flag = "mn_fling_anti" })
 
 -- ==== Movement tab (ported from the URIEL script's MOVEMENT menu) ====
 -- Source layout: SPEED / SWIM / ADVANCE FLY / SINK / ATLANTEAN SWAP / MOUNT AURA.
