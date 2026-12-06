@@ -2,7 +2,7 @@
 -- The Neverlose UI framework lives in its own file now (NeverloseUI.lua) so this
 -- script stays small. Upload that file somewhere public and put its RAW url below,
 -- e.g. https://raw.githubusercontent.com/<user>/<repo>/main/NeverloseUI.lua
-local UI_URL = "https://raw.githubusercontent.com/USER/REPO/main/NeverloseUI.lua"
+local UI_URL = "https://raw.githubusercontent.com/joashwalrond273-boop/ui.justgo/refs/heads/main/just"
 
 local _uiOk, Library = pcall(function()
     return loadstring(game:HttpGet(UI_URL))()
