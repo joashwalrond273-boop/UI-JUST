@@ -1140,13 +1140,114 @@ function Library:CreateWindow(cfg)
                 local function flag(f, v) if f then Library.Flags[f] = v end end
                 local function reg(f, obj) if f then Window.Elements[f] = obj end end
 
+                -- Shared color-picker popup builder (used standalone and inline on rows).
+                local function buildColorPicker(prev, defaultColor, flagName, callback, alphaDefault)
+                    local h, s, v = (defaultColor or Color3.new(1, 1, 1)):ToHSV()
+                    local alpha = alphaDefault or 1
+                    local pop = New("Frame", {
+                        Visible = false, ZIndex = 60, Size = UDim2.fromOffset(180, 214),
+                        BackgroundColor3 = Theme.FrameInactive, Parent = gui,
+                    }, { Corner(4), Stroke() })
+                    local sv = New("ImageButton", {
+                        ZIndex = 61, Size = UDim2.fromOffset(164, 164), Position = UDim2.fromOffset(8, 8),
+                        BackgroundColor3 = Color3.fromHSV(h, 1, 1), AutoButtonColor = false, Image = "", Parent = pop,
+                    }, { Corner(4) })
+                    New("Frame", { ZIndex = 62, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), Parent = sv }, {
+                        Corner(4), New("UIGradient", { Transparency = NumberSequence.new(0, 1) }) })
+                    New("Frame", { ZIndex = 63, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), Parent = sv }, {
+                        Corner(4), New("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(1, 0) }) })
+                    local svKnob = New("Frame", { ZIndex = 64, Size = UDim2.fromOffset(8, 8), AnchorPoint = Vector2.new(.5, .5),
+                        BackgroundTransparency = 1, Parent = sv }, { Corner(4), Stroke(Color3.new(1, 1, 1), 0) })
+
+                    local hue = New("ImageButton", {
+                        ZIndex = 61, Size = UDim2.fromOffset(164, 8), Position = UDim2.fromOffset(8, 178),
+                        BackgroundColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, Image = "", Parent = pop,
+                    }, { Corner(4), New("UIGradient", { Color = ColorSequence.new({
+                        ColorSequenceKeypoint.new(0, Color3.fromHSV(0, 1, 1)), ColorSequenceKeypoint.new(1 / 6, Color3.fromHSV(1 / 6, 1, 1)),
+                        ColorSequenceKeypoint.new(2 / 6, Color3.fromHSV(2 / 6, 1, 1)), ColorSequenceKeypoint.new(3 / 6, Color3.fromHSV(3 / 6, 1, 1)),
+                        ColorSequenceKeypoint.new(4 / 6, Color3.fromHSV(4 / 6, 1, 1)), ColorSequenceKeypoint.new(5 / 6, Color3.fromHSV(5 / 6, 1, 1)),
+                        ColorSequenceKeypoint.new(1, Color3.fromHSV(1, 1, 1)) }) }) })
+                    local hueKnob = New("Frame", { ZIndex = 62, Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(.5, .5),
+                        Position = UDim2.new(h, 0, .5, 0), BackgroundColor3 = Color3.fromHSV(h, 1, 1), Parent = hue }, { Corner(6) })
+
+                    local abar = New("ImageButton", {
+                        ZIndex = 61, Size = UDim2.fromOffset(164, 8), Position = UDim2.fromOffset(8, 196),
+                        BackgroundColor3 = Color3.fromHSV(h, s, v), AutoButtonColor = false, Image = "", Parent = pop,
+                    }, { Corner(3), New("UIGradient", { Transparency = NumberSequence.new(1, 0) }) })
+                    local aKnob = New("Frame", { ZIndex = 62, Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(.5, .5),
+                        Position = UDim2.new(alpha, 0, .5, 0), BackgroundColor3 = Color3.fromHSV(h, s, v), Parent = abar }, { Corner(6) })
+
+                    local obj = {}
+                    local function refresh()
+                        local c = Color3.fromHSV(h, s, v)
+                        prev.BackgroundColor3 = c
+                        sv.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+                        svKnob.Position = UDim2.fromScale(s, 1 - v)
+                        hueKnob.Position = UDim2.new(h, 0, .5, 0); hueKnob.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
+                        abar.BackgroundColor3 = c; aKnob.Position = UDim2.new(alpha, 0, .5, 0); aKnob.BackgroundColor3 = c
+                        flag(flagName, c)
+                        if callback then task.spawn(callback, c, alpha) end
+                    end
+                    function obj:Set(c, a) h, s, v = c:ToHSV(); alpha = a or alpha; refresh() end
+                    function obj:Get() return Color3.fromHSV(h, s, v), alpha end
+
+                    local mode
+                    local function drag(pos)
+                        if mode == "sv" then
+                            s = math.clamp((pos.X - sv.AbsolutePosition.X) / sv.AbsoluteSize.X, 0, 1)
+                            v = 1 - math.clamp((pos.Y - sv.AbsolutePosition.Y) / sv.AbsoluteSize.Y, 0, 1)
+                        elseif mode == "h" then
+                            h = math.clamp((pos.X - hue.AbsolutePosition.X) / hue.AbsoluteSize.X, 0, 0.999)
+                        elseif mode == "a" then
+                            alpha = math.clamp((pos.X - abar.AbsolutePosition.X) / abar.AbsoluteSize.X, 0, 1)
+                        end
+                        refresh()
+                    end
+                    for el, m in pairs({ [sv] = "sv", [hue] = "h", [abar] = "a" }) do
+                        el.InputBegan:Connect(function(i)
+                            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then mode = m; drag(i.Position) end
+                        end)
+                    end
+                    UserInputService.InputChanged:Connect(function(i)
+                        if mode and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then drag(i.Position) end
+                    end)
+                    UserInputService.InputEnded:Connect(function(i)
+                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then mode = nil end
+                    end)
+                    prev.MouseButton1Click:Connect(function()
+                        pop.Visible = not pop.Visible
+                        local ap = prev.AbsolutePosition
+                        pop.Position = UDim2.fromOffset(ap.X + 24, ap.Y)
+                    end)
+                    UserInputService.InputBegan:Connect(function(i)
+                        if pop.Visible and i.UserInputType == Enum.UserInputType.MouseButton1 then
+                            local m, p, sz = i.Position, pop.AbsolutePosition, pop.AbsoluteSize
+                            local b = prev.AbsolutePosition
+                            local inPop = m.X >= p.X and m.X <= p.X + sz.X and m.Y >= p.Y and m.Y <= p.Y + sz.Y
+                            local inPrev = m.X >= b.X and m.X <= b.X + 16 and m.Y >= b.Y and m.Y <= b.Y + 16
+                            if not inPop and not inPrev then pop.Visible = false end
+                        end
+                    end)
+                    refresh()
+                    reg(flagName, obj)
+                    return obj
+                end
+
                 function G:AddCheckbox(o)
                     o = type(o) == "string" and { Name = o } or o
                     local state = o.Default or false
+                    local hasColor = o.ColorFlag ~= nil
                     local r = row(18, o.Name)
-                    local lbl = Label({ Text = o.Name, Size = UDim2.new(1, -48, 1, 0), TextColor3 = state and Theme.Text or Theme.TextDisabled, Parent = r })
+                    local lbl = Label({ Text = o.Name, Size = UDim2.new(1, hasColor and -70 or -48, 1, 0), TextColor3 = state and Theme.Text or Theme.TextDisabled, Parent = r })
                     if o.Icon then
                         Icon(o.Icon, 12, lbl.TextColor3, { Position = UDim2.fromOffset(lbl.TextBounds.X + 4, 3), Parent = r })
+                    end
+                    if hasColor then
+                        local prev = New("TextButton", {
+                            Size = UDim2.fromOffset(16, 16), Position = UDim2.new(1, -60, 0, 1),
+                            BackgroundColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, Text = "", Parent = r,
+                        }, { Corner(8) })
+                        buildColorPicker(prev, o.Color, o.ColorFlag, o.ColorCallback, o.ColorAlpha)
                     end
                     local stroke = Stroke()
                     local sw = New("TextButton", {
@@ -1438,102 +1539,13 @@ function Library:CreateWindow(cfg)
                 G.AddInput = G.AddTextbox
 
                 function G:AddColorPicker(o)
-                    local h, s, v = (o.Default or Color3.new(1, 1, 1)):ToHSV()
-                    local alpha = o.Alpha or 1
                     local r = row(16, o.Name)
                     Label({ Text = o.Name, TextColor3 = Theme.TextDisabled, Size = UDim2.new(1, -30, 1, 0), Parent = r })
                     local prev = New("TextButton", {
                         Size = UDim2.fromOffset(16, 16), Position = UDim2.new(1, -16, 0, 0),
-                        BackgroundColor3 = Color3.fromHSV(h, s, v), AutoButtonColor = false, Text = "", Parent = r,
+                        BackgroundColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, Text = "", Parent = r,
                     }, { Corner(8) })
-
-                    local pop = New("Frame", {
-                        Visible = false, ZIndex = 60, Size = UDim2.fromOffset(180, 214),
-                        BackgroundColor3 = Theme.FrameInactive, Parent = gui,
-                    }, { Corner(4), Stroke() })
-                    local sv = New("ImageButton", {
-                        ZIndex = 61, Size = UDim2.fromOffset(164, 164), Position = UDim2.fromOffset(8, 8),
-                        BackgroundColor3 = Color3.fromHSV(h, 1, 1), AutoButtonColor = false, Image = "", Parent = pop,
-                    }, { Corner(4) })
-                    New("Frame", { ZIndex = 62, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1), Parent = sv }, {
-                        Corner(4), New("UIGradient", { Transparency = NumberSequence.new(0, 1) }) })
-                    New("Frame", { ZIndex = 63, Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), Parent = sv }, {
-                        Corner(4), New("UIGradient", { Rotation = 90, Transparency = NumberSequence.new(1, 0) }) })
-                    local svKnob = New("Frame", { ZIndex = 64, Size = UDim2.fromOffset(8, 8), AnchorPoint = Vector2.new(.5, .5),
-                        BackgroundTransparency = 1, Parent = sv }, { Corner(4), Stroke(Color3.new(1, 1, 1), 0) })
-
-                    local hue = New("ImageButton", {
-                        ZIndex = 61, Size = UDim2.fromOffset(164, 8), Position = UDim2.fromOffset(8, 178),
-                        BackgroundColor3 = Color3.new(1, 1, 1), AutoButtonColor = false, Image = "", Parent = pop,
-                    }, { Corner(4), New("UIGradient", { Color = ColorSequence.new({
-                        ColorSequenceKeypoint.new(0, Color3.fromHSV(0, 1, 1)), ColorSequenceKeypoint.new(1 / 6, Color3.fromHSV(1 / 6, 1, 1)),
-                        ColorSequenceKeypoint.new(2 / 6, Color3.fromHSV(2 / 6, 1, 1)), ColorSequenceKeypoint.new(3 / 6, Color3.fromHSV(3 / 6, 1, 1)),
-                        ColorSequenceKeypoint.new(4 / 6, Color3.fromHSV(4 / 6, 1, 1)), ColorSequenceKeypoint.new(5 / 6, Color3.fromHSV(5 / 6, 1, 1)),
-                        ColorSequenceKeypoint.new(1, Color3.fromHSV(1, 1, 1)) }) }) })
-                    local hueKnob = New("Frame", { ZIndex = 62, Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(.5, .5),
-                        Position = UDim2.new(h, 0, .5, 0), BackgroundColor3 = Color3.fromHSV(h, 1, 1), Parent = hue }, { Corner(6) })
-
-                    local abar = New("ImageButton", {
-                        ZIndex = 61, Size = UDim2.fromOffset(164, 8), Position = UDim2.fromOffset(8, 196),
-                        BackgroundColor3 = Color3.fromHSV(h, s, v), AutoButtonColor = false, Image = "", Parent = pop,
-                    }, { Corner(3), New("UIGradient", { Transparency = NumberSequence.new(1, 0) }) })
-                    local aKnob = New("Frame", { ZIndex = 62, Size = UDim2.fromOffset(12, 12), AnchorPoint = Vector2.new(.5, .5),
-                        Position = UDim2.new(alpha, 0, .5, 0), BackgroundColor3 = Color3.fromHSV(h, s, v), Parent = abar }, { Corner(6) })
-
-                    local obj = {}
-                    local function refresh()
-                        local c = Color3.fromHSV(h, s, v)
-                        prev.BackgroundColor3 = c
-                        sv.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
-                        svKnob.Position = UDim2.fromScale(s, 1 - v)
-                        hueKnob.Position = UDim2.new(h, 0, .5, 0); hueKnob.BackgroundColor3 = Color3.fromHSV(h, 1, 1)
-                        abar.BackgroundColor3 = c; aKnob.Position = UDim2.new(alpha, 0, .5, 0); aKnob.BackgroundColor3 = c
-                        flag(o.Flag, c)
-                        if o.Callback then task.spawn(o.Callback, c, alpha) end
-                    end
-                    function obj:Set(c, a) h, s, v = c:ToHSV(); alpha = a or alpha; refresh() end
-                    function obj:Get() return Color3.fromHSV(h, s, v), alpha end
-
-                    local mode
-                    local function drag(pos)
-                        if mode == "sv" then
-                            s = math.clamp((pos.X - sv.AbsolutePosition.X) / sv.AbsoluteSize.X, 0, 1)
-                            v = 1 - math.clamp((pos.Y - sv.AbsolutePosition.Y) / sv.AbsoluteSize.Y, 0, 1)
-                        elseif mode == "h" then
-                            h = math.clamp((pos.X - hue.AbsolutePosition.X) / hue.AbsoluteSize.X, 0, 0.999)
-                        elseif mode == "a" then
-                            alpha = math.clamp((pos.X - abar.AbsolutePosition.X) / abar.AbsoluteSize.X, 0, 1)
-                        end
-                        refresh()
-                    end
-                    for el, m in pairs({ [sv] = "sv", [hue] = "h", [abar] = "a" }) do
-                        el.InputBegan:Connect(function(i)
-                            if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then mode = m; drag(i.Position) end
-                        end)
-                    end
-                    UserInputService.InputChanged:Connect(function(i)
-                        if mode and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then drag(i.Position) end
-                    end)
-                    UserInputService.InputEnded:Connect(function(i)
-                        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then mode = nil end
-                    end)
-                    prev.MouseButton1Click:Connect(function()
-                        pop.Visible = not pop.Visible
-                        local ap = prev.AbsolutePosition
-                        pop.Position = UDim2.fromOffset(ap.X + 24, ap.Y)
-                    end)
-                    UserInputService.InputBegan:Connect(function(i)
-                        if pop.Visible and i.UserInputType == Enum.UserInputType.MouseButton1 then
-                            local m, p, sz = i.Position, pop.AbsolutePosition, pop.AbsoluteSize
-                            local b = prev.AbsolutePosition
-                            local inPop = m.X >= p.X and m.X <= p.X + sz.X and m.Y >= p.Y and m.Y <= p.Y + sz.Y
-                            local inPrev = m.X >= b.X and m.X <= b.X + 16 and m.Y >= b.Y and m.Y <= b.Y + 16
-                            if not inPop and not inPrev then pop.Visible = false end
-                        end
-                    end)
-                    refresh()
-                    reg(o.Flag, obj)
-                    return obj
+                    return buildColorPicker(prev, o.Default, o.Flag, o.Callback, o.Alpha)
                 end
 
                 function G:AddButton(o)
@@ -2101,8 +2113,8 @@ tw1:AddDropdown({ Name = "Select Spot", Items = {}, Default = "", Flag = "tp_wp_
 tw1:AddButton({ Name = "Teleport To Spot", Callback = function() if TSG.Actions.teleportWaypoint then TSG.Actions.teleportWaypoint() end end })
 tw1:AddButton({ Name = "Delete Spot", Callback = function() if TSG.Actions.deleteWaypoint then TSG.Actions.deleteWaypoint() end end })
 
--- ---------- MOUNTS (moved under the Mount Aura group in the Movement tab) ----------
-local tmo1 = MMount:AddGroup("Mounts", Icons.user, "Left", 330)
+-- ---------- MOUNTS (right side of the Mount Aura group in the Movement tab) ----------
+local tmo1 = MMount:AddGroup("Mounts", Icons.user, "Right", 330)
 tmo1:AddButton({ Name = "Lion", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Lion") end end })
 tmo1:AddButton({ Name = "White Wolf", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("White Wolf") end end })
 tmo1:AddButton({ Name = "Horse", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Horse") end end })
@@ -5696,26 +5708,28 @@ local function TSG_InitESP(Window, Library, Icons)
     -- UI
     -- ============================================================
     local playerSub = EspTab:AddSubtab("Player")
-    local espG = playerSub:AddGroup("PLAYER ESP", Icons.ghost, "Left", 360)
+    local espG = playerSub:AddGroup("PLAYER ESP", Icons.ghost, "Left", 150)
     espG:AddCheckbox({ Name = "Enabled", Flag = "esp_player", Notify = false,
+        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_player_col",
         Callback = function(v) if ready then togglePlayerESP(v) end end })
-    espG:AddColorPicker({ Name = "Player color", Default = Color3.fromRGB(255, 255, 255), Flag = "esp_player_col" })
     espG:AddCheckbox({ Name = "Show Distance", Flag = "esp_dist", Notify = false,
+        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_dist_col",
         Callback = function(v) if ready then updateAllESP() end end })
-    espG:AddColorPicker({ Name = "Distance color", Default = Color3.fromRGB(255, 255, 255), Flag = "esp_dist_col" })
     espG:AddCheckbox({ Name = "Box ESP", Flag = "esp_box", Notify = false,
+        Color = Color3.fromRGB(255, 255, 255), ColorFlag = "esp_box_col",
         Callback = function(v) if ready then updateAllESP() end end })
-    espG:AddColorPicker({ Name = "Box color", Default = Color3.fromRGB(255, 255, 255), Flag = "esp_box_col" })
     espG:AddCheckbox({ Name = "Show Speed", Flag = "esp_speed", Notify = false,
         Callback = function(v) if ready then toggleSpeedESP(v) end end })
-    espG:AddSeparator()
-    espG:AddCheckbox({ Name = "Highlight Admin", Flag = "esp_admin_cham", Notify = false,
+
+    -- ADMIN ALERT (own group for the admin-related options + max distance)
+    local admG = playerSub:AddGroup("Admin alert", Icons.crown, "Left", 150)
+    admG:AddCheckbox({ Name = "Highlight Admin", Flag = "esp_admin_cham", Notify = false,
         Callback = function(v) if ready then setAdminCham(v) end end })
-    espG:AddCheckbox({ Name = "Alert Admin Spectates", Flag = "esp_admin_spectate", Notify = false,
+    admG:AddCheckbox({ Name = "Alert Admin Spectates", Flag = "esp_admin_spectate", Notify = false,
         Callback = function(v) if ready then setSpectateAlert(v) end end })
-    espG:AddCheckbox({ Name = "Server Hop on Admin", Flag = "esp_admin_hop", Notify = false,
+    admG:AddCheckbox({ Name = "Server Hop on Admin", Flag = "esp_admin_hop", Notify = false,
         Callback = function(v) if ready then setServerHop(v) end end })
-    espG:AddSlider({ Name = "Max Distance", Min = 50, Max = 2000, Default = 500, Suffix = "m", Flag = "esp_maxdist" })
+    admG:AddSlider({ Name = "Max Distance", Min = 50, Max = 2000, Default = 500, Suffix = "m", Flag = "esp_maxdist" })
 
     -- ENVIRONMENT (moved into the Player subtab, right of the Player ESP)
     local envG = playerSub:AddGroup("ENVIRONMENT", Icons.pallet, "Right", 260)
