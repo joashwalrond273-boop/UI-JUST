@@ -5322,12 +5322,21 @@ local function TSG_InitArmor(Window, Library, Icons)
         return best
     end
 
+    -- Each material carries the exact forge matcher used by the original URIEL
+    -- script. The forge structure's name does NOT always contain the material
+    -- name (e.g. Samurai's forge is the "Asian Forge"), so a plain substring
+    -- match on the material key would never locate it.
     local MATERIALS = {
-        Bluesteel  = { name = "Bluesteel",  furnace = 199, key = "bluesteel",  sword = 197, helmet = 202, chest = 200, pants = 201 },
-        Atlantean  = { name = "Atlantean",  furnace = 362, key = "atlantean",  sword = 357, helmet = 354, chest = 355, pants = 356 },
-        Darksteel  = { name = "Darksteel",  furnace = 269, key = "darksteel",  sword = 267, helmet = 262, chest = 261, pants = 260 },
-        Samurai    = { name = "Samurai",    furnace = 423, key = "samurai",    sword = 406, helmet = 404, chest = 403, pants = 402 },
-        Juggernaut = { name = "Juggernaut", furnace = 540, key = "juggernaut", sword = 545, helmet = 541, chest = 542, pants = 543 },
+        Bluesteel  = { name = "Bluesteel",  furnace = 199, sword = 197, helmet = 202, chest = 200, pants = 201,
+            matcher = function(c) return c.Name:lower():find("bluesteel", 1, true) ~= nil end },
+        Atlantean  = { name = "Atlantean",  furnace = 362, sword = 357, helmet = 354, chest = 355, pants = 356,
+            matcher = function(c) return c.Name:lower():find("atlantean", 1, true) ~= nil end },
+        Darksteel  = { name = "Darksteel",  furnace = 269, sword = 267, helmet = 262, chest = 261, pants = 260,
+            matcher = function(c) return c.Name == "Darksteel Forge" end },
+        Samurai    = { name = "Samurai",    furnace = 423, sword = 406, helmet = 404, chest = 403, pants = 402,
+            matcher = function(c) return c.Name == "Asian Forge" end },
+        Juggernaut = { name = "Juggernaut", furnace = 540, sword = 545, helmet = 541, chest = 542, pants = 543,
+            matcher = function(c) local n = c.Name:lower(); return n:find("vicanite", 1, true) ~= nil or n:find("juggernaut", 1, true) ~= nil end },
     }
 
     local function equipSet(mat)
@@ -5348,16 +5357,17 @@ local function TSG_InitArmor(Window, Library, Icons)
 
         if not R.Build or not R.Craft then notify("Build/Craft remote not found", "Error"); return end
 
-        local furnace = findNearbyForge(pos, function(c) return c.Name:lower():find(mat.key, 1, true) ~= nil end)
+        local furnace = findNearbyForge(pos, mat.matcher)
         local usedExisting = furnace ~= nil
         if not furnace then
             pcall(function() R.Build:InvokeServer(mat.furnace, CFrame.new(pos.X, pos.Y - 3, pos.Z) * CFrame.Angles(0, 0, 0), -math.pi) end)
             task.wait(craftDelay())
             pcall(function()
                 for _, structure in pairs(workspace.placedStructures:GetChildren()) do
-                    if structure.Name:lower():find(mat.key) then furnace = structure; break end
-                    for _, child in ipairs(structure:GetChildren()) do
-                        if child.Name:lower():find(mat.key) then furnace = child; break end
+                    local candidates = { structure }
+                    for _, child in ipairs(structure:GetChildren()) do table.insert(candidates, child) end
+                    for _, cand in ipairs(candidates) do
+                        if mat.matcher(cand) then furnace = cand; break end
                     end
                     if furnace then break end
                 end
