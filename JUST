@@ -3374,7 +3374,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     clG:AddDropdown({ Name = "Sword", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "5", Flag = "cb_cl_swordslot",
         Callback = function() checkSpearSwordHeld() end })
 
-    local clCfgG = CamSub:AddGroup("CONFIG", Icons.save, "Right", 560)
+    local clCfgG = CamSub:AddGroup("CONFIG", Icons.save, "Right", 280)
     clCfgG:AddCheckbox({ Name = "Slot System", Flag = "cb_cl_slotsys",
         Callback = function(v)
             -- Arm the poll only while the slot system is on (same shape as the
@@ -3405,18 +3405,19 @@ local function TSG_InitCombat(Window, Library, Icons)
     clCfgG:AddDropdown({ Name = "Aim part", Items = { "Head", "HumanoidRootPart", "UpperTorso" }, Default = "Head", Flag = "cb_cl_aimpart" })
     clCfgG:AddSlider({ Name = "Smoothness", Min = 0.01, Max = 1, Default = 0.2, Decimals = 2, Flag = "cb_cl_smooth" })
     clCfgG:AddSlider({ Name = "Turn smoothness", Min = 0.01, Max = 1, Default = 0.2, Decimals = 2, Flag = "cb_cl_turnsmooth" })
-    clCfgG:AddSeparator()
-    clCfgG:AddCheckbox({ Name = "Outline", Flag = "cb_cl_outline" })
-    clOutlineTargetDD = clCfgG:AddDropdown({ Name = "Outline target", Items = { "All" }, Flag = "cb_cl_outlinetarget" })
-    clCfgG:AddSlider({ Name = "Outline studs", Min = 1, Max = 50, Default = 7, Flag = "cb_cl_outlinestuds" })
-    clCfgG:AddSeparator()
-    clCfgG:AddCheckbox({ Name = "Slight pull in", Default = true, Flag = "cb_cl_pull" })
-    clCfgG:AddSlider({ Name = "Pull distance", Min = 1, Max = 20, Default = 8, Flag = "cb_cl_pulldist" })
-    clCfgG:AddSlider({ Name = "Pull strength", Min = 0.01, Max = 5, Default = 5, Decimals = 2, Flag = "cb_cl_pullstrength" })
-    clCfgG:AddSeparator()
-    clCfgG:AddCheckbox({ Name = "Ignore ally teams", Flag = "cb_cl_ignoreally" })
-    clIgnoreTeamsDD = clCfgG:AddDropdown({ Name = "Ignore teams", Multi = true, Items = {}, Flag = "cb_cl_ignoreteams" })
-    clPlayerListDD = clCfgG:AddDropdown({
+
+    local outG = CamSub:AddGroup("OUTLINE", Icons.feather, "Left", 320)
+    outG:AddCheckbox({ Name = "Outline", Flag = "cb_cl_outline" })
+    clOutlineTargetDD = outG:AddDropdown({ Name = "Outline target", Items = { "All" }, Flag = "cb_cl_outlinetarget" })
+    outG:AddSlider({ Name = "Outline studs", Min = 1, Max = 50, Default = 7, Flag = "cb_cl_outlinestuds" })
+    outG:AddSeparator()
+    outG:AddCheckbox({ Name = "Slight pull in", Default = true, Flag = "cb_cl_pull" })
+    outG:AddSlider({ Name = "Pull distance", Min = 1, Max = 20, Default = 8, Flag = "cb_cl_pulldist" })
+    outG:AddSlider({ Name = "Pull strength", Min = 0.01, Max = 5, Default = 5, Decimals = 2, Flag = "cb_cl_pullstrength" })
+    outG:AddSeparator()
+    outG:AddCheckbox({ Name = "Ignore ally teams", Flag = "cb_cl_ignoreally" })
+    clIgnoreTeamsDD = outG:AddDropdown({ Name = "Ignore teams", Multi = true, Items = {}, Flag = "cb_cl_ignoreteams" })
+    clPlayerListDD = outG:AddDropdown({
         Name = "Player list", Multi = true, Items = {}, Flag = "cb_cl_players",
         Callback = function() aimlockSync() end,
     })
