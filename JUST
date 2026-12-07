@@ -24,6 +24,30 @@ local UserInputService = game:GetService("UserInputService")
 local RunService       = game:GetService("RunService")
 local LocalPlayer      = Players.LocalPlayer
 
+-- One shared Heartbeat scheduler for every backend module. Each module used to
+-- open its own RunService.Heartbeat connection (7 in total); they now all register
+-- their per-frame callbacks here, so the engine runs a single heartbeat loop.
+local TSG_Loop = { subs = {}, conn = nil, id = 0 }
+function TSG_Loop.connect(fn)
+    TSG_Loop.id += 1
+    local id = TSG_Loop.id
+    TSG_Loop.subs[id] = fn
+    if not TSG_Loop.conn then
+        TSG_Loop.conn = RunService.Heartbeat:Connect(function(dt)
+            for _, sub in pairs(TSG_Loop.subs) do if sub then sub(dt) end end
+        end)
+    end
+    return {
+        Disconnect = function()
+            TSG_Loop.subs[id] = nil
+            if next(TSG_Loop.subs) == nil and TSG_Loop.conn then
+                TSG_Loop.conn:Disconnect()
+                TSG_Loop.conn = nil
+            end
+        end,
+    }
+end
+
 local Window = Library:CreateWindow({
     Title = "URIEL",
     User  = "Barlas",
@@ -908,28 +932,7 @@ local function TSG_InitCombat(Window, Library, Icons)
         end
     end
 
-    local LoopSubs, LoopConn, LoopId = {}, nil, 0
-    local function LoopConnect(fn)
-        LoopId += 1
-        local id = LoopId
-        LoopSubs[id] = fn
-        if not LoopConn then
-            LoopConn = RunService.Heartbeat:Connect(function(dt)
-                for _, sub in pairs(LoopSubs) do
-                    if sub then sub(dt) end
-                end
-            end)
-        end
-        return {
-            Disconnect = function()
-                LoopSubs[id] = nil
-                if next(LoopSubs) == nil and LoopConn then
-                    LoopConn:Disconnect()
-                    LoopConn = nil
-                end
-            end,
-        }
-    end
+    local LoopConnect = TSG_Loop.connect
 
     -- ---------- shared player list ----------
     local PlayerList = {}
@@ -1618,9 +1621,11 @@ local function TSG_InitCombat(Window, Library, Icons)
         local root = getRootPart()
         if not root then return end
 
-        aimlockMouseLocked = true
-        UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-        UserInputService.MouseIconEnabled = false
+        if not aimlockMouseLocked then
+            aimlockMouseLocked = true
+            UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+            UserInputService.MouseIconEnabled = false
+        end
 
         local now = tick()
         if now >= aimlockNextPick then
@@ -1993,12 +1998,14 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- handler(previous, ...) and only registers it while silent aim is armed.
     function SilentAim.Namecall(original, ...)
         if not original then return end
-        if not SilentAim.isEnabled() then return original(...) end
-
+        -- Filter on the method first: the vast majority of namecall traffic in a
+        -- game is neither Raycast nor a remote call, so those bail out before we
+        -- ever touch the flag table.
         local method = getnamecallmethod()
         if method ~= "Raycast" and method ~= "FireServer" and method ~= "InvokeServer" then
             return original(...)
         end
+        if not SilentAim.isEnabled() then return original(...) end
         if checkcaller() then return original(...) end
 
         local methods = SilentAim.getAimMethods()
@@ -3443,21 +3450,7 @@ local function TSG_InitESP(Window, Library, Icons)
         if Connections[name] then Connections[name]:Disconnect(); Connections[name] = nil end
     end
 
-    local LoopSubs, LoopConn, LoopId = {}, nil, 0
-    local function LoopConnect(fn)
-        LoopId += 1
-        local id = LoopId
-        LoopSubs[id] = fn
-        if not LoopConn then
-            LoopConn = RunService.Heartbeat:Connect(function(dt)
-                for _, sub in pairs(LoopSubs) do if sub then sub(dt) end end
-            end)
-        end
-        return { Disconnect = function()
-            LoopSubs[id] = nil
-            if next(LoopSubs) == nil and LoopConn then LoopConn:Disconnect(); LoopConn = nil end
-        end }
-    end
+    local LoopConnect = TSG_Loop.connect
 
     local function getRootPart()
         local char = LocalPlayer.Character
@@ -4060,47 +4053,6 @@ local function TSG_InitESP(Window, Library, Icons)
         end)
     end
 
-    local function weatherNameMatch(name)
-        name = name:lower()
-        return name:find("rain") or name:find("snow") or name:find("storm")
-            or name:find("fog") or name:find("cloud") or name:find("weather") or name:find("drop")
-    end
-
-    local function applyClearWeather(state)
-        disconnect("ClearWeather_New")
-        local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
-        local terrain = workspace:FindFirstChildOfClass("Terrain")
-        local clouds = terrain and terrain:FindFirstChildOfClass("Clouds")
-
-        if state then
-            if atmo then pcall(function() atmo.Density = 0; atmo.Haze = 0; atmo.Glare = 0 end) end
-            if clouds then pcall(function() clouds.Enabled = false end) end
-            pcall(function() Lighting.FogEnd = 100000; Lighting.FogStart = 0 end)
-            local function disableIn(parent)
-                if not parent then return end
-                for _, obj in ipairs(parent:GetDescendants()) do
-                    if obj:IsA("ParticleEmitter") and weatherNameMatch(obj.Name) then
-                        pcall(function() obj.Enabled = false end)
-                    end
-                end
-            end
-            disableIn(workspace)
-            disableIn(workspace.CurrentCamera)
-            track("ClearWeather_New", workspace.DescendantAdded:Connect(function(desc)
-                if flagVal("espenv_clearweather") == true and desc:IsA("ParticleEmitter") and weatherNameMatch(desc.Name) then
-                    pcall(function() desc.Enabled = false end)
-                end
-            end))
-        else
-            if atmo then pcall(function() atmo.Density = 0.3; atmo.Haze = 0 end) end
-            if clouds then pcall(function() clouds.Enabled = true end) end
-        end
-    end
-
-    -- ============================================================
-    -- Performance / lag helpers (ported from URIEL's Visuals tab)
-    -- ============================================================
-
     -- Batched instance watcher: one workspace.DescendantAdded connection shared
     -- by every "snap a property on instances that appear later" feature.
     local InstHandlers, InstQueue, InstScheduled, InstConn = {}, {}, false, nil
@@ -4135,6 +4087,50 @@ local function TSG_InitESP(Window, Library, Icons)
             table.clear(InstQueue)
         end
     end
+
+    local function weatherNameMatch(name)
+        name = name:lower()
+        return name:find("rain") or name:find("snow") or name:find("storm")
+            or name:find("fog") or name:find("cloud") or name:find("weather") or name:find("drop")
+    end
+
+    local function applyClearWeather(state)
+        InstUnregister("ClearWeather")
+        local atmo = Lighting:FindFirstChildOfClass("Atmosphere")
+        local terrain = workspace:FindFirstChildOfClass("Terrain")
+        local clouds = terrain and terrain:FindFirstChildOfClass("Clouds")
+
+        if state then
+            if atmo then pcall(function() atmo.Density = 0; atmo.Haze = 0; atmo.Glare = 0 end) end
+            if clouds then pcall(function() clouds.Enabled = false end) end
+            pcall(function() Lighting.FogEnd = 100000; Lighting.FogStart = 0 end)
+            local function disableIn(parent)
+                if not parent then return end
+                for _, obj in ipairs(parent:GetDescendants()) do
+                    if obj:IsA("ParticleEmitter") and weatherNameMatch(obj.Name) then
+                        pcall(function() obj.Enabled = false end)
+                    end
+                end
+            end
+            disableIn(workspace)
+            disableIn(workspace.CurrentCamera)
+            -- Ride the single shared descendant watcher instead of opening our
+            -- own workspace.DescendantAdded connection, which fires for every
+            -- instance streamed into the world.
+            InstRegister("ClearWeather", function(desc)
+                if flagVal("espenv_clearweather") == true and desc:IsA("ParticleEmitter") and weatherNameMatch(desc.Name) then
+                    pcall(function() desc.Enabled = false end)
+                end
+            end)
+        else
+            if atmo then pcall(function() atmo.Density = 0.3; atmo.Haze = 0 end) end
+            if clouds then pcall(function() clouds.Enabled = true end) end
+        end
+    end
+
+    -- ============================================================
+    -- Performance / lag helpers (ported from URIEL's Visuals tab)
+    -- ============================================================
 
     -- Master performance switch (Boost Performance / Throttle Updates).
     local function LowGraphics()
@@ -4209,7 +4205,10 @@ local function TSG_InitESP(Window, Library, Icons)
 
     -- ---------- Uncap FPS ----------
     local function setUncapFPS(on)
-        local cap = on and 240 or 60
+        -- Uncapping a phone to 240 fps just cooks the SoC until it thermally
+        -- throttles back down into stutter, so mobile tops out at 120 instead.
+        local mobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+        local cap = on and (mobile and 120 or 240) or 60
         pcall(function()
             if typeof(setfpscap) == "function" then setfpscap(cap)
             elseif typeof(set_fps_cap) == "function" then set_fps_cap(cap)
@@ -4269,17 +4268,14 @@ local function TSG_InitESP(Window, Library, Icons)
         end
         if state then
             task.spawn(function()
-                local stack = { workspace }
-                local processed = 0
-                while #stack > 0 do
+                -- One engine-side GetDescendants beats a Lua-side DFS (a
+                -- GetChildren + table.remove per node) by a wide margin, and the
+                -- walk yields in coarse batches so it never stalls a single frame.
+                local descendants = workspace:GetDescendants()
+                for i = 1, #descendants do
                     if flagVal("perf_noshadows") ~= true then break end
-                    local node = table.remove(stack)
-                    for _, child in ipairs(node:GetChildren()) do
-                        killShadow(child)
-                        stack[#stack + 1] = child
-                    end
-                    processed += 1
-                    if processed % 300 == 0 then task.wait() end
+                    killShadow(descendants[i])
+                    if i % 1024 == 0 then task.wait() end
                 end
             end)
             InstRegister("DisableShadows", function(v)
@@ -4349,17 +4345,11 @@ local function TSG_InitESP(Window, Library, Icons)
         end)
         if not state then return end
         task.spawn(function()
-            local stack = { workspace }
-            local processed = 0
-            while #stack > 0 do
+            local descendants = workspace:GetDescendants()
+            for i = 1, #descendants do
                 if flagVal("perf_mattex") ~= true then break end
-                local node = table.remove(stack)
-                for _, child in ipairs(node:GetChildren()) do
-                    MatTexSimplify(child)
-                    stack[#stack + 1] = child
-                end
-                processed += 1
-                if processed % 300 == 0 then task.wait() end
+                MatTexSimplify(descendants[i])
+                if i % 1024 == 0 then task.wait() end
             end
         end)
         InstRegister("MatTex", function(v)
@@ -4470,7 +4460,7 @@ local function TSG_InitESP(Window, Library, Icons)
                     for i = 1, #descendants do
                         if flagVal("perf_noemitters") ~= true then break end
                         disableFire(descendants[i])
-                        if i % 300 == 0 then task.wait() end
+                        if i % 1024 == 0 then task.wait() end
                     end
                 end
             end)
@@ -4516,7 +4506,7 @@ local function TSG_InitESP(Window, Library, Icons)
                         if flagVal("perf_noparticles") ~= true then break end
                         local v = descendants[i]
                         if v and v.Parent and PARTICLE_CLASSES[v.ClassName] then disableParticle(v) end
-                        if i % 300 == 0 then task.wait() end
+                        if i % 1024 == 0 then task.wait() end
                     end
                 end
             end)
@@ -4861,21 +4851,7 @@ local function TSG_InitWorld(Window, Library, Icons)
     local function disconnect(name)
         if Connections[name] then Connections[name]:Disconnect(); Connections[name] = nil end
     end
-    local LoopSubs, LoopConn, LoopId = {}, nil, 0
-    local function LoopConnect(fn)
-        LoopId += 1
-        local id = LoopId
-        LoopSubs[id] = fn
-        if not LoopConn then
-            LoopConn = RunService.Heartbeat:Connect(function(dt)
-                for _, sub in pairs(LoopSubs) do if sub then sub(dt) end end
-            end)
-        end
-        return { Disconnect = function()
-            LoopSubs[id] = nil
-            if next(LoopSubs) == nil and LoopConn then LoopConn:Disconnect(); LoopConn = nil end
-        end }
-    end
+    local LoopConnect = TSG_Loop.connect
 
     -- ---------- reset-and-teleport ----------
     local pendingTeleportResolve, pendingTeleportLabel, pendingTeleportGlue = nil, nil, nil
@@ -5452,21 +5428,7 @@ local function TSG_InitMain(Window, Library, Icons)
     local function disconnect(name)
         if Connections[name] then pcall(function() Connections[name]:Disconnect() end); Connections[name] = nil end
     end
-    local LoopSubs, LoopConn, LoopId = {}, nil, 0
-    local function LoopConnect(fn)
-        LoopId += 1
-        local id = LoopId
-        LoopSubs[id] = fn
-        if not LoopConn then
-            LoopConn = RunService.Heartbeat:Connect(function(dt)
-                for _, sub in pairs(LoopSubs) do if sub then sub(dt) end end
-            end)
-        end
-        return { Disconnect = function()
-            LoopSubs[id] = nil
-            if next(LoopSubs) == nil and LoopConn then LoopConn:Disconnect(); LoopConn = nil end
-        end }
-    end
+    local LoopConnect = TSG_Loop.connect
 
     -- Watches a flag and fires fn(newValue) once per real transition. Used for
     -- setup / teardown work instead of relying on widget callbacks, so the
@@ -6135,21 +6097,7 @@ local function TSG_InitPlayers(Window, Library, Icons)
     local function disconnect(name)
         if Connections[name] then pcall(function() Connections[name]:Disconnect() end); Connections[name] = nil end
     end
-    local LoopSubs, LoopConn, LoopId = {}, nil, 0
-    local function LoopConnect(fn)
-        LoopId += 1
-        local id = LoopId
-        LoopSubs[id] = fn
-        if not LoopConn then
-            LoopConn = RunService.Heartbeat:Connect(function(dt)
-                for _, sub in pairs(LoopSubs) do if sub then sub(dt) end end
-            end)
-        end
-        return { Disconnect = function()
-            LoopSubs[id] = nil
-            if next(LoopSubs) == nil and LoopConn then LoopConn:Disconnect(); LoopConn = nil end
-        end }
-    end
+    local LoopConnect = TSG_Loop.connect
 
     local Watchers = {}
     local function onChange(flagName, fn)
@@ -6889,21 +6837,7 @@ local function TSG_InitAuras(Window, Library, Icons)
     local function disconnect(name)
         if Connections[name] then pcall(function() Connections[name]:Disconnect() end); Connections[name] = nil end
     end
-    local LoopSubs, LoopConn, LoopId = {}, nil, 0
-    local function LoopConnect(fn)
-        LoopId += 1
-        local id = LoopId
-        LoopSubs[id] = fn
-        if not LoopConn then
-            LoopConn = RunService.Heartbeat:Connect(function(dt)
-                for _, sub in pairs(LoopSubs) do if sub then sub(dt) end end
-            end)
-        end
-        return { Disconnect = function()
-            LoopSubs[id] = nil
-            if next(LoopSubs) == nil and LoopConn then LoopConn:Disconnect(); LoopConn = nil end
-        end }
-    end
+    local LoopConnect = TSG_Loop.connect
 
     local Watchers = {}
     local function onChange(flagName, fn)
@@ -7884,21 +7818,7 @@ local function TSG_InitMovement(Window, Library, Icons)
     local function disconnect(name)
         if Connections[name] then pcall(function() Connections[name]:Disconnect() end); Connections[name] = nil end
     end
-    local LoopSubs, LoopConn, LoopId = {}, nil, 0
-    local function LoopConnect(fn)
-        LoopId += 1
-        local id = LoopId
-        LoopSubs[id] = fn
-        if not LoopConn then
-            LoopConn = RunService.Heartbeat:Connect(function(dt)
-                for _, sub in pairs(LoopSubs) do if sub then sub(dt) end end
-            end)
-        end
-        return { Disconnect = function()
-            LoopSubs[id] = nil
-            if next(LoopSubs) == nil and LoopConn then LoopConn:Disconnect(); LoopConn = nil end
-        end }
-    end
+    local LoopConnect = TSG_Loop.connect
 
     local Watchers = {}
     local function onChange(flagName, fn)
