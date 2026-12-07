@@ -58,10 +58,10 @@ local Window = Library:CreateWindow({
 Window:AddCategory("Aimbot")
 local MainTab = Window:AddTab("Main", Icons.crosshairs, 1)
 local CombatTab = Window:AddTab("Attack", Icons.dagger, 1)
+local PlayersTab = Window:AddTab("Players", Icons.user, 1)
 local ShieldTab = Window:AddTab("Shield", Icons.axe_battle, 1)
 
 Window:AddCategory("Visuals")
-local PlayersTab = Window:AddTab("Players", Icons.user, 1)
 local AurasTab   = Window:AddTab("Auras", Icons.pallet, 2)
 local MovementTab = Window:AddTab("Movement", Icons.mouse, 2)
 
@@ -2550,7 +2550,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     }
     local Parry = { holding = false, untilAt = 0, swingStart = 0, lastFire = 0, lastHealth = nil, punishUntil = 0, punishSwinging = false }
     local Immortal = { shielding = false, lastFire = 0 }
-    local SHud = { Running = false, LastText = "", LastCount = "" }
 
     pcall(function()
         local charRemotes = resolvePath(ReplicatedStorage, "remoteInterface", "character")
@@ -2768,121 +2767,6 @@ local function TSG_InitCombat(Window, Library, Icons)
             if child:IsA("Tool") then task.defer(applySwingBlock) end
         end)
         applySwingBlock()
-    end
-
-    -- ---------- Shield HUD ----------
-    -- BLOCKING / BREAK / RECHARGING x.xs / READY readout, draggable.
-    local function refreshShieldHud()
-        if not SHud.Label then return end
-        local now = tick()
-        local shielded = ShieldAnimHeld or Immortal.shielding
-        local breakUntil = math.max(Shield.ParryBreakUntil or 0, Shield.BreakUntil or 0)
-        local text, color
-        if shielded then
-            text, color = "BLOCKING", Theme.Accent:Lerp(Color3.new(1, 1, 1), 0.35)
-        elseif now < (Shield.BreakStamp or 0) + 0.3 then
-            text, color = "BREAK", Color3.fromRGB(255, 70, 70)
-        elseif now < breakUntil then
-            text, color = string.format("RECHARGING %.1fs", breakUntil - now), Color3.fromRGB(255, 170, 0)
-        else
-            text, color = "READY", Theme.Accent
-        end
-        if text ~= SHud.LastText then
-            SHud.LastText = text
-            SHud.Label.Text = text
-            SHud.Label.TextColor3 = color
-            if SHud.Bar then SHud.Bar.BackgroundColor3 = color end
-        end
-        if SHud.CountLabel then
-            local countText = "BLOCKS " .. tostring(Shield.HudBlocks or 0)
-            if countText ~= SHud.LastCount then
-                SHud.LastCount = countText
-                SHud.CountLabel.Text = countText
-            end
-        end
-    end
-
-    local function buildShieldHud()
-        local playerGui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
-        if not playerGui then return end
-        local gui = Instance.new("ScreenGui")
-        gui.Name = "XenoShieldHud"
-        gui.ResetOnSpawn = false
-        gui.IgnoreGuiInset = true
-        gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-        gui.Parent = playerGui
-        SHud.Gui = gui
-
-        local frame = Instance.new("Frame")
-        frame.Name = "Panel"
-        frame.Position = UDim2.new(0, 16, 0, 60)
-        frame.Size = UDim2.new(0, 134, 0, 42)
-        frame.BackgroundColor3 = Theme.WindowBg
-        frame.BackgroundTransparency = 0.12
-        frame.BorderSizePixel = 0
-        frame.Active = true
-        frame.Parent = gui
-        local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(0, 10); corner.Parent = frame
-
-        -- Themed gradient so the pill reads as part of the menu.
-        local bgGrad = Instance.new("UIGradient")
-        bgGrad.Rotation = 90
-        bgGrad.Color = ColorSequence.new(Theme.Button, Theme.WindowBg)
-        bgGrad.Parent = frame
-
-        local stroke = Instance.new("UIStroke")
-        stroke.Color = Theme.Accent; stroke.Transparency = 0.15; stroke.Thickness = 1.5
-        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; stroke.Parent = frame
-        SHud.Stroke = stroke
-
-        -- Accent bar down the left edge (tracks the current status colour).
-        local bar = Instance.new("Frame")
-        bar.Name = "Accent"
-        bar.Size = UDim2.new(0, 3, 1, -16); bar.Position = UDim2.new(0, 6, 0, 8)
-        bar.BackgroundColor3 = Theme.Accent; bar.BorderSizePixel = 0; bar.Parent = frame
-        local barCorner = Instance.new("UICorner"); barCorner.CornerRadius = UDim.new(1, 0); barCorner.Parent = bar
-        SHud.Bar = bar
-
-        -- Use the active theme font (falls back to the enum font).
-        local function applyThemeFont(lbl)
-            if typeof(Theme.Font) == "Font" then lbl.FontFace = Theme.Font
-            elseif typeof(Theme.Font) == "EnumItem" then lbl.Font = Theme.Font end
-        end
-
-        local label = Instance.new("TextLabel")
-        label.Size = UDim2.new(1, -24, 0, 16); label.Position = UDim2.new(0, 16, 0, 6)
-        label.BackgroundTransparency = 1; applyThemeFont(label); label.TextSize = 14
-        label.TextColor3 = Theme.Text; label.TextXAlignment = Enum.TextXAlignment.Left
-        label.Text = "READY"; label.Parent = frame
-        SHud.Label = label
-        local countLabel = Instance.new("TextLabel")
-        countLabel.Size = UDim2.new(1, -24, 0, 12); countLabel.Position = UDim2.new(0, 16, 0, 24)
-        countLabel.BackgroundTransparency = 1; applyThemeFont(countLabel); countLabel.TextSize = 10
-        countLabel.TextColor3 = Theme.TextDisabled; countLabel.TextXAlignment = Enum.TextXAlignment.Left
-        countLabel.Text = "BLOCKS 0"; countLabel.Parent = frame
-        SHud.CountLabel = countLabel
-
-        local dragging, dragStart, dragPos = false, nil, nil
-        frame.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                dragging = true; dragStart = input.Position; dragPos = frame.Position
-                input.Changed:Connect(function()
-                    if input.UserInputState == Enum.UserInputState.End then dragging = false end
-                end)
-            end
-        end)
-        frame.InputChanged:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
-                local delta = input.Position - dragStart
-                frame.Position = UDim2.new(dragPos.X.Scale, dragPos.X.Offset + delta.X, dragPos.Y.Scale, dragPos.Y.Offset + delta.Y)
-            end
-        end)
-    end
-
-    local function destroyShieldHud()
-        if SHud.Gui then SHud.Gui:Destroy() end
-        SHud.Gui, SHud.Label, SHud.CountLabel, SHud.Stroke, SHud.Bar = nil, nil, nil, nil, nil
-        SHud.LastText, SHud.LastCount = "", ""
     end
 
     -- ---------- Auto Shield ----------
@@ -3138,23 +3022,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     shG:AddSlider({ Name = "Block Hold", Min = 0.1, Max = 1.5, Default = 0.35, Decimals = 2, Flag = "sl_sh_parryhold" })
     shG:AddCheckbox({ Name = "Parry Punish", Flag = "cb_sh_punish", Notify = false })
     shG:AddCheckbox({ Name = "Shield on Damage", Flag = "cb_sh_ondamage", Notify = false })
-    shG:AddCheckbox({
-        Name = "Shield Indicator", Flag = "cb_sh_hud", Notify = false,
-        Callback = function(v)
-            SHud.Running = false
-            disconnect("ShieldHud_Loop")
-            destroyShieldHud()
-            if not v then return end
-            buildShieldHud()
-            refreshShieldHud()
-            SHud.Running = true
-            track("ShieldHud_Loop", LoopConnect(function()
-                if not SHud.Running or not SHud.Label then return end
-                refreshShieldHud()
-            end))
-            Window:Notify("Shield HUD", "Enabled")
-        end,
-    })
 
     local shCfgG = ShieldSub:AddGroup("SHIELD CONFIG", Icons.save, "Right", 330)
     shCfgG:AddCheckbox({
