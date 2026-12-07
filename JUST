@@ -3218,6 +3218,49 @@ local function TSG_InitCombat(Window, Library, Icons)
         Default = { ["1"] = true }, Flag = "dd_sh_advanceslot",
         Callback = function() updateAdvanceState() end })
 
+    -- ---------- SILENT AIM section (own sub-tab, right of Shield) ----------
+    -- The SR "SILENT AIM" menu holds the core targeting controls (down to and
+    -- including Target Range); everything past it lives in the "CONFIG" menu
+    -- placed to its right.
+    local saSub = ShieldTab:AddSubtab("SILENT AIM")
+    local saG = saSub:AddGroup("SILENT AIM", Icons.crosshairs, "Left", 330)
+
+    saG:AddCheckbox({
+        Name = "Silent Aim", Flag = "SilentAimHK", Notify = false,
+        Callback = function() SilentAim.sync() end,
+    })
+    saG:AddCheckbox({
+        Name = "Slot System", Flag = "SAHKSlotSystem",
+        Callback = function() SilentAim.sync() end,
+    })
+    saG:AddDropdown({ Name = "Tool Slot", Multi = true, Items = KA_SLOTS, Default = { ["1"] = true }, Flag = "SAHKSlotSystemSlot" })
+    saG:AddSlider({ Name = "FOV Radius", Min = 0, Max = 1000, Default = 100, Flag = "SAHKFOVRadius",
+        Callback = function(v)
+            if SilentAim.armed() and SilentAim.showRing() then
+                SilentAim.drawRing(true, v or 100, workspace.CurrentCamera)
+            end
+        end })
+    saG:AddCheckbox({ Name = "Show FOV Circle", Default = true, Flag = "SAHKShowRing",
+        Callback = function(v)
+            if SilentAim.armed() then
+                SilentAim.drawRing(v and true or false, Library.Flags.SAHKFOVRadius or 100, workspace.CurrentCamera)
+            end
+        end })
+    saG:AddCheckbox({ Name = "360 Mode", Flag = "SAHK360Mode" })
+    saG:AddDropdown({ Name = "Target Part", Items = { "Random", "Head", "HumanoidRootPart" }, Default = "Head", Flag = "SAHKTargetPart" })
+    saG:AddSlider({ Name = "Target Range", Min = 5, Max = 10000, Default = 10000, Flag = "SAHKTargetRange" })
+
+    local saCfgG = saSub:AddGroup("CONFIG", Icons.save, "Right", 330)
+    saCfgG:AddCheckbox({ Name = "WallBang", Flag = "SAHKWallBang" })
+    saCfgG:AddCheckbox({ Name = "Bullet Teleport", Flag = "SAHKBulletTeleport" })
+    saTargetPlayerDD = saCfgG:AddDropdown({ Name = "Target Player", Items = { "All" }, Flag = "SAHKTargetPlayer" })
+    saCfgG:AddDropdown({ Name = "Priority Mode", Items = { "Crosshair", "Distance", "Health" }, Default = "Crosshair", Flag = "SAHKPriorityMode" })
+    saCfgG:AddSlider({ Name = "Hit Chance", Min = 0, Max = 100, Default = 100, Suffix = "%", Flag = "SAHKHitChance" })
+    saCfgG:AddSlider({ Name = "Headshot Chance", Min = 0, Max = 100, Default = 100, Suffix = "%", Flag = "SAHKHeadshotChance" })
+    saCfgG:AddSlider({ Name = "Responsiveness", Min = 0.01, Max = 2, Default = 0.5, Decimals = 2, Flag = "SAHKResponsiveness" })
+    saCfgG:AddDropdown({ Name = "Aim Methods", Multi = true, Items = { "Raycast", "FireServer", "InvokeServer", "Mouse.Hit" }, Default = { Raycast = true }, Flag = "SAHKAimMethods",
+        Callback = function() SilentAim.syncMouseHook() end })
+
     -- Spear/Sword PRESET (ported from URIEL): holding the picked Spear slot
     -- widens the Outline studs and holding the Sword slot tightens them; both
     -- snap the camlock distance to the preset value.
@@ -3374,44 +3417,6 @@ local function TSG_InitCombat(Window, Library, Icons)
         Name = "Player list", Multi = true, Items = {}, Flag = "cb_cl_players",
         Callback = function() aimlockSync() end,
     })
-
-    -- SILENT AIM (hook based) -----------------------------------
-    local saG = CombatSub:AddGroup("SILENT AIM", Icons.crosshairs, "Right", 520)
-
-    saG:AddCheckbox({
-        Name = "Silent Aim", Flag = "SilentAimHK", Notify = false,
-        Callback = function() SilentAim.sync() end,
-    })
-    saG:AddCheckbox({
-        Name = "Slot System", Flag = "SAHKSlotSystem",
-        Callback = function() SilentAim.sync() end,
-    })
-    saG:AddDropdown({ Name = "Tool Slot", Multi = true, Items = KA_SLOTS, Default = { ["1"] = true }, Flag = "SAHKSlotSystemSlot" })
-    saG:AddSlider({ Name = "FOV Radius", Min = 0, Max = 1000, Default = 100, Flag = "SAHKFOVRadius",
-        Callback = function(v)
-            if SilentAim.armed() and SilentAim.showRing() then
-                SilentAim.drawRing(true, v or 100, workspace.CurrentCamera)
-            end
-        end })
-    saG:AddCheckbox({ Name = "Show FOV Circle", Default = true, Flag = "SAHKShowRing",
-        Callback = function(v)
-            if SilentAim.armed() then
-                SilentAim.drawRing(v and true or false, Library.Flags.SAHKFOVRadius or 100, workspace.CurrentCamera)
-            end
-        end })
-    saG:AddCheckbox({ Name = "360 Mode", Flag = "SAHK360Mode" })
-    saG:AddDropdown({ Name = "Target Part", Items = { "Random", "Head", "HumanoidRootPart" }, Default = "Head", Flag = "SAHKTargetPart" })
-    saG:AddSlider({ Name = "Target Range", Min = 5, Max = 10000, Default = 10000, Flag = "SAHKTargetRange" })
-    saG:AddSeparator()
-    saG:AddCheckbox({ Name = "WallBang", Flag = "SAHKWallBang" })
-    saG:AddCheckbox({ Name = "Bullet Teleport", Flag = "SAHKBulletTeleport" })
-    saTargetPlayerDD = saG:AddDropdown({ Name = "Target Player", Items = { "All" }, Flag = "SAHKTargetPlayer" })
-    saG:AddDropdown({ Name = "Priority Mode", Items = { "Crosshair", "Distance", "Health" }, Default = "Crosshair", Flag = "SAHKPriorityMode" })
-    saG:AddSlider({ Name = "Hit Chance", Min = 0, Max = 100, Default = 100, Suffix = "%", Flag = "SAHKHitChance" })
-    saG:AddSlider({ Name = "Headshot Chance", Min = 0, Max = 100, Default = 100, Suffix = "%", Flag = "SAHKHeadshotChance" })
-    saG:AddSlider({ Name = "Responsiveness", Min = 0.01, Max = 2, Default = 0.5, Decimals = 2, Flag = "SAHKResponsiveness" })
-    saG:AddDropdown({ Name = "Aim Methods", Multi = true, Items = { "Raycast", "FireServer", "InvokeServer", "Mouse.Hit" }, Default = { Raycast = true }, Flag = "SAHKAimMethods",
-        Callback = function() SilentAim.syncMouseHook() end })
 
     -- ---------- dynamic target / team dropdown refresh ----------
     local function syncSingle(dd, names)
