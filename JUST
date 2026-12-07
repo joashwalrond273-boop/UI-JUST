@@ -78,8 +78,8 @@ local TSG = { Actions = {} }
 -- ==== Main tab (ported from the URIEL script's MAIN menu) ====
 -- Source layout: SPECTATE / TELEPORT / SETTINGS / ATTACH / FLING / MISC
 -- (the CHARACTER model/preview board and the COSMETICS section were removed).
-local mnInteract  = MainTab:AddSubtab("Interactions")
 local mnSettings  = MainTab:AddSubtab("Settings")
+local mnInteract  = MainTab:AddSubtab("Interactions")
 
 -- ---------- SPECTATE ----------
 local spg1 = mnInteract:AddGroup("Spectate", Icons.ghost, "Left", 210)
@@ -98,11 +98,49 @@ tpg1:AddDropdown({ Name = "Spawn Side", Items = { "Behind", "Front", "Left", "Ri
 tpg1:AddButton({ Name = "Teleport", Callback = function() if TSG.Actions.teleportToPlayer then TSG.Actions.teleportToPlayer() end end })
 tpg1:AddSlider({ Name = "Spawn Distance", Min = 0, Max = 100, Default = 30, Flag = "mn_tp_dist" })
 
--- ---------- SETTINGS (server) ----------
-local stg1 = mnSettings:AddGroup("Server", Icons.hammer, "Left", 140)
-stg1:AddButton({ Name = "Low Ping Server", Callback = function() if TSG.Actions.lowPingServer then TSG.Actions.lowPingServer() end end })
-stg1:AddButton({ Name = "Rejoin Server", Callback = function() if TSG.Actions.rejoinServer then TSG.Actions.rejoinServer() end end })
-stg1:AddButton({ Name = "Switch Server", Callback = function() if TSG.Actions.switchServer then TSG.Actions.switchServer() end end })
+-- ---------- SETTINGS: identity header (name-less, spans both columns) ----------
+mnSettings:AddHeader({ Height = 96 })
+
+-- ---------- SETTINGS: FPS / ping (left column) ----------
+local stg1 = mnSettings:AddGroup("Performance", Icons.feather, "Left", 210)
+local fpsStat  = stg1:AddStat({ Name = "FPS",  Default = "0" })
+local pingStat = stg1:AddStat({ Name = "PING", Default = "0", Suffix = " ms" })
+
+-- ---------- SETTINGS: Speed / Swim (right column) ----------
+local stg2 = mnSettings:AddGroup("Speed & Swim", Icons.mouse, "Right", 273)
+stg2:AddCheckbox({ Name = "Speed", Flag = "mv_speed" })
+stg2:AddCheckbox({ Name = "Swim",  Flag = "mv_swim" })
+stg2:AddVerticalSliders({
+    Height = 170, Gap = 40,
+    List = {
+        { Name = "Speed", Width = 110, Min = 16, Max = 40, Default = 24, Decimals = 1, Flag = "mv_speed_value" },
+        { Name = "Swim",  Width = 110, Min = 16, Max = 40, Default = 30, Decimals = 1, Flag = "mv_swim_value" },
+    },
+})
+
+-- Live FPS / ping read-outs, driven off the one shared heartbeat (2 Hz).
+do
+    local frames, acc = 0, 0
+    TSG_Loop.connect(function(dt)
+        frames += 1
+        acc += dt
+        if acc >= 0.5 then
+            local fps = frames / acc
+            frames, acc = 0, 0
+            if fpsStat then fpsStat:Set(math.floor(fps + 0.5)) end
+            if pingStat then
+                local ms = 0
+                pcall(function()
+                    ms = math.floor(game:GetService("Stats").Network.ServerStatsItem["Data Ping"]:GetValue() + 0.5)
+                end)
+                if ms <= 0 then
+                    pcall(function() ms = math.floor(LocalPlayer:GetNetworkPing() * 1000 + 0.5) end)
+                end
+                pingStat:Set(ms)
+            end
+        end
+    end)
+end
 
 -- ---------- ATTACH ----------
 local atg1 = mnInteract:AddGroup("Attach", Icons.axe_battle, "Left", 210)
