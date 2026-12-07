@@ -56,19 +56,19 @@ local Window = Library:CreateWindow({
 })
 
 Window:AddCategory("Aimbot")
-local MainTab = Window:AddTab("Main", Icons.crosshairs)
-local CombatTab = Window:AddTab("Attack", Icons.dagger)
-local ShieldTab = Window:AddTab("Shield", Icons.axe_battle)
+local MainTab = Window:AddTab("Main", Icons.crosshairs, 1)
+local CombatTab = Window:AddTab("Attack", Icons.dagger, 1)
+local ShieldTab = Window:AddTab("Shield", Icons.axe_battle, 1)
 
 Window:AddCategory("Visuals")
-local PlayersTab = Window:AddTab("Players", Icons.user)
-local AurasTab   = Window:AddTab("Auras", Icons.pallet)
-local MovementTab = Window:AddTab("Movement", Icons.mouse)
+local PlayersTab = Window:AddTab("Players", Icons.user, 1)
+local AurasTab   = Window:AddTab("Auras", Icons.pallet, 2)
+local MovementTab = Window:AddTab("Movement", Icons.mouse, 2)
 
 Window:AddCategory("Miscellaneous")
-local EspTab = Window:AddTab("ESP", Icons.ghost)
-local TeleportTab = Window:AddTab("Teleport", Icons.dagger)
-local Config = Window:AddTab("Config", Icons.code)
+local EspTab = Window:AddTab("ESP", Icons.ghost, 2)
+local TeleportTab = Window:AddTab("Teleport", Icons.dagger, 2)
+local Config = Window:AddTab("Config", Icons.code, 0)
 
 -- Forward-declared backend action registry. Every menu button below dispatches
 -- through this table so the real implementation can live in the backend module
