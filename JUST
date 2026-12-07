@@ -3406,7 +3406,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     clCfgG:AddSlider({ Name = "Smoothness", Min = 0.01, Max = 1, Default = 0.2, Decimals = 2, Flag = "cb_cl_smooth" })
     clCfgG:AddSlider({ Name = "Turn smoothness", Min = 0.01, Max = 1, Default = 0.2, Decimals = 2, Flag = "cb_cl_turnsmooth" })
 
-    local outG = CamSub:AddGroup("OUTLINE", Icons.feather, "Left", 320)
+    local outG = CamSub:AddGroup("OUTLINE", Icons.feather, "Left", 230)
     outG:AddCheckbox({ Name = "Outline", Flag = "cb_cl_outline" })
     clOutlineTargetDD = outG:AddDropdown({ Name = "Outline target", Items = { "All" }, Flag = "cb_cl_outlinetarget" })
     outG:AddSlider({ Name = "Outline studs", Min = 1, Max = 50, Default = 7, Flag = "cb_cl_outlinestuds" })
@@ -3414,10 +3414,11 @@ local function TSG_InitCombat(Window, Library, Icons)
     outG:AddCheckbox({ Name = "Slight pull in", Default = true, Flag = "cb_cl_pull" })
     outG:AddSlider({ Name = "Pull distance", Min = 1, Max = 20, Default = 8, Flag = "cb_cl_pulldist" })
     outG:AddSlider({ Name = "Pull strength", Min = 0.01, Max = 5, Default = 5, Decimals = 2, Flag = "cb_cl_pullstrength" })
-    outG:AddSeparator()
-    outG:AddCheckbox({ Name = "Ignore ally teams", Flag = "cb_cl_ignoreally" })
-    clIgnoreTeamsDD = outG:AddDropdown({ Name = "Ignore teams", Multi = true, Items = {}, Flag = "cb_cl_ignoreteams" })
-    clPlayerListDD = outG:AddDropdown({
+
+    local ignG = CamSub:AddGroup("IGNORE ALLY", Icons.feather, "Right", 150)
+    ignG:AddCheckbox({ Name = "Ignore ally teams", Flag = "cb_cl_ignoreally" })
+    clIgnoreTeamsDD = ignG:AddDropdown({ Name = "Ignore teams", Multi = true, Items = {}, Flag = "cb_cl_ignoreteams" })
+    clPlayerListDD = ignG:AddDropdown({
         Name = "Player list", Multi = true, Items = {}, Flag = "cb_cl_players",
         Callback = function() aimlockSync() end,
     })
