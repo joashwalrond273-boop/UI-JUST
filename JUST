@@ -107,9 +107,13 @@ local fpsStat  = stg1:AddStat({ Name = "FPS",  Default = "0" })
 local pingStat = stg1:AddStat({ Name = "PING", Default = "0", Suffix = " ms" })
 
 -- ---------- SETTINGS: heartbeat (left column, below FPS / ping) ----------
--- Purely cosmetic BPM read-out that drifts like a resting pulse.
-local stgHb = mnSettings:AddGroup("HEARTBEAT", nil, "Left", 120)
-local hbStat = stgHb:AddStat({ Name = "BPM", Default = "72" })
+-- Purely cosmetic ECG "lifeline" that sweeps across a monitor-style screen.
+local stgHb = mnSettings:AddGroup("HEARTBEAT", nil, "Left", 148)
+if stgHb.AddLifeline then
+    stgHb:AddLifeline({ Height = 100 })
+else
+    stgHb:AddStat({ Name = "BPM", Default = "72" })
+end
 
 -- ---------- SETTINGS: Speed / Swim (right column) ----------
 -- Name-less panel: the Speed and Swim toggles are round crown buttons that rest
@@ -147,17 +151,6 @@ do
             end
         end
     end)
-
-    -- Cosmetic heartbeat value that gently drifts, for looks only.
-    if hbStat and hbStat.Label then
-        local hbT = 0
-        task.spawn(function()
-            while hbStat.Label.Parent do
-                hbT += task.wait(0.4)
-                hbStat:Set(74 + math.floor(math.sin(hbT * 0.9) * 6 + 0.5))
-            end
-        end)
-    end
 end
 
 -- ---------- ATTACH ----------
