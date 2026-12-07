@@ -3090,7 +3090,7 @@ local function TSG_InitCombat(Window, Library, Icons)
         end,
     })
 
-    local shCfgG = ShieldSub:AddGroup("SHIELD CONFIG", Icons.save, "Left", 330)
+    local shCfgG = ShieldSub:AddGroup("SHIELD CONFIG", Icons.save, "Right", 330)
     shCfgG:AddCheckbox({
         Name = "Infinite Shield", Flag = "cb_sh_immortal", Notify = false,
         Callback = function(v)
@@ -3504,9 +3504,18 @@ local function TSG_InitESP(Window, Library, Icons)
         return folder
     end
 
-    -- ---------- Player ESP ----------
+    -- ---------- Player ESP (lightweight) ----------
+    -- One BillboardGui per player holds the name (and an optional distance) label.
+    -- Range culling is left to the engine via BillboardGui.MaxDistance, so the
+    -- update loop never projects to the screen or touches out-of-range players;
+    -- only the distance text is refreshed, ~10x a second. The optional box uses the
+    -- executor Drawing API on its own throttled loop, so it costs nothing when off.
+    local ESP_FONT = Enum.Font.Jura        -- ESP font (matches the menu); swap freely
+    local ESP_NAME_SIZE = 13
+    local ESP_DIST_SIZE = 12
+
     local espObjects = {}
-    local espUpdatePrev = 0
+    local espCharCons = {}
     local hasDrawing = (typeof(Drawing) == "table" and typeof(Drawing.new) == "function")
 
     local function createBoxDrawing()
@@ -3528,181 +3537,189 @@ local function TSG_InitESP(Window, Library, Icons)
         if entry then
             if entry.billboard then pcall(function() entry.billboard:Destroy() end) end
             if entry.box then pcall(function() entry.box:Destroy() end) end
-            if entry.charCon then pcall(function() entry.charCon:Disconnect() end) end
             espObjects[player] = nil
         end
+        local con = espCharCons[player]
+        if con then pcall(function() con:Disconnect() end); espCharCons[player] = nil end
     end
 
     local function clearESP()
         for player in pairs(espObjects) do removePlayerESP(player) end
+        for player, con in pairs(espCharCons) do
+            pcall(function() con:Disconnect() end)
+            espCharCons[player] = nil
+        end
         table.clear(espObjects)
         if espFolder then pcall(function() espFolder:ClearAllChildren() end) end
     end
 
+    -- Build the name/distance billboard for a player. The engine hides the
+    -- billboard on its own once the player is past MaxDistance, so the update
+    -- loop never projects to the screen or touches far-away players.
     local function getOrCreateESP(player)
         if player == LocalPlayer then return nil end
-        local entry = espObjects[player]
         local character = player.Character
-        if entry and entry.character == character and entry.root and entry.root.Parent then
+        local root = character and character:FindFirstChild("HumanoidRootPart")
+        local hum = character and character:FindFirstChildOfClass("Humanoid")
+        if not root or not hum or hum.Health <= 0 then
+            local entry = espObjects[player]
+            if entry then
+                if entry.billboard then entry.billboard.Enabled = false end
+                if entry.box then entry.box.Visible = false end
+            end
+            return nil
+        end
+
+        local entry = espObjects[player]
+        if entry and entry.character == character then
+            entry.root = root
+            entry.hum = hum
+            if entry.billboard and entry.billboard.Adornee ~= root then entry.billboard.Adornee = root end
             return entry
         end
-        if not character then
-            if entry then
-                if entry.billboard then entry.billboard.Enabled = false end
-                if entry.box then entry.box.Visible = false end
-            end
-            return nil
-        end
-        local root = character:FindFirstChild("HumanoidRootPart")
-        local hum = character:FindFirstChildOfClass("Humanoid")
-        if not root or not hum or hum.Health <= 0 then
-            if entry then
-                if entry.billboard then entry.billboard.Enabled = false end
-                if entry.box then entry.box.Visible = false end
-            end
-            return nil
+
+        -- First sighting, or the player respawned: (re)build clean.
+        if entry then
+            if entry.billboard then pcall(function() entry.billboard:Destroy() end) end
+            if entry.box then pcall(function() entry.box:Destroy() end) end
         end
 
-        if not entry or entry.character ~= character then
-            if entry then
-                if entry.billboard then pcall(function() entry.billboard:Destroy() end) end
-                if entry.box then pcall(function() entry.box:Destroy() end) end
-            end
-            local maxDist = flagVal("esp_maxdist") or 500
-            local pColor = flagColor("esp_player_col", Color3.fromRGB(255, 255, 255))
-            local dColor = flagColor("esp_dist_col", Color3.fromRGB(255, 255, 255))
-            local showDist = flagVal("esp_dist") == true
+        local billboard = Instance.new("BillboardGui")
+        billboard.Name = "NEVERLOSE_Billboard"
+        billboard.Size = UDim2.fromOffset(150, 30)
+        billboard.StudsOffset = Vector3.new(0, 3.2, 0)
+        billboard.AlwaysOnTop = true
+        billboard.Adornee = root
+        billboard.MaxDistance = flagVal("esp_maxdist") or 500
+        billboard.Enabled = flagVal("esp_player") == true
+        billboard.Parent = getESPFolder()
 
-            local billboard = Instance.new("BillboardGui")
-            billboard.Name = "NEVERLOSE_Billboard"
-            billboard.Size = UDim2.fromOffset(150, 32)
-            billboard.StudsOffset = Vector3.new(0, 3.2, 0)
-            billboard.AlwaysOnTop = true
-            billboard.Adornee = root
-            billboard.MaxDistance = maxDist
-            billboard.Enabled = flagVal("esp_player") == true
-            billboard.Parent = getESPFolder()
+        local nameLabel = Instance.new("TextLabel")
+        nameLabel.Name = "NameLabel"
+        nameLabel.Size = UDim2.new(1, 0, 0, 16)
+        nameLabel.BackgroundTransparency = 1
+        nameLabel.TextColor3 = flagColor("esp_player_col", Color3.fromRGB(255, 255, 255))
+        nameLabel.TextStrokeTransparency = 0.2
+        nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+        nameLabel.Font = ESP_FONT
+        nameLabel.TextSize = ESP_NAME_SIZE
+        nameLabel.Text = player.Name
+        nameLabel.Parent = billboard
 
-            local container = Instance.new("Frame")
-            container.Name = "Container"
-            container.BackgroundTransparency = 1
-            container.Size = UDim2.fromScale(1, 1)
-            container.Parent = billboard
+        local distLabel = Instance.new("TextLabel")
+        distLabel.Name = "DistLabel"
+        distLabel.Size = UDim2.new(1, 0, 0, 14)
+        distLabel.Position = UDim2.new(0, 0, 0, 16)
+        distLabel.BackgroundTransparency = 1
+        distLabel.TextColor3 = flagColor("esp_dist_col", Color3.fromRGB(255, 255, 255))
+        distLabel.TextStrokeTransparency = 0.3
+        distLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
+        distLabel.Font = ESP_FONT
+        distLabel.TextSize = ESP_DIST_SIZE
+        distLabel.Text = ""
+        distLabel.Visible = flagVal("esp_dist") == true
+        distLabel.Parent = billboard
 
-            local nameLabel = Instance.new("TextLabel")
-            nameLabel.Name = "NameLabel"
-            nameLabel.Size = UDim2.new(1, 0, 0, 15)
-            nameLabel.BackgroundTransparency = 1
-            nameLabel.TextColor3 = pColor
-            nameLabel.TextStrokeTransparency = 0.2
-            nameLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-            nameLabel.Font = Enum.Font.GothamBold
-            nameLabel.TextSize = 13
-            nameLabel.Text = player.Name
-            nameLabel.Parent = container
-
-            local distLabel = Instance.new("TextLabel")
-            distLabel.Name = "DistLabel"
-            distLabel.Size = UDim2.new(1, 0, 0, 13)
-            distLabel.Position = UDim2.new(0, 0, 0, 15)
-            distLabel.BackgroundTransparency = 1
-            distLabel.TextColor3 = dColor
-            distLabel.TextStrokeTransparency = 0.3
-            distLabel.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-            distLabel.Font = Enum.Font.Gotham
-            distLabel.TextSize = 11
-            distLabel.Text = "0m"
-            distLabel.Visible = showDist
-            distLabel.Parent = container
-
-            entry = {
-                player = player, character = character, root = root, hum = hum,
-                head = character:FindFirstChild("Head"),
-                nameLabel = nameLabel, distLabel = distLabel, lastDist = -1,
-            }
-            espObjects[player] = entry
-        else
-            entry.root = root; entry.hum = hum; entry.head = character:FindFirstChild("Head")
-            if entry.billboard and entry.billboard.Adornee ~= root then entry.billboard.Adornee = root end
-        end
+        entry = {
+            player = player, character = character, root = root, hum = hum,
+            billboard = billboard, nameLabel = nameLabel, distLabel = distLabel,
+            lastDist = -1,
+        }
+        espObjects[player] = entry
         return entry
     end
 
-    local lastTextUpdate = 0
+    -- Label pass: refresh name colour, distance text and MaxDistance ~10x a sec.
+    -- Range + on-screen culling and world->screen projection are all handled by
+    -- the engine through BillboardGui.MaxDistance, so this stays cheap.
+    local espLabelPrev = 0
     local function updateAllESP()
         if flagVal("esp_player") ~= true then return end
         local now = tick()
-        if now - espUpdatePrev < 0.05 then return end
-        espUpdatePrev = now
-        local cam = workspace.CurrentCamera
-        if not cam then return end
+        if now - espLabelPrev < 0.1 then return end
+        espLabelPrev = now
 
         local myRoot = getRootPart()
         local myPos = myRoot and myRoot.Position
-        local shouldThrottle = (now - lastTextUpdate >= 0.1)
-        if shouldThrottle then lastTextUpdate = now end
-
         local maxDist = flagVal("esp_maxdist") or 500
         local showDist = flagVal("esp_dist") == true
-        local boxEnabled = flagVal("esp_box") == true
         local pColor = flagColor("esp_player_col", Color3.fromRGB(255, 255, 255))
         local dColor = flagColor("esp_dist_col", Color3.fromRGB(255, 255, 255))
+
+        for _, player in ipairs(PlayerList) do
+            if player ~= LocalPlayer then
+                local entry = espObjects[player]
+                if entry and entry.billboard and entry.root and entry.root.Parent then
+                    local billboard = entry.billboard
+                    if not billboard.Enabled then billboard.Enabled = true end
+                    if billboard.MaxDistance ~= maxDist then billboard.MaxDistance = maxDist end
+
+                    local nameLabel = entry.nameLabel
+                    if nameLabel then
+                        if nameLabel.TextColor3 ~= pColor then nameLabel.TextColor3 = pColor end
+                        if nameLabel.Text ~= player.Name then nameLabel.Text = player.Name end
+                    end
+
+                    local distLabel = entry.distLabel
+                    if distLabel then
+                        if showDist then
+                            local dist = myPos and math.floor((myPos - entry.root.Position).Magnitude) or 0
+                            if entry.lastDist ~= dist then
+                                entry.lastDist = dist
+                                distLabel.Text = dist .. "m"
+                            end
+                            if not distLabel.Visible then distLabel.Visible = true end
+                            if distLabel.TextColor3 ~= dColor then distLabel.TextColor3 = dColor end
+                        elseif distLabel.Visible then
+                            distLabel.Visible = false
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- Box pass: the only part that needs viewport projection, so it runs on its
+    -- own ~20fps loop that does nothing while the option is off.
+    local espBoxPrev = 0
+    local function updateESPBoxes()
+        if flagVal("esp_box") ~= true or not hasDrawing then return end
+        local now = tick()
+        if now - espBoxPrev < 0.05 then return end
+        espBoxPrev = now
+
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+        local myRoot = getRootPart()
+        local myPos = myRoot and myRoot.Position
+        local maxDist = flagVal("esp_maxdist") or 500
         local bColor = flagColor("esp_box_col", Color3.fromRGB(255, 255, 255))
 
         for _, player in ipairs(PlayerList) do
             if player ~= LocalPlayer then
                 local entry = espObjects[player]
-                if entry and entry.character and entry.root and entry.hum and entry.hum.Health > 0 then
-                    local dist = myPos and (myPos - entry.root.Position).Magnitude or 0
+                if entry and entry.root and entry.root.Parent
+                    and (not myPos or (myPos - entry.root.Position).Magnitude <= maxDist) then
                     local rootScreen, onScreen = cam:WorldToViewportPoint(entry.root.Position)
-                    local inRange = dist <= maxDist and onScreen
-
-                    if inRange then
-                        if entry.billboard and not entry.billboard.Enabled then entry.billboard.Enabled = true end
-                        if entry.nameLabel then
-                            entry.nameLabel.TextColor3 = pColor
-                            if entry.nameLabel.Text ~= player.Name then entry.nameLabel.Text = player.Name end
+                    local head = entry.character and entry.character:FindFirstChild("Head")
+                    if onScreen and head then
+                        local topY = cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0)).Y
+                        local legY = cam:WorldToViewportPoint(entry.root.Position - Vector3.new(0, 3, 0)).Y
+                        if not entry.box then entry.box = createBoxDrawing() end
+                        local box = entry.box
+                        if box then
+                            local height = math.abs(topY - legY)
+                            local width = height * 0.65
+                            box.Size = Vector2.new(width, height)
+                            box.Position = Vector2.new(rootScreen.X - width / 2, topY)
+                            box.Color = bColor
+                            box.Visible = true
                         end
-
-                        -- Box ESP (executor Drawing API)
-                        if boxEnabled and hasDrawing then
-                            if not entry.box then entry.box = createBoxDrawing() end
-                            if entry.box then
-                                local head = entry.head
-                                if not head or not head.Parent then
-                                    head = entry.character:FindFirstChild("Head"); entry.head = head
-                                end
-                                local headPos = head and cam:WorldToViewportPoint(head.Position + Vector3.new(0, 0.5, 0))
-                                    or Vector3.new(rootScreen.X, rootScreen.Y - 20, 0)
-                                local legPos = cam:WorldToViewportPoint(entry.root.Position - Vector3.new(0, 3, 0))
-                                local height = math.abs(headPos.Y - legPos.Y)
-                                local width = height * 0.65
-                                entry.box.Size = Vector2.new(width, height)
-                                entry.box.Position = Vector2.new(rootScreen.X - width / 2, headPos.Y)
-                                entry.box.Color = bColor
-                                entry.box.Visible = true
-                            end
-                        elseif entry.box then
-                            entry.box.Visible = false
-                        end
-
-                        if shouldThrottle then
-                            if showDist then
-                                local rd = math.floor(dist)
-                                if entry.lastDist ~= rd then
-                                    entry.lastDist = rd
-                                    entry.distLabel.Text = tostring(rd) .. "m"
-                                end
-                                if not entry.distLabel.Visible then entry.distLabel.Visible = true end
-                                entry.distLabel.TextColor3 = dColor
-                            elseif entry.distLabel.Visible then
-                                entry.distLabel.Visible = false
-                            end
-                        end
-                    else
-                        if entry.billboard and entry.billboard.Enabled then entry.billboard.Enabled = false end
-                        if entry.box and entry.box.Visible then entry.box.Visible = false end
+                    elseif entry.box and entry.box.Visible then
+                        entry.box.Visible = false
                     end
+                elseif entry and entry.box and entry.box.Visible then
+                    entry.box.Visible = false
                 end
             end
         end
@@ -3710,6 +3727,7 @@ local function TSG_InitESP(Window, Library, Icons)
 
     local function togglePlayerESP(on)
         disconnect("ESP_Loop")
+        disconnect("ESP_BoxLoop")
         disconnect("ESP_Removing")
         if not on then
             clearESP()
@@ -3717,14 +3735,14 @@ local function TSG_InitESP(Window, Library, Icons)
         end
         refreshPlayerList()
         track("ESP_Loop", LoopConnect(updateAllESP))
+        track("ESP_BoxLoop", LoopConnect(updateESPBoxes))
         track("ESP_Removing", Players.PlayerRemoving:Connect(removePlayerESP))
         for _, player in ipairs(PlayerList) do
             if player ~= LocalPlayer then
                 if player.Character then getOrCreateESP(player) end
-                local entry = espObjects[player]
-                if not entry then entry = {}; espObjects[player] = entry end
-                if entry.charCon then entry.charCon:Disconnect() end
-                entry.charCon = player.CharacterAdded:Connect(function()
+                local con = espCharCons[player]
+                if con then con:Disconnect() end
+                espCharCons[player] = player.CharacterAdded:Connect(function()
                     task.wait(0.2)
                     if flagVal("esp_player") == true then getOrCreateESP(player) end
                 end)
@@ -3765,8 +3783,8 @@ local function TSG_InitESP(Window, Library, Icons)
         label.TextColor3 = Color3.fromRGB(0, 255, 0)
         label.TextStrokeTransparency = 0.25
         label.TextStrokeColor3 = Color3.fromRGB(0, 0, 0)
-        label.Font = Enum.Font.GothamBold
-        label.TextSize = 13
+        label.Font = ESP_FONT
+        label.TextSize = ESP_NAME_SIZE
         label.Text = "0 studs/s"
         label.Parent = billboard
 
@@ -4040,142 +4058,6 @@ local function TSG_InitESP(Window, Library, Icons)
                 Lighting.OutdoorAmbient = Color3.new(0.6, 0.6, 0.6)
             end
         end)
-    end
-
-    -- Weather controller: forces the game's own client-side weather effects.
-    local WEATHER_TYPES = {
-        Ash          = { Module = "Ash",          SkyPart = "AshSkyPart",  Cell = 15, Height = 2,   Offset = 20 },
-        Rain         = { Module = "Rain",         SkyPart = "RainSkyPart", Cell = 10, Height = 0.5, Offset = 30 },
-        HeavyRain    = { Module = "HeavyRain",    SkyPart = "RainSkyPart", Cell = 10, Height = 0.5, Offset = 30 },
-        Thunderstorm = { Module = "Thunderstorm", Template = "HeavyRain", SkyPart = "RainSkyPart", Cell = 10, Height = 0.5, Offset = 30 },
-        Snow         = { Module = "Snow",         SkyPart = "SnowSkyPart", Cell = 15, Height = 2,   Offset = 20 },
-        Sandstorm    = { Module = "Sandstorm",    Build = true, Cell = 18, Height = 8, Offset = 0 },
-    }
-
-    local weatherFolder, weatherConn, weatherModule
-    local function getWeatherController(requireLive)
-        local ps = LocalPlayer:FindFirstChild("PlayerScripts")
-        local controller = ps and ps:FindFirstChild("weatherController")
-        if controller or requireLive then return controller end
-        local starter = game:GetService("StarterPlayer"):FindFirstChild("StarterPlayerScripts")
-        return starter and starter:FindFirstChild("weatherController")
-    end
-
-    local function stopWeatherOverride()
-        if weatherConn then weatherConn:Disconnect(); weatherConn = nil end
-        if weatherFolder then weatherFolder:Destroy(); weatherFolder = nil end
-        if weatherModule then
-            local m = weatherModule
-            weatherModule = nil
-            pcall(function() m.Stop() end)
-        end
-    end
-
-    local function makeSandPart(size)
-        local part = Instance.new("Part")
-        part.Anchored = true
-        part.Transparency = 1
-        part.CanCollide = false
-        part.CanTouch = false
-        part.CanQuery = false
-        part.CastShadow = false
-        part.Size = size
-        local fx = Instance.new("ParticleEmitter")
-        fx.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-        fx.Color = ColorSequence.new(Color3.fromRGB(194, 151, 99), Color3.fromRGB(225, 190, 135))
-        fx.Speed = NumberRange.new(35, 55)
-        fx.SpreadAngle = Vector2.new(18, 10)
-        fx.EmissionDirection = Enum.NormalId.Right
-        fx.Acceleration = Vector3.new(25, -2, 0)
-        fx.Lifetime = NumberRange.new(1.5, 2.5)
-        fx.Rate = 45
-        fx.Parent = part
-        return part
-    end
-
-    local function buildWeatherGrid(config)
-        local template
-        if config.Build then
-            template = makeSandPart(Vector3.new(config.Cell, config.Height, config.Cell))
-        else
-            local controller = getWeatherController(false)
-            local module = controller and controller:FindFirstChild(config.Template or config.Module)
-            template = module and module:FindFirstChild(config.SkyPart)
-            if not template then return false end
-        end
-        local folder = Instance.new("Folder")
-        folder.Name = "NEVERLOSE_Weather"
-        folder.Parent = workspace
-        weatherFolder = folder
-
-        local cells = {}
-        local size = Vector3.new(config.Cell, config.Height, config.Cell)
-        for ox = -2, 2 do
-            for oz = -2, 2 do
-                local cell = template:Clone()
-                cell.Name = "WeatherCell"
-                cell.Anchored = true
-                cell.CanCollide = false
-                cell.CanQuery = false
-                cell.CanTouch = false
-                cell.CastShadow = false
-                cell.Transparency = 1
-                cell.Size = size
-                for _, fx in ipairs(cell:GetDescendants()) do
-                    if fx:IsA("ParticleEmitter") then
-                        fx.Enabled = true
-                        if fx.Rate > 60 then fx.Rate = 60 end
-                    end
-                end
-                cell.Parent = folder
-                table.insert(cells, { Part = cell, X = ox * config.Cell, Z = oz * config.Cell })
-            end
-        end
-
-        local lastPos
-        weatherConn = LoopConnect(function()
-            local cam = workspace.CurrentCamera
-            if not cam then return end
-            local base = cam.CFrame.Position
-            if lastPos and (base - lastPos).Magnitude < 0.5 then return end
-            lastPos = base
-            for _, cell in ipairs(cells) do
-                cell.Part.CFrame = CFrame.new(base.X + cell.X, base.Y + config.Offset, base.Z + cell.Z)
-            end
-        end)
-        return true
-    end
-
-    local function startWeather(kind)
-        stopWeatherOverride()
-        local config = WEATHER_TYPES[kind]
-        if not config then return false end
-        local controller = getWeatherController(true)
-        local module = controller and controller:FindFirstChild(config.Module)
-        if module and module:IsA("ModuleScript") then
-            local ok, loaded = pcall(require, module)
-            if ok and type(loaded) == "table" and type(loaded.Start) == "function" then
-                if pcall(loaded.Start) then
-                    weatherModule = loaded
-                    return true
-                end
-            end
-        end
-        return buildWeatherGrid(config)
-    end
-
-    local function applyWeather(value)
-        if value == "Default" then
-            stopWeatherOverride()
-            Window:Notify("Weather reset.", "Weather Controller")
-            return
-        end
-        local kind = value:gsub("%s", "")
-        if startWeather(kind) then
-            Window:Notify(value .. " enabled.", "Weather Controller")
-        else
-            Window:Notify("Could not start " .. value .. ".", "Weather Controller")
-        end
     end
 
     local function weatherNameMatch(name)
@@ -4817,21 +4699,26 @@ local function TSG_InitESP(Window, Library, Icons)
     local function setThrottle() RefreshLighting() end
 
     -- ---------- GC Hint ----------
-    local gcConn, gcAcc = nil, 0
+    -- Samples Lua memory and only nudges the collector once usage has actually
+    -- grown, instead of stepping the GC blindly every second.
+    local gcConn, gcAcc, gcBase = nil, 0, 0
+    local GC_CHECK_EVERY = 5     -- seconds between memory samples
+    local GC_GROWTH_MB   = 24    -- only collect after this much growth (MB)
     local function setGCHint(state)
-        if state then
+        if gcConn then gcConn:Disconnect(); gcConn = nil end
+        if not state then return end
+        gcAcc = 0
+        gcBase = collectgarbage("count") / 1024
+        gcConn = LoopConnect(function(dt)
+            gcAcc = gcAcc + dt
+            if gcAcc < GC_CHECK_EVERY then return end
             gcAcc = 0
-            gcConn = LoopConnect(function(dt)
-                gcAcc = gcAcc + dt
-                if gcAcc >= 1 then
-                    gcAcc = 0
-                    pcall(function() collectgarbage("step") end)
-                end
-            end)
-        elseif gcConn then
-            gcConn:Disconnect()
-            gcConn = nil
-        end
+            local used = collectgarbage("count") / 1024
+            if used - gcBase >= GC_GROWTH_MB then
+                pcall(function() collectgarbage("step") end)
+                gcBase = used
+            end
+        end)
     end
 
     -- ============================================================
@@ -4876,8 +4763,6 @@ local function TSG_InitESP(Window, Library, Icons)
         Callback = function(v) if ready then applyFullBright(v); RefreshLighting() end end })
     selectTimeDD = envG:AddDropdown({ Name = "Select Time", Items = { "Default", "Always Day", "Midday", "Always Night" }, Default = "Default", Flag = "espenv_time",
         Callback = function(v) if ready then applySelectTime(v) end end })
-    envG:AddDropdown({ Name = "Weather Controller", Items = { "Default", "Ash", "Rain", "Heavy Rain", "Thunderstorm", "Snow", "Sandstorm" }, Default = "Default", Flag = "espenv_weather",
-        Callback = function(v) if ready then applyWeather(v) end end })
 
     local perfSub = EspTab:AddSubtab("Performance")
 
