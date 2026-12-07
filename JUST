@@ -248,17 +248,19 @@ pu1:AddCheckbox({ Name = "Walk On Water", Flag = "pl_walkwater" })
 pu1:AddCheckbox({ Name = "Anti-AFK", Flag = "pl_antiafk" })
 pu1:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
 
-local pu2 = PGen:AddGroup("Items & Movement", Icons.axe_battle, "Right", 265)
+local pu2 = PGen:AddGroup("Items & Movement", Icons.axe_battle, "Right", 115)
 pu2:AddCheckbox({ Name = "Auto Pickup", Flag = "pl_fastpickup" })
 pu2:AddCheckbox({ Name = "Vacuum (Far Reach)", Flag = "pl_vacuumpickup" })
 pu2:AddSlider({ Name = "Pickup Range", Min = 5, Max = 600, Default = 20, Decimals = 1, Flag = "pl_pickup_range" })
-pu2:AddSeparator()
-pu2:AddCheckbox({ Name = "Auto Jump", Flag = "pl_autojump" })
-pu2:AddCheckbox({ Name = "Slot System", Flag = "pl_autojump_slotsys" })
-pu2:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
+
+-- ---------- AUTO JUMP (its own menu) ----------
+local pu3 = PGen:AddGroup("Auto Jump", Icons.mouse, "Right", 185)
+pu3:AddCheckbox({ Name = "Auto Jump", Flag = "pl_autojump" })
+pu3:AddCheckbox({ Name = "Slot System", Flag = "pl_autojump_slotsys" })
+pu3:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
     Default = { ["1"] = true }, Multi = true, Flag = "pl_autojump_slot" })
-pu2:AddSlider({ Name = "Auto Jump Studs", Min = 1, Max = 50, Default = 20, Flag = "pl_autojump_studs" })
-pu2:AddSlider({ Name = "Auto Jump Delay", Min = 0, Max = 2, Default = 0.25, Decimals = 2, Flag = "pl_autojump_delay" })
+pu3:AddSlider({ Name = "Auto Jump Studs", Min = 1, Max = 50, Default = 20, Flag = "pl_autojump_studs" })
+pu3:AddSlider({ Name = "Auto Jump Delay", Min = 0, Max = 2, Default = 0.25, Decimals = 2, Flag = "pl_autojump_delay" })
 
 -- ---------- ARMOR (craft / equip) ----------
 local pa1 = PArmor:AddGroup("Armor Craft", Icons.crown, "Left", 360)
