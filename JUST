@@ -102,19 +102,21 @@ tpg1:AddSlider({ Name = "Spawn Distance", Min = 0, Max = 100, Default = 30, Flag
 mnSettings:AddHeader({ Height = 96 })
 
 -- ---------- SETTINGS: FPS / ping (left column) ----------
-local stg1 = mnSettings:AddGroup("Performance", Icons.feather, "Left", 210)
+local stg1 = mnSettings:AddGroup(nil, nil, "Left", 210)
 local fpsStat  = stg1:AddStat({ Name = "FPS",  Default = "0" })
 local pingStat = stg1:AddStat({ Name = "PING", Default = "0", Suffix = " ms" })
 
 -- ---------- SETTINGS: Speed / Swim (right column) ----------
-local stg2 = mnSettings:AddGroup("Speed & Swim", Icons.mouse, "Right", 273)
-stg2:AddCheckbox({ Name = "Speed", Flag = "mv_speed" })
-stg2:AddCheckbox({ Name = "Swim",  Flag = "mv_swim" })
+-- Name-less panel: the Speed and Swim toggles are round crown buttons that rest
+-- on top of their matching vertical slider.
+local stg2 = mnSettings:AddGroup(nil, nil, "Right", 273)
 stg2:AddVerticalSliders({
-    Height = 170, Gap = 40,
+    Height = 150, Gap = 44,
     List = {
-        { Name = "Speed", Width = 110, Min = 16, Max = 40, Default = 24, Decimals = 1, Flag = "mv_speed_value" },
-        { Name = "Swim",  Width = 110, Min = 16, Max = 40, Default = 30, Decimals = 1, Flag = "mv_swim_value" },
+        { Name = "Speed", Width = 110, Min = 16, Max = 40, Default = 24, Decimals = 1, Flag = "mv_speed_value",
+          Toggle = { Name = "Speed", Flag = "mv_speed" } },
+        { Name = "Swim",  Width = 110, Min = 16, Max = 40, Default = 30, Decimals = 1, Flag = "mv_swim_value",
+          Toggle = { Name = "Swim",  Flag = "mv_swim" } },
     },
 })
 
