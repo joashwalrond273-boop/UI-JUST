@@ -6159,12 +6159,17 @@ local function TSG_InitMain(Window, Library, Icons)
                 local button = Instance.new("TextButton")
                 button.Name = "Fling"
                 button.Position = UDim2.new(0, 16, 0, 200); button.Size = UDim2.new(0, 72, 0, 24)
-                button.BackgroundColor3 = Color3.fromRGB(20, 20, 20); button.BackgroundTransparency = 0.25
+                -- Style it with the active menu theme instead of hardcoded colours.
+                button.BackgroundColor3 = Theme.Button; button.BackgroundTransparency = 0.12
                 button.BorderSizePixel = 0; button.AutoButtonColor = false
-                button.Font = Enum.Font.Gotham; button.TextSize = 11
-                button.TextColor3 = Color3.fromRGB(0, 244, 255); button.Text = "FLING"
+                button.TextSize = 12; button.TextColor3 = Theme.Accent; button.Text = "FLING"
+                if typeof(Theme.FontBold) == "Font" then button.FontFace = Theme.FontBold else button.Font = Theme.FontBold end
                 button.Parent = gui
-                local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(0, 5); corner.Parent = button
+                local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(0, 8); corner.Parent = button
+                local stroke = Instance.new("UIStroke")
+                stroke.Color = Theme.Border; stroke.Transparency = Theme.BorderTransparency
+                stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; stroke.Thickness = 1
+                stroke.Parent = button
                 button.MouseButton1Click:Connect(function()
                     if flag("mn_fling_dropkick") then flingRunning = false; task.wait(); startEmoteFling() end
                 end)
