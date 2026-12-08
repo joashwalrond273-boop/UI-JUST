@@ -2400,6 +2400,176 @@ local function TSG_InitCombat(Window, Library, Icons)
     orbG:AddSlider({ Name = "Orbit speed", Min = 1, Max = 60, Default = 60, Flag = "cb_orbit_speed",
         Callback = function(v) phantomVars.orbitSpeed = v end })
 
+    -- REACH -----------------------------------------------------
+    -- Ported from URIEL. Sits in the right column directly under ORBITAL RAGE.
+    -- When the held melee tool is activated it hits every valid target inside a
+    -- forward cone within Reach Range (players, plus NPCs when Target is "All").
+    local ReachCfg = {}
+    local reachG = CombatSub:AddGroup("REACH", Icons.dagger, "Right", 340)
+    reachG:AddCheckbox({
+        Name = "Reach", Flag = "cb_reach", Notify = false,
+        Callback = function(v)
+            if v then Window:Notify("Enabled", "Reach") end
+        end,
+    })
+    reachG:AddCheckbox({ Name = "Reach Jitter", Flag = "cb_reach_jitter" })
+    ReachCfg.target = reachG:AddDropdown({ Name = "Target Player", Items = { "All" }, Flag = "cb_reach_target" })
+    ReachCfg.range = reachG:AddSlider({ Name = "Reach Range", Min = 1, Max = 30, Default = 15, Decimals = 1, Suffix = "m", Flag = "cb_reach_range" })
+    ReachCfg.angle = reachG:AddSlider({ Name = "Hitbox Angle", Min = 5, Max = 120, Default = 35, Decimals = 0, Suffix = "°", Flag = "cb_reach_angle" })
+    reachG:AddSlider({ Name = "Jitter Amount", Min = 0.5, Max = 10, Default = 2, Decimals = 1, Flag = "cb_reach_jitter_amount" })
+    reachG:AddDropdown({
+        Name = "Advance PRESET", Items = { "Sword", "Spear" }, Default = "", Flag = "cb_reach_preset",
+        Callback = function(v)
+            if not ReachCfg.range then return end
+            if v == "Sword" then
+                ReachCfg.range:Set(5)
+                if ReachCfg.angle then ReachCfg.angle:Set(35) end
+                Window:Notify("Preset: Sword (5) applied!", "Advance Preset")
+            elseif v == "Spear" then
+                ReachCfg.range:Set(7)
+                if ReachCfg.angle then ReachCfg.angle:Set(35) end
+                Window:Notify("Preset: Spear (7) applied!", "Advance Preset")
+            end
+        end,
+    })
+    reachG:AddCheckbox({ Name = "Team Check", Flag = "cb_reach_teamcheck" })
+    ReachCfg.ignore = reachG:AddDropdown({ Name = "Ignore List", Multi = true, Items = {}, Flag = "cb_reach_ignore" })
+
+    -- Reach logic: baked onto the held tool's Activated signal, always live, and
+    -- gated on the Reach flag at swing time (so it follows the toggle instantly).
+    local function connectReachTool(tool)
+        disconnect("ReachToolConn")
+        track("ReachToolConn", tool.Activated:Connect(function()
+            if not Library.Flags.cb_reach then return end
+            local range = Library.Flags.cb_reach_range or 15
+            -- Reach Jitter: nudge the effective range by a random +/- amount so
+            -- every swing reaches a slightly different distance.
+            if Library.Flags.cb_reach_jitter then
+                local jitter = Library.Flags.cb_reach_jitter_amount or 2
+                range = math.max(1, range + (math.random() * 2 - 1) * jitter)
+            end
+            local maxAngle = Library.Flags.cb_reach_angle or 35
+            local coneThreshold = math.cos(math.rad(maxAngle / 2))
+            local root = getRootPart()
+            if not root then return end
+            local pos = root.Position
+            local rawLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
+            local forward = rawLook.Magnitude > 0 and rawLook.Unit or root.CFrame.LookVector
+            local reachTargetSetting = Library.Flags.cb_reach_target or "All"
+
+            local function passesAngleCheck(targetPos)
+                local dir = Vector3.new(targetPos.X - pos.X, 0, targetPos.Z - pos.Z)
+                if dir.Magnitude <= 0 then return true end
+                return forward:Dot(dir.Unit) >= coneThreshold
+            end
+
+            local targetsToHit = {}
+
+            -- Team Check / Ignore List. The ignore dropdown is a multi-select, so
+            -- its value is either {name = true} or {name, name} - both shapes are
+            -- read so the picked names resolve either way.
+            local teamCheck = Library.Flags.cb_reach_teamcheck
+            local ignoreSetting = Library.Flags.cb_reach_ignore
+            local ignoreSet = {}
+            if type(ignoreSetting) == "table" then
+                for key, selected in pairs(ignoreSetting) do
+                    if type(key) == "string" then ignoreSet[key] = true end
+                    if type(selected) == "string" then ignoreSet[selected] = true end
+                end
+            end
+
+            -- Scan Players
+            for _, otherPlayer in ipairs(PlayerList) do
+                if otherPlayer ~= LocalPlayer and otherPlayer.Character then
+                    if (reachTargetSetting == "All" or otherPlayer.Name == reachTargetSetting)
+                        and not ignoreSet[otherPlayer.Name]
+                        and not (teamCheck and isTeammate(otherPlayer)) then
+                        local otherHum = otherPlayer.Character:FindFirstChildOfClass("Humanoid")
+                        local otherRoot = otherPlayer.Character:FindFirstChild("HumanoidRootPart")
+                        if otherHum and otherHum.Health > 0 and otherRoot then
+                            local d = (otherRoot.Position - pos).Magnitude
+                            if d <= range and passesAngleCheck(otherRoot.Position) then
+                                table.insert(targetsToHit, { model = otherPlayer.Character, dist = d, isPlayer = true, player = otherPlayer })
+                            end
+                        end
+                    end
+                end
+            end
+
+            -- Scan NPC AI Models (when Target is "All")
+            if reachTargetSetting == "All" then
+                local aiClient = workspace:FindFirstChild("AI_Client")
+                if aiClient then
+                    for _, npc in ipairs(aiClient:GetChildren()) do
+                        local npcHum = npc:FindFirstChildOfClass("Humanoid")
+                        local npcRoot = npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart
+                        if npcHum and npcHum.Health > 0 and npcRoot then
+                            local d = (npcRoot.Position - pos).Magnitude
+                            if d <= range and passesAngleCheck(npcRoot.Position) then
+                                table.insert(targetsToHit, { model = npc, dist = d, isPlayer = false })
+                            end
+                        end
+                    end
+                end
+                local aiServer = workspace:FindFirstChild("AI_Server")
+                if aiServer then
+                    for _, npc in ipairs(aiServer:GetChildren()) do
+                        local npcHum = npc:FindFirstChildOfClass("Humanoid")
+                        local npcRoot = npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart
+                        if (not npcHum or npcHum.Health > 0) and npcRoot then
+                            local d = (npcRoot.Position - pos).Magnitude
+                            if d <= range and passesAngleCheck(npcRoot.Position) then
+                                table.insert(targetsToHit, { model = npc, dist = d, isPlayer = false })
+                            end
+                        end
+                    end
+                end
+            end
+
+            -- Sort targets by distance, then hit every valid one in range.
+            table.sort(targetsToHit, function(a, b) return a.dist < b.dist end)
+
+            for _, targetInfo in ipairs(targetsToHit) do
+                local slot = tonumber(tool.Name) or 1
+                if targetInfo.isPlayer and targetInfo.player then
+                    local targetPlayer = targetInfo.player
+                    if Crypt then
+                        pcall(function()
+                            local k1, k2, k3 = Crypt.checkpublickeys()
+                            if k1 and k2 and k3 then
+                                local encryptedUserId = Crypt.crypt(k1, math.abs(targetPlayer.UserId) + k3, k2)
+                                TSG.MeleePlayerRemote:FireServer(slot, encryptedUserId)
+                            end
+                        end)
+                    else
+                        pcall(TSG.MeleePlayerRemote.FireServer, TSG.MeleePlayerRemote, slot, targetPlayer)
+                    end
+                else
+                    attackNPC(slot, targetInfo.model)
+                end
+            end
+        end))
+    end
+
+    local function setupReachTracking()
+        disconnect("ReachToolEquipped")
+        disconnect("ReachChildAdded")
+        local char = LocalPlayer.Character
+        if char then
+            track("ReachChildAdded", char.ChildAdded:Connect(function(child)
+                if child:IsA("Tool") then connectReachTool(child) end
+            end))
+            local tool = char:FindFirstChildOfClass("Tool")
+            if tool then connectReachTool(tool) end
+        end
+    end
+
+    track("ReachCharacterAdded", LocalPlayer.CharacterAdded:Connect(function()
+        task.wait(1)
+        setupReachTracking()
+    end))
+    setupReachTracking()
+
     -- Swing Speed (ported from URIEL): scales every playing animation track so
     -- attacks resolve faster. The target speed is re-applied on AnimationPlayed
     -- and on any engine write to track.Speed so the game cannot reset it.
@@ -2481,8 +2651,8 @@ local function TSG_InitCombat(Window, Library, Icons)
     })
     asG:AddDropdown({ Name = "Slot", Multi = true, Items = { "Normal", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { Normal = true }, Flag = "cb_as_slot" })
     asG:AddSlider({ Name = "Speed", Min = 0.5, Max = 10, Default = 10, Decimals = 1, Flag = "cb_as_speed" })
-    -- SMART DETECTION (its own menu, under ORBITAL RAGE) --------
-    local sdG = CombatSub:AddGroup("SMART DETECTION", Icons.feather, "Right", 190)
+    -- SMART DETECTION (its own menu, under AUTO SWING) ----------
+    local sdG = CombatSub:AddGroup("SMART DETECTION", Icons.feather, "Left", 190)
     smartSwingToggle = sdG:AddCheckbox({
         Name = "Smart Detection", Flag = "cb_smartswing", Notify = false,
         Callback = function(v)
@@ -3313,12 +3483,14 @@ local function TSG_InitCombat(Window, Library, Icons)
         syncSingle(clOutlineTargetDD, names)
         syncSingle(saTargetPlayerDD, names)
         syncSingle(orbTargetDD, names)
+        syncSingle(ReachCfg.target, names)
 
         local plist = {}
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= LocalPlayer then table.insert(plist, p.Name) end
         end
         clPlayerListDD:Refresh(plist)
+        ReachCfg.ignore:Refresh(plist)
     end
 
     local function refreshTeamList()
