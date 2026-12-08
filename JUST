@@ -178,6 +178,19 @@ atg1:AddDropdown({ Name = "Attach Position", Items = { "Behind", "Front", "Float
 
 -- ---------- FLING ----------
 local flg1 = mnInteract:AddGroup("Fling", Icons.dagger, "Right", 180)
+-- Multi-fling (ported from the standalone "MULTI-FLING REMASTERED" script): pick
+-- any number of live players, choose a fling method and start / stop from here
+-- instead of that script's floating GUI. The player list is filled at runtime.
+flg1:AddDropdown({ Name = "Target Players", Items = {}, Default = {}, Multi = true, Flag = "mn_fling_targets" })
+flg1:AddDropdown({ Name = "Fling Method", Default = "BodyVelocity", Flag = "mn_fling_method", Items = {
+    "BodyVelocity", "FlingNEW", "BodyThrust", "BodyForce", "VectorForce", "LinearVelocity",
+    "ExplodeFling", "RocketFling", "TorqueFling", "ImpulseFling1", "ImpulseFling2",
+    "AlignPositionFling", "PhysicsRepFling", "NaNFling",
+} })
+flg1:AddButton({ Name = "Start Fling", Callback = function() if TSG.Actions.flingStart then TSG.Actions.flingStart() end end })
+flg1:AddButton({ Name = "Stop Fling", Callback = function() if TSG.Actions.flingStop then TSG.Actions.flingStop() end end })
+flg1:AddButton({ Name = "Select All", Callback = function() if TSG.Actions.flingSelectAll then TSG.Actions.flingSelectAll(true) end end })
+flg1:AddButton({ Name = "Deselect All", Callback = function() if TSG.Actions.flingSelectAll then TSG.Actions.flingSelectAll(false) end end })
 flg1:AddCheckbox({ Name = "Touch To Fling", Flag = "mn_fling_touch" })
 flg1:AddSlider({ Name = "Fling Power", Min = 10, Max = 5000, Default = 100, Flag = "mn_fling_power" })
 flg1:AddCheckbox({ Name = "Dropkick", Flag = "mn_fling_dropkick" })
@@ -6170,6 +6183,415 @@ local function TSG_InitMain(Window, Library, Icons)
             if root.AssemblyAngularVelocity.Magnitude > 300 then root.AssemblyAngularVelocity = Vector3.zero end
         end)
     end)
+
+    -- ========================================================================
+    -- MULTI-FLING -- ported from the standalone "MULTI-FLING REMASTERED" script.
+    -- Its floating GUI (player checkbox list, method cycler, start / stop /
+    -- select-all / deselect-all buttons) now lives in the Fling group above.
+    -- ========================================================================
+    local MF_Active = false
+    getgenv().OldPos = nil
+    getgenv().FPDH = workspace.FallenPartsDestroyHeight
+
+    local function mfTargetNames()
+        local list = {}
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer then table.insert(list, p.Name) end
+        end
+        table.sort(list)
+        return list
+    end
+
+    -- Keep the "Target Players" dropdown in sync with the server, dropping any
+    -- selected names that have since left.
+    local function mfRefreshTargets()
+        local el = element("mn_fling_targets")
+        if not el then return end
+        local names = mfTargetNames()
+        local sel = (el.Get and el:Get()) or {}
+        local keep, changed = {}, false
+        for name, v in pairs(sel) do
+            local exists = false
+            for _, n in ipairs(names) do if n == name then exists = true; break end end
+            if v and exists then keep[name] = true else changed = true end
+        end
+        if changed and el.Set then pcall(function() el:Set(keep) end) end
+        if el.Refresh then pcall(function() el:Refresh(names) end) end
+    end
+    mfRefreshTargets()
+    track("MFPlayerAdded", Players.PlayerAdded:Connect(function() task.wait(0.2); mfRefreshTargets() end))
+    track("MFPlayerRemoving", Players.PlayerRemoving:Connect(function() task.wait(0.2); mfRefreshTargets() end))
+
+    local function mfTargets()
+        local out = {}
+        local sel = flag("mn_fling_targets")
+        if type(sel) == "table" then
+            for name, v in pairs(sel) do
+                if v then
+                    local p = Players:FindFirstChild(name)
+                    if p and p ~= LocalPlayer then table.insert(out, p) end
+                end
+            end
+        end
+        return out
+    end
+
+    local function mfFirstTargetRoot()
+        for _, p in ipairs(mfTargets()) do
+            local c = p.Character
+            local tr = c and c:FindFirstChild("HumanoidRootPart")
+            if tr then return tr end
+        end
+        return nil
+    end
+
+    local MF_Methods = {
+        ["BodyVelocity"] = function(rootPart, power, dir)
+            local bv = Instance.new("BodyVelocity")
+            bv.Velocity = dir * power * 100
+            bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+            bv.Parent = rootPart
+            return bv
+        end,
+        ["BodyThrust"] = function(rootPart, power, dir)
+            local bt = Instance.new("BodyThrust")
+            bt.Force = dir * power * 500
+            bt.Location = rootPart.Position + Vector3.new(0, 1, 0)
+            bt.Parent = rootPart
+            return bt
+        end,
+        ["BodyForce"] = function(rootPart, power, dir)
+            local bf = Instance.new("BodyForce")
+            bf.Force = dir * power * 500
+            bf.Parent = rootPart
+            return bf
+        end,
+        ["VectorForce"] = function(rootPart, power, dir)
+            local vf = Instance.new("VectorForce")
+            vf.Force = dir * power * 500
+            vf.Parent = rootPart
+            return vf
+        end,
+        ["LinearVelocity"] = function(rootPart, power, dir)
+            local lv = Instance.new("LinearVelocity")
+            lv.Velocity = dir * power * 100
+            lv.MaxForce = 9e9
+            lv.Parent = rootPart
+            return lv
+        end,
+        ["ExplodeFling"] = function(rootPart, power, dir)
+            local bf = Instance.new("BodyForce")
+            bf.Force = dir * power * 999999
+            bf.Parent = rootPart
+            local bv = Instance.new("BodyVelocity")
+            bv.Velocity = Vector3.new(math.random(-1000, 1000), math.random(500, 1500), math.random(-1000, 1000))
+            bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+            bv.Parent = rootPart
+            game:GetService("Debris"):AddItem(bf, 0.3)
+            game:GetService("Debris"):AddItem(bv, 0.3)
+            return { bf, bv }
+        end,
+        ["NaNFling"] = function(rootPart, power, dir)
+            local targetRoot = mfFirstTargetRoot()
+            if not targetRoot then return nil end
+            local nan_value = (0) / (0)
+            local nan_vector = Vector3.new(nan_value, nan_value, nan_value)
+            local humanoid = rootPart.Parent:FindFirstChildOfClass("Humanoid")
+            if humanoid then humanoid.PlatformStand = true end
+            rootPart.CFrame = targetRoot.CFrame
+            rootPart.AssemblyLinearVelocity = nan_vector
+            rootPart.AssemblyAngularVelocity = nan_vector
+            pcall(function() sethiddenproperty(rootPart, "PhysicsRepRootPart", targetRoot) end)
+            return nil
+        end,
+        ["PhysicsRepFling"] = function(rootPart, power, dir)
+            if not sethiddenproperty then return nil end
+            local targetRoot = mfFirstTargetRoot()
+            if not targetRoot then return nil end
+            pcall(function() sethiddenproperty(rootPart, "PhysicsRepRootPart", targetRoot) end)
+            rootPart.CFrame = targetRoot.CFrame
+            rootPart.Velocity = Vector3.new(9e9, 9e9, 9e9)
+            rootPart.RotVelocity = Vector3.new(9e9, 9e9, 9e9)
+            return nil
+        end,
+        ["FlingNEW"] = function(rootPart, power, dir)
+            local bodies = {}
+            local targetRoot = mfFirstTargetRoot()
+            if not targetRoot then return nil end
+            pcall(function()
+                sethiddenproperty(rootPart, "PhysicsRepRootPart", targetRoot)
+                sethiddenproperty(LocalPlayer, "SimulationRadius", math.huge)
+            end)
+            for i = 1, 100 do
+                local bv = Instance.new("BodyVelocity")
+                bv.Parent = rootPart
+                local nan = 0 / 0
+                bv.Velocity = Vector3.new(nan, nan, nan)
+                bv.MaxForce = Vector3.new(9e30, 9e30, 9e30)
+                table.insert(bodies, bv)
+                game:GetService("Debris"):AddItem(bv, 0.05 + (i * 0.001))
+            end
+            return bodies
+        end,
+        ["RocketFling"] = function(rootPart, power, dir)
+            local rp = Instance.new("RocketPropulsion")
+            rp.Parent = rootPart
+            local targetPart = Instance.new("Part")
+            targetPart.Position = rootPart.Position + dir * 100
+            targetPart.Anchored = true
+            targetPart.CanCollide = false
+            targetPart.Parent = workspace
+            rp.Target = targetPart
+            rp.MaxThrust = power * 1000
+            rp.ThrustP = 1e5
+            rp.ThrustD = math.huge
+            rp:Fire()
+            game:GetService("Debris"):AddItem(rp, 0.5)
+            game:GetService("Debris"):AddItem(targetPart, 0.5)
+            return rp
+        end,
+        ["TorqueFling"] = function(rootPart, power, dir)
+            local torque = Instance.new("Torque")
+            torque.Parent = rootPart
+            torque.Torque = Vector3.new(power * 10000, power * 10000, power * 10000)
+            game:GetService("Debris"):AddItem(torque, 0.5)
+            return torque
+        end,
+        ["ImpulseFling1"] = function(rootPart, power, dir)
+            local bodies = {}
+            for i = 1, 100 do
+                local bv = Instance.new("BodyVelocity")
+                bv.Parent = rootPart
+                bv.Velocity = Vector3.new(9e9, 9e9, 9e9)
+                bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+                table.insert(bodies, bv)
+                game:GetService("Debris"):AddItem(bv, 0.05)
+            end
+            return bodies
+        end,
+        ["ImpulseFling2"] = function(rootPart, power, dir)
+            local bodies = {}
+            for i = 1, 100 do
+                local bv = Instance.new("BodyVelocity")
+                bv.Parent = rootPart
+                bv.Velocity = dir * power * 9e9
+                bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+                table.insert(bodies, bv)
+                game:GetService("Debris"):AddItem(bv, 0.05 + (i * 0.001))
+            end
+            for i = 1, 100 do
+                local bf = Instance.new("BodyForce")
+                bf.Parent = rootPart
+                bf.Force = dir * power * 9e9
+                table.insert(bodies, bf)
+                game:GetService("Debris"):AddItem(bf, 0.1 + (i * 0.01))
+            end
+            for i = 1, 100 do
+                local bt = Instance.new("BodyThrust")
+                bt.Parent = rootPart
+                bt.Force = dir * power * 9e9
+                bt.Location = rootPart.Position + Vector3.new(0, 1, 0) * i
+                table.insert(bodies, bt)
+                game:GetService("Debris"):AddItem(bt, 0.1 + (i * 0.01))
+            end
+            for i = 1, 100 do
+                local gyro = Instance.new("BodyGyro")
+                gyro.Parent = rootPart
+                gyro.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+                gyro.CFrame = CFrame.new(rootPart.Position, rootPart.Position + Vector3.new(1, 1, 1) * i)
+                table.insert(bodies, gyro)
+                game:GetService("Debris"):AddItem(gyro, 0.1 + (i * 0.01))
+            end
+            for i = 1, 100 do
+                local bp = Instance.new("BodyPosition")
+                bp.Parent = rootPart
+                bp.Position = rootPart.Position + dir * 9e9 * i
+                bp.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+                table.insert(bodies, bp)
+                game:GetService("Debris"):AddItem(bp, 0.1 + (i * 0.01))
+            end
+            return bodies
+        end,
+        ["AlignPositionFling"] = function(rootPart, power, dir)
+            local align = Instance.new("AlignPosition")
+            align.Parent = rootPart
+            local att = Instance.new("Attachment")
+            att.Parent = rootPart
+            align.Attachment0 = att
+            local targetPart = Instance.new("Part")
+            targetPart.Position = rootPart.Position + dir * 100
+            targetPart.Anchored = true
+            targetPart.CanCollide = false
+            targetPart.Parent = workspace
+            local att2 = Instance.new("Attachment")
+            att2.Parent = targetPart
+            align.Attachment1 = att2
+            align.RigidityEnabled = false
+            align.MaxForce = power * 10000
+            game:GetService("Debris"):AddItem(align, 0.5)
+            game:GetService("Debris"):AddItem(targetPart, 0.5)
+            return align
+        end,
+    }
+
+    local function SkidFling(TargetPlayer)
+        local Character = LocalPlayer.Character
+        local Humanoid = Character and Character:FindFirstChildOfClass("Humanoid")
+        local RootPart = Humanoid and Humanoid.RootPart
+        local TCharacter = TargetPlayer.Character
+        if not TCharacter then return end
+
+        local THumanoid = TCharacter:FindFirstChildOfClass("Humanoid")
+        local TRootPart = THumanoid and THumanoid.RootPart
+        local THead = TCharacter:FindFirstChild("Head")
+        local Accessory = TCharacter:FindFirstChildOfClass("Accessory")
+        local Handle = Accessory and Accessory:FindFirstChild("Handle")
+
+        if not Character or not Humanoid or not RootPart then return end
+
+        if RootPart.Velocity.Magnitude < 50 then
+            getgenv().OldPos = RootPart.CFrame
+        end
+
+        if THumanoid and THumanoid.Sit then
+            return notify(TargetPlayer.Name .. " is sitting", "Fling")
+        end
+
+        if not TCharacter:FindFirstChildWhichIsA("BasePart") then return end
+
+        local FPos = function(BasePart, Pos, Ang)
+            RootPart.CFrame = CFrame.new(BasePart.Position) * Pos * Ang
+            Character:SetPrimaryPartCFrame(CFrame.new(BasePart.Position) * Pos * Ang)
+            RootPart.Velocity = Vector3.new(9e9, 9e9, 9e9)
+            RootPart.RotVelocity = Vector3.new(9e9, 9e9, 9e9)
+        end
+
+        local function SFBasePart(BasePart)
+            local startTime = tick()
+            local angle = 0
+            local moveDir = THumanoid.MoveDirection
+            local speed = THumanoid.WalkSpeed
+            repeat
+                if not RootPart or not THumanoid or not BasePart or not BasePart.Parent then break end
+                local velMag = BasePart.Velocity.Magnitude
+                local posOffset = CFrame.new(0, 1.5, 0) + moveDir * (velMag / 1.25)
+                local negOffset = CFrame.new(0, -1.5, 0) + moveDir * (velMag / 1.25)
+                if velMag < 50 then
+                    angle = angle + 100
+                    local ang = CFrame.Angles(math.rad(angle), 0, 0)
+                    FPos(BasePart, posOffset, ang); task.wait()
+                    FPos(BasePart, negOffset, ang); task.wait()
+                    FPos(BasePart, posOffset, ang); task.wait()
+                    FPos(BasePart, negOffset, ang); task.wait()
+                    FPos(BasePart, CFrame.new(0, 1.5, 0) + moveDir, ang); task.wait()
+                    FPos(BasePart, CFrame.new(0, -1.5, 0) + moveDir, ang); task.wait()
+                else
+                    local high = CFrame.Angles(math.rad(90), 0, 0)
+                    local zero = CFrame.new()
+                    FPos(BasePart, CFrame.new(0, 1.5, speed), high); task.wait()
+                    FPos(BasePart, CFrame.new(0, -1.5, -speed), zero); task.wait()
+                    FPos(BasePart, CFrame.new(0, 1.5, speed), high); task.wait()
+                    FPos(BasePart, CFrame.new(0, -1.5, 0), high); task.wait()
+                    FPos(BasePart, CFrame.new(0, -1.5, 0), zero); task.wait()
+                    FPos(BasePart, CFrame.new(0, -1.5, 0), high); task.wait()
+                    FPos(BasePart, CFrame.new(0, -1.5, 0), zero); task.wait()
+                end
+            until tick() - startTime >= 2 or not MF_Active
+        end
+
+        workspace.FallenPartsDestroyHeight = 0 / 0
+
+        local dir = Vector3.new(0, 1, 0)
+        local power = 10
+        local method = MF_Methods[flag("mn_fling_method")] or MF_Methods.BodyVelocity
+        local body = method(RootPart, power, dir)
+
+        Humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+
+        if TRootPart then
+            SFBasePart(TRootPart)
+        elseif THead then
+            SFBasePart(THead)
+        elseif Handle then
+            SFBasePart(Handle)
+        else
+            return notify(TargetPlayer.Name .. " has no valid parts", "Fling")
+        end
+
+        local body2 = method(RootPart, power, dir)
+        if type(body2) == "table" then
+            for _, obj in ipairs(body2) do if obj and obj.Destroy then obj:Destroy() end end
+        elseif body2 and body2.Destroy then
+            body2:Destroy()
+        end
+        Humanoid:SetStateEnabled(Enum.HumanoidStateType.Seated, true)
+
+        if getgenv().OldPos then
+            repeat
+                RootPart.CFrame = getgenv().OldPos * CFrame.new(0, .5, 0)
+                Character:SetPrimaryPartCFrame(getgenv().OldPos * CFrame.new(0, .5, 0))
+                Humanoid:ChangeState("GettingUp")
+                for _, part in pairs(Character:GetChildren()) do
+                    if part:IsA("BasePart") then
+                        part.Velocity, part.RotVelocity = Vector3.new(), Vector3.new()
+                    end
+                end
+                task.wait()
+            until (RootPart.Position - getgenv().OldPos.p).Magnitude < 25
+            workspace.FallenPartsDestroyHeight = getgenv().FPDH
+        end
+    end
+
+    local function StartFling()
+        if MF_Active then return end
+        local targets = mfTargets()
+        if #targets == 0 then
+            notify("No targets selected!", "Fling")
+            return
+        end
+        MF_Active = true
+        notify("Flinging " .. #targets .. " target(s)", "Fling")
+        task.spawn(function()
+            while MF_Active do
+                for _, player in ipairs(mfTargets()) do
+                    if not MF_Active then break end
+                    pcall(SkidFling, player)
+                    task.wait(0.1)
+                end
+                task.wait(0.5)
+            end
+        end)
+    end
+
+    local function StopFling()
+        if not MF_Active then return end
+        MF_Active = false
+        local character = getCharacter()
+        if character then
+            for _, v in pairs(character:GetDescendants()) do
+                if v:IsA("BodyVelocity") or v:IsA("BodyForce") or v:IsA("BodyThrust") or
+                   v:IsA("LinearVelocity") or v:IsA("VectorForce") or v:IsA("RocketPropulsion") or
+                   v:IsA("AlignPosition") or v:IsA("Torque") then
+                    v:Destroy()
+                end
+            end
+            pcall(function()
+                sethiddenproperty(character.HumanoidRootPart, "PhysicsRepRootPart", character.HumanoidRootPart)
+            end)
+        end
+        notify("Fling has been stopped", "Fling")
+    end
+
+    TSG.Actions.flingStart = StartFling
+    TSG.Actions.flingStop = StopFling
+    TSG.Actions.flingSelectAll = function(select)
+        local tbl = {}
+        if select then
+            for _, n in ipairs(mfTargetNames()) do tbl[n] = true end
+        end
+        local el = element("mn_fling_targets")
+        if el and el.Set then pcall(function() el:Set(tbl) end) end
+    end
 
     notify("Main backend loaded.", "Neverlose")
 end
