@@ -1126,16 +1126,6 @@ local function TSG_InitCombat(Window, Library, Icons)
         end
 
         local targetSetting = Library.Flags.cb_ka_target or "All"
-        local priority = Library.Flags.cb_ka_priority or "Normal"
-        local useLowestHP = priority == "Lowest HP Kill"
-        local useHighestHP = priority == "Highest HP Kill"
-        local useCrosshair = priority == "Closest to Crosshair"
-        local lowestHealth, lowestHPTarget = math.huge, nil
-        local highestHealth, highestHPTarget = -math.huge, nil
-        local crosshairCamera = useCrosshair and workspace.CurrentCamera or nil
-        local crosshairForward = crosshairCamera and crosshairCamera.CFrame.LookVector or nil
-        local crosshairCamPos = crosshairCamera and crosshairCamera.CFrame.Position or nil
-        local bestCrosshairDot, crosshairTarget = -math.huge, nil
 
         for _, otherPlayer in ipairs(PlayerList) do
             if otherPlayer ~= LocalPlayer and otherPlayer.Character then
@@ -1145,28 +1135,7 @@ local function TSG_InitCombat(Window, Library, Icons)
                     if targetSetting == "All" or otherPlayer.Name == targetSetting then
                         local d = (otherRoot.Position - pos).Magnitude
                         if d < range and passesAngleCheck(otherRoot.Position) then
-                            if useLowestHP then
-                                if otherHum.Health < lowestHealth then
-                                    lowestHealth = otherHum.Health
-                                    lowestHPTarget = otherPlayer.Character
-                                end
-                            elseif useHighestHP then
-                                if otherHum.Health > highestHealth then
-                                    highestHealth = otherHum.Health
-                                    highestHPTarget = otherPlayer.Character
-                                end
-                            elseif useCrosshair then
-                                if crosshairForward then
-                                    local dir = otherRoot.Position - crosshairCamPos
-                                    if dir.Magnitude > 0 then
-                                        local dot = crosshairForward:Dot(dir.Unit)
-                                        if dot > bestCrosshairDot then
-                                            bestCrosshairDot = dot
-                                            crosshairTarget = otherPlayer.Character
-                                        end
-                                    end
-                                end
-                            elseif d < nearestDist then
+                            if d < nearestDist then
                                 nearestDist = d
                                 nearestTarget = otherPlayer.Character
                             end
@@ -1175,10 +1144,6 @@ local function TSG_InitCombat(Window, Library, Icons)
                 end
             end
         end
-
-        if useLowestHP then nearestTarget = lowestHPTarget
-        elseif useHighestHP then nearestTarget = highestHPTarget
-        elseif useCrosshair then nearestTarget = crosshairTarget end
 
         if not nearestTarget then return end
 
@@ -2395,7 +2360,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     kaSlotDD = kaG:AddDropdown({ Name = "Attack Slot", Items = KA_SLOTS, Default = "1", Flag = "cb_ka_slot" })
     kaTargetDD = kaG:AddDropdown({ Name = "Target", Items = { "All" }, Flag = "cb_ka_target" })
     kaG:AddSlider({ Name = "Range", Min = 5, Max = 30, Default = 15, Suffix = "m", Flag = "cb_ka_range" })
-    kaG:AddDropdown({ Name = "Priority", Items = { "Normal", "Lowest HP Kill", "Highest HP Kill", "Closest to Crosshair" }, Flag = "cb_ka_priority" })
     kaG:AddSlider({ Name = "Angle", Min = 15, Max = 180, Default = 90, Suffix = "°", Flag = "cb_ka_angle" })
     kaG:AddSlider({ Name = "Speed", Min = 0.1, Max = 2, Default = 0.2, Decimals = 1, Flag = "cb_ka_speed" })
 
@@ -6170,7 +6134,29 @@ local function TSG_InitMain(Window, Library, Icons)
                 stroke.Color = Theme.Border; stroke.Transparency = Theme.BorderTransparency
                 stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; stroke.Thickness = 1
                 stroke.Parent = button
+                -- Draggable HUD: track the drag offset from the mouse/touch input so
+                -- there is no per-frame loop running (that would heat the device up).
+                local dragStart, startPos = nil, nil
+                local dragMoved = false
+                button.InputBegan:Connect(function(input)
+                    if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                    dragStart = input.Position
+                    startPos = button.Position
+                    dragMoved = false
+                    input.Ended:Connect(function()
+                        dragStart = nil
+                    end)
+                end)
+                button.InputChanged:Connect(function(input)
+                    if not dragStart then return end
+                    if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                    local delta = input.Position - dragStart
+                    if math.abs(delta.X) > 3 or math.abs(delta.Y) > 3 then dragMoved = true end
+                    button.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+                end)
                 button.MouseButton1Click:Connect(function()
+                    -- A click that moved the button was a drag, not a fling request.
+                    if dragMoved then return end
                     if flag("mn_fling_dropkick") then flingRunning = false; task.wait(); startEmoteFling() end
                 end)
             end
