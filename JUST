@@ -5261,8 +5261,12 @@ local function TSG_InitWorld(Window, Library, Icons)
         end))
     end
 
-    -- ---------- poll the toggle flags ----------
-    LoopConnect(function()
+    -- ---------- poll the toggle flags (~10 Hz) ----------
+    local meteorAcc = 0
+    LoopConnect(function(dt)
+        meteorAcc += dt or 0
+        if meteorAcc < 0.1 then return end
+        meteorAcc = 0
         local auto = flag("tp_meteor_auto")
         if auto ~= Connections.AutoMeteorState then
             Connections.AutoMeteorState = auto
@@ -5582,7 +5586,14 @@ local function TSG_InitMain(Window, Library, Icons)
         Watchers[flagName] = { last = flag(flagName), fn = fn }
         task.spawn(function() pcall(fn, flag(flagName)) end)
     end
-    LoopConnect(function()
+    local watchAcc = 0
+    LoopConnect(function(dt)
+        -- Poll the watchers at ~10 Hz instead of every frame: a toggle reacting
+        -- within 100 ms is imperceptible, and this removes a per-frame scan of
+        -- every registered flag from the shared heartbeat.
+        watchAcc += dt or 0
+        if watchAcc < 0.1 then return end
+        watchAcc = 0
         for f, w in pairs(Watchers) do
             local cur = flag(f)
             if cur ~= w.last then
@@ -6318,7 +6329,7 @@ local function TSG_InitMain(Window, Library, Icons)
                 sethiddenproperty(rootPart, "PhysicsRepRootPart", targetRoot)
                 sethiddenproperty(LocalPlayer, "SimulationRadius", math.huge)
             end)
-            for i = 1, 100 do
+            for i = 1, 20 do
                 local bv = Instance.new("BodyVelocity")
                 bv.Parent = rootPart
                 local nan = 0 / 0
@@ -6355,7 +6366,7 @@ local function TSG_InitMain(Window, Library, Icons)
         end,
         ["ImpulseFling1"] = function(rootPart, power, dir)
             local bodies = {}
-            for i = 1, 100 do
+            for i = 1, 20 do
                 local bv = Instance.new("BodyVelocity")
                 bv.Parent = rootPart
                 bv.Velocity = Vector3.new(9e9, 9e9, 9e9)
@@ -6367,7 +6378,7 @@ local function TSG_InitMain(Window, Library, Icons)
         end,
         ["ImpulseFling2"] = function(rootPart, power, dir)
             local bodies = {}
-            for i = 1, 100 do
+            for i = 1, 20 do
                 local bv = Instance.new("BodyVelocity")
                 bv.Parent = rootPart
                 bv.Velocity = dir * power * 9e9
@@ -6375,14 +6386,14 @@ local function TSG_InitMain(Window, Library, Icons)
                 table.insert(bodies, bv)
                 game:GetService("Debris"):AddItem(bv, 0.05 + (i * 0.001))
             end
-            for i = 1, 100 do
+            for i = 1, 20 do
                 local bf = Instance.new("BodyForce")
                 bf.Parent = rootPart
                 bf.Force = dir * power * 9e9
                 table.insert(bodies, bf)
                 game:GetService("Debris"):AddItem(bf, 0.1 + (i * 0.01))
             end
-            for i = 1, 100 do
+            for i = 1, 20 do
                 local bt = Instance.new("BodyThrust")
                 bt.Parent = rootPart
                 bt.Force = dir * power * 9e9
@@ -6390,7 +6401,7 @@ local function TSG_InitMain(Window, Library, Icons)
                 table.insert(bodies, bt)
                 game:GetService("Debris"):AddItem(bt, 0.1 + (i * 0.01))
             end
-            for i = 1, 100 do
+            for i = 1, 20 do
                 local gyro = Instance.new("BodyGyro")
                 gyro.Parent = rootPart
                 gyro.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
@@ -6398,7 +6409,7 @@ local function TSG_InitMain(Window, Library, Icons)
                 table.insert(bodies, gyro)
                 game:GetService("Debris"):AddItem(gyro, 0.1 + (i * 0.01))
             end
-            for i = 1, 100 do
+            for i = 1, 20 do
                 local bp = Instance.new("BodyPosition")
                 bp.Parent = rootPart
                 bp.Position = rootPart.Position + dir * 9e9 * i
@@ -6652,7 +6663,14 @@ local function TSG_InitPlayers(Window, Library, Icons)
         Watchers[flagName] = { last = flag(flagName), fn = fn }
         task.spawn(function() pcall(fn, flag(flagName)) end)
     end
-    LoopConnect(function()
+    local watchAcc = 0
+    LoopConnect(function(dt)
+        -- Poll the watchers at ~10 Hz instead of every frame: a toggle reacting
+        -- within 100 ms is imperceptible, and this removes a per-frame scan of
+        -- every registered flag from the shared heartbeat.
+        watchAcc += dt or 0
+        if watchAcc < 0.1 then return end
+        watchAcc = 0
         for f, w in pairs(Watchers) do
             local cur = flag(f)
             if cur ~= w.last then
@@ -7392,7 +7410,14 @@ local function TSG_InitAuras(Window, Library, Icons)
         Watchers[flagName] = { last = flag(flagName), fn = fn }
         task.spawn(function() pcall(fn, flag(flagName)) end)
     end
-    LoopConnect(function()
+    local watchAcc = 0
+    LoopConnect(function(dt)
+        -- Poll the watchers at ~10 Hz instead of every frame: a toggle reacting
+        -- within 100 ms is imperceptible, and this removes a per-frame scan of
+        -- every registered flag from the shared heartbeat.
+        watchAcc += dt or 0
+        if watchAcc < 0.1 then return end
+        watchAcc = 0
         for f, w in pairs(Watchers) do
             local cur = flag(f)
             if cur ~= w.last then
@@ -8297,7 +8322,14 @@ local function TSG_InitMovement(Window, Library, Icons)
         Watchers[flagName] = { last = flag(flagName), fn = fn }
         task.spawn(function() pcall(fn, flag(flagName)) end)
     end
-    LoopConnect(function()
+    local watchAcc = 0
+    LoopConnect(function(dt)
+        -- Poll the watchers at ~10 Hz instead of every frame: a toggle reacting
+        -- within 100 ms is imperceptible, and this removes a per-frame scan of
+        -- every registered flag from the shared heartbeat.
+        watchAcc += dt or 0
+        if watchAcc < 0.1 then return end
+        watchAcc = 0
         for f, w in pairs(Watchers) do
             local cur = flag(f)
             if cur ~= w.last then
@@ -8603,7 +8635,11 @@ local function TSG_InitMovement(Window, Library, Icons)
         end))
     end
     local lastSinkSig = nil
-    LoopConnect(function()
+    local sinkAcc = 0
+    LoopConnect(function(dt)
+        sinkAcc += dt or 0
+        if sinkAcc < 0.1 then return end
+        sinkAcc = 0
         local sig = (isFastPVPSelected("Sink Fast PVP") and "1" or "0") .. (isFastPVPSelected("Rise Fast PVP") and "1" or "0")
         if sig ~= lastSinkSig then
             lastSinkSig = sig
