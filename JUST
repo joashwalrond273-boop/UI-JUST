@@ -57,8 +57,8 @@ local Window = Library:CreateWindow({
 
 Window:AddCategory("Aimbot")
 local MainTab = Window:AddTab("Main", Icons.crosshairs, 1)
-local CombatTab = Window:AddTab("Attack", Icons.dagger, 1)
 local PlayersTab = Window:AddTab("Players", Icons.user, 1)
+local CombatTab = Window:AddTab("Attack", Icons.dagger, 1)
 local ShieldTab = Window:AddTab("Shield", Icons.axe_battle, 1)
 
 Window:AddCategory("Visuals")
@@ -86,6 +86,7 @@ local spg1 = mnInteract:AddGroup("Spectate", Icons.ghost, "Left", 210)
 spg1:AddCheckbox({ Name = "Spectate", Flag = "mn_spec" })
 -- URIEL fills this list with the server's players at runtime.
 spg1:AddDropdown({ Name = "Select Player", Items = {}, Default = "", Flag = "mn_spec_player" })
+spg1:AddSeparator()
 spg1:AddCheckbox({ Name = "Freecam", Flag = "mn_spec_freecam" })
 spg1:AddSlider({ Name = "Freecam Speed", Min = 5, Max = 300, Default = 50, Flag = "mn_spec_freecam_speed" })
 spg1:AddSlider({ Name = "Turn Speed", Min = 10, Max = 150, Default = 100, Flag = "mn_spec_turn" })
@@ -268,8 +269,8 @@ ma1:AddSlider({ Name = "Seconds In Water", Min = 0, Max = 10, Default = 0.5, Dec
 -- Source layout: ARMOR / PLAYER / IMMUNE / HEAL / MISC. Mapped onto this
 -- library's subtabs + left/right groups. MISC now lives in the Main tab's
 -- Interactions section; IMMUNE now lives inside the Player section.
-local PGen   = PlayersTab:AddSubtab("Player")
 local PArmor = PlayersTab:AddSubtab("Armor")
+local PGen   = PlayersTab:AddSubtab("Player")
 
 -- ---------- PLAYER (utility) ----------
 local pu1 = PGen:AddGroup("Utility", Icons.user, "Left", 185)
