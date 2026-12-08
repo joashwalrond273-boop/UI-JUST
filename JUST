@@ -185,9 +185,7 @@ flg1:AddCheckbox({ Name = "Touch To Fling", Flag = "mn_fling_touch" })
 flg1:AddSeparator()
 flg1:AddDropdown({ Name = "Target Players", Items = {}, Default = {}, Multi = true, Flag = "mn_fling_targets" })
 flg1:AddDropdown({ Name = "Fling Method", Default = "BodyVelocity", Flag = "mn_fling_method", Items = {
-    "BodyVelocity", "FlingNEW", "BodyThrust", "BodyForce", "VectorForce", "LinearVelocity",
-    "ExplodeFling", "RocketFling", "TorqueFling", "ImpulseFling1", "ImpulseFling2",
-    "AlignPositionFling", "PhysicsRepFling", "NaNFling",
+    "BodyVelocity",
 } })
 flg1:AddButton({ Name = "Start Fling", Callback = function() if TSG.Actions.flingStart then TSG.Actions.flingStart() end end })
 flg1:AddButton({ Name = "Stop Fling", Callback = function() if TSG.Actions.flingStop then TSG.Actions.flingStop() end end })
@@ -6243,15 +6241,6 @@ local function TSG_InitMain(Window, Library, Icons)
         return out
     end
 
-    local function mfFirstTargetRoot()
-        for _, p in ipairs(mfTargets()) do
-            local c = p.Character
-            local tr = c and c:FindFirstChild("HumanoidRootPart")
-            if tr then return tr end
-        end
-        return nil
-    end
-
     local MF_Methods = {
         ["BodyVelocity"] = function(rootPart, power, dir)
             local bv = Instance.new("BodyVelocity")
@@ -6259,185 +6248,6 @@ local function TSG_InitMain(Window, Library, Icons)
             bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
             bv.Parent = rootPart
             return bv
-        end,
-        ["BodyThrust"] = function(rootPart, power, dir)
-            local bt = Instance.new("BodyThrust")
-            bt.Force = dir * power * 500
-            bt.Location = rootPart.Position + Vector3.new(0, 1, 0)
-            bt.Parent = rootPart
-            return bt
-        end,
-        ["BodyForce"] = function(rootPart, power, dir)
-            local bf = Instance.new("BodyForce")
-            bf.Force = dir * power * 500
-            bf.Parent = rootPart
-            return bf
-        end,
-        ["VectorForce"] = function(rootPart, power, dir)
-            local vf = Instance.new("VectorForce")
-            vf.Force = dir * power * 500
-            vf.Parent = rootPart
-            return vf
-        end,
-        ["LinearVelocity"] = function(rootPart, power, dir)
-            local lv = Instance.new("LinearVelocity")
-            lv.Velocity = dir * power * 100
-            lv.MaxForce = 9e9
-            lv.Parent = rootPart
-            return lv
-        end,
-        ["ExplodeFling"] = function(rootPart, power, dir)
-            local bf = Instance.new("BodyForce")
-            bf.Force = dir * power * 999999
-            bf.Parent = rootPart
-            local bv = Instance.new("BodyVelocity")
-            bv.Velocity = Vector3.new(math.random(-1000, 1000), math.random(500, 1500), math.random(-1000, 1000))
-            bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-            bv.Parent = rootPart
-            game:GetService("Debris"):AddItem(bf, 0.3)
-            game:GetService("Debris"):AddItem(bv, 0.3)
-            return { bf, bv }
-        end,
-        ["NaNFling"] = function(rootPart, power, dir)
-            local targetRoot = mfFirstTargetRoot()
-            if not targetRoot then return nil end
-            local nan_value = (0) / (0)
-            local nan_vector = Vector3.new(nan_value, nan_value, nan_value)
-            local humanoid = rootPart.Parent:FindFirstChildOfClass("Humanoid")
-            if humanoid then humanoid.PlatformStand = true end
-            rootPart.CFrame = targetRoot.CFrame
-            rootPart.AssemblyLinearVelocity = nan_vector
-            rootPart.AssemblyAngularVelocity = nan_vector
-            pcall(function() sethiddenproperty(rootPart, "PhysicsRepRootPart", targetRoot) end)
-            return nil
-        end,
-        ["PhysicsRepFling"] = function(rootPart, power, dir)
-            if not sethiddenproperty then return nil end
-            local targetRoot = mfFirstTargetRoot()
-            if not targetRoot then return nil end
-            pcall(function() sethiddenproperty(rootPart, "PhysicsRepRootPart", targetRoot) end)
-            rootPart.CFrame = targetRoot.CFrame
-            rootPart.Velocity = Vector3.new(9e9, 9e9, 9e9)
-            rootPart.RotVelocity = Vector3.new(9e9, 9e9, 9e9)
-            return nil
-        end,
-        ["FlingNEW"] = function(rootPart, power, dir)
-            local bodies = {}
-            local targetRoot = mfFirstTargetRoot()
-            if not targetRoot then return nil end
-            pcall(function()
-                sethiddenproperty(rootPart, "PhysicsRepRootPart", targetRoot)
-                sethiddenproperty(LocalPlayer, "SimulationRadius", math.huge)
-            end)
-            for i = 1, 20 do
-                local bv = Instance.new("BodyVelocity")
-                bv.Parent = rootPart
-                local nan = 0 / 0
-                bv.Velocity = Vector3.new(nan, nan, nan)
-                bv.MaxForce = Vector3.new(9e30, 9e30, 9e30)
-                table.insert(bodies, bv)
-                game:GetService("Debris"):AddItem(bv, 0.05 + (i * 0.001))
-            end
-            return bodies
-        end,
-        ["RocketFling"] = function(rootPart, power, dir)
-            local rp = Instance.new("RocketPropulsion")
-            rp.Parent = rootPart
-            local targetPart = Instance.new("Part")
-            targetPart.Position = rootPart.Position + dir * 100
-            targetPart.Anchored = true
-            targetPart.CanCollide = false
-            targetPart.Parent = workspace
-            rp.Target = targetPart
-            rp.MaxThrust = power * 1000
-            rp.ThrustP = 1e5
-            rp.ThrustD = math.huge
-            rp:Fire()
-            game:GetService("Debris"):AddItem(rp, 0.5)
-            game:GetService("Debris"):AddItem(targetPart, 0.5)
-            return rp
-        end,
-        ["TorqueFling"] = function(rootPart, power, dir)
-            local torque = Instance.new("Torque")
-            torque.Parent = rootPart
-            torque.Torque = Vector3.new(power * 10000, power * 10000, power * 10000)
-            game:GetService("Debris"):AddItem(torque, 0.5)
-            return torque
-        end,
-        ["ImpulseFling1"] = function(rootPart, power, dir)
-            local bodies = {}
-            for i = 1, 20 do
-                local bv = Instance.new("BodyVelocity")
-                bv.Parent = rootPart
-                bv.Velocity = Vector3.new(9e9, 9e9, 9e9)
-                bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-                table.insert(bodies, bv)
-                game:GetService("Debris"):AddItem(bv, 0.05)
-            end
-            return bodies
-        end,
-        ["ImpulseFling2"] = function(rootPart, power, dir)
-            local bodies = {}
-            for i = 1, 20 do
-                local bv = Instance.new("BodyVelocity")
-                bv.Parent = rootPart
-                bv.Velocity = dir * power * 9e9
-                bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-                table.insert(bodies, bv)
-                game:GetService("Debris"):AddItem(bv, 0.05 + (i * 0.001))
-            end
-            for i = 1, 20 do
-                local bf = Instance.new("BodyForce")
-                bf.Parent = rootPart
-                bf.Force = dir * power * 9e9
-                table.insert(bodies, bf)
-                game:GetService("Debris"):AddItem(bf, 0.1 + (i * 0.01))
-            end
-            for i = 1, 20 do
-                local bt = Instance.new("BodyThrust")
-                bt.Parent = rootPart
-                bt.Force = dir * power * 9e9
-                bt.Location = rootPart.Position + Vector3.new(0, 1, 0) * i
-                table.insert(bodies, bt)
-                game:GetService("Debris"):AddItem(bt, 0.1 + (i * 0.01))
-            end
-            for i = 1, 20 do
-                local gyro = Instance.new("BodyGyro")
-                gyro.Parent = rootPart
-                gyro.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-                gyro.CFrame = CFrame.new(rootPart.Position, rootPart.Position + Vector3.new(1, 1, 1) * i)
-                table.insert(bodies, gyro)
-                game:GetService("Debris"):AddItem(gyro, 0.1 + (i * 0.01))
-            end
-            for i = 1, 20 do
-                local bp = Instance.new("BodyPosition")
-                bp.Parent = rootPart
-                bp.Position = rootPart.Position + dir * 9e9 * i
-                bp.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-                table.insert(bodies, bp)
-                game:GetService("Debris"):AddItem(bp, 0.1 + (i * 0.01))
-            end
-            return bodies
-        end,
-        ["AlignPositionFling"] = function(rootPart, power, dir)
-            local align = Instance.new("AlignPosition")
-            align.Parent = rootPart
-            local att = Instance.new("Attachment")
-            att.Parent = rootPart
-            align.Attachment0 = att
-            local targetPart = Instance.new("Part")
-            targetPart.Position = rootPart.Position + dir * 100
-            targetPart.Anchored = true
-            targetPart.CanCollide = false
-            targetPart.Parent = workspace
-            local att2 = Instance.new("Attachment")
-            att2.Parent = targetPart
-            align.Attachment1 = att2
-            align.RigidityEnabled = false
-            align.MaxForce = power * 10000
-            game:GetService("Debris"):AddItem(align, 0.5)
-            game:GetService("Debris"):AddItem(targetPart, 0.5)
-            return align
         end,
     }
 
