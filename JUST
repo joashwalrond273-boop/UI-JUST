@@ -2360,10 +2360,10 @@ local function TSG_InitCombat(Window, Library, Icons)
             end
         end,
     })
+    kaSlotDD = kaG:AddDropdown({ Name = "Attack Slot", Items = KA_SLOTS, Default = "1", Flag = "cb_ka_slot" })
     kaTargetDD = kaG:AddDropdown({ Name = "Target", Items = { "All" }, Flag = "cb_ka_target" })
     kaG:AddSlider({ Name = "Range", Min = 5, Max = 30, Default = 15, Suffix = "m", Flag = "cb_ka_range" })
     kaG:AddDropdown({ Name = "Priority", Items = { "Normal", "Lowest HP Kill", "Highest HP Kill", "Closest to Crosshair" }, Flag = "cb_ka_priority" })
-    kaSlotDD = kaG:AddDropdown({ Name = "Slot", Items = KA_SLOTS, Default = "1", Flag = "cb_ka_slot" })
     kaG:AddSlider({ Name = "Angle", Min = 15, Max = 180, Default = 90, Suffix = "°", Flag = "cb_ka_angle" })
     kaG:AddSlider({ Name = "Speed", Min = 0.1, Max = 2, Default = 0.2, Decimals = 1, Flag = "cb_ka_speed" })
 
@@ -2405,18 +2405,16 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- When the held melee tool is activated it hits every valid target inside a
     -- forward cone within Reach Range (players, plus NPCs when Target is "All").
     local ReachCfg = {}
-    local reachG = CombatSub:AddGroup("REACH", Icons.dagger, "Right", 340)
+    local reachG = CombatSub:AddGroup("REACH", Icons.dagger, "Right", 290)
     reachG:AddCheckbox({
         Name = "Reach", Flag = "cb_reach", Notify = false,
         Callback = function(v)
             if v then Window:Notify("Enabled", "Reach") end
         end,
     })
-    reachG:AddCheckbox({ Name = "Reach Jitter", Flag = "cb_reach_jitter" })
     ReachCfg.target = reachG:AddDropdown({ Name = "Target Player", Items = { "All" }, Flag = "cb_reach_target" })
     ReachCfg.range = reachG:AddSlider({ Name = "Reach Range", Min = 1, Max = 30, Default = 15, Decimals = 1, Suffix = "m", Flag = "cb_reach_range" })
     ReachCfg.angle = reachG:AddSlider({ Name = "Hitbox Angle", Min = 5, Max = 120, Default = 35, Decimals = 0, Suffix = "°", Flag = "cb_reach_angle" })
-    reachG:AddSlider({ Name = "Jitter Amount", Min = 0.5, Max = 10, Default = 2, Decimals = 1, Flag = "cb_reach_jitter_amount" })
     reachG:AddDropdown({
         Name = "Advance PRESET", Items = { "Sword", "Spear" }, Default = "", Flag = "cb_reach_preset",
         Callback = function(v)
@@ -2442,12 +2440,6 @@ local function TSG_InitCombat(Window, Library, Icons)
         track("ReachToolConn", tool.Activated:Connect(function()
             if not Library.Flags.cb_reach then return end
             local range = Library.Flags.cb_reach_range or 15
-            -- Reach Jitter: nudge the effective range by a random +/- amount so
-            -- every swing reaches a slightly different distance.
-            if Library.Flags.cb_reach_jitter then
-                local jitter = Library.Flags.cb_reach_jitter_amount or 2
-                range = math.max(1, range + (math.random() * 2 - 1) * jitter)
-            end
             local maxAngle = Library.Flags.cb_reach_angle or 35
             local coneThreshold = math.cos(math.rad(maxAngle / 2))
             local root = getRootPart()
