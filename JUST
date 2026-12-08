@@ -6081,7 +6081,7 @@ local function TSG_InitMain(Window, Library, Icons)
             if not flag("mn_fling_touch") then return end
             local root = getRootPart()
             if not root then return end
-            local power = 100
+            local power = 500
             local vel = root.Velocity
             root.Velocity = vel * power + Vector3.new(0, power, 0)
             root.Velocity = vel
