@@ -79,7 +79,6 @@ local TSG = { Actions = {} }
 -- Source layout: SPECTATE / TELEPORT / SETTINGS / ATTACH / FLING / MISC
 -- (the CHARACTER model/preview board and the COSMETICS section were removed).
 local mnSettings  = MainTab:AddSubtab("Settings")
-local mnModel     = MainTab:AddSubtab("Model")
 local mnInteract  = MainTab:AddSubtab("Interactions")
 
 -- ---------- SPECTATE ----------
@@ -105,9 +104,9 @@ tpg1:AddSlider({ Name = "Spawn Distance", Min = 0, Max = 100, Default = 30, Flag
 mnSettings:AddHeader({ Height = 96, Lifeline = true })
 
 -- ---------- SETTINGS: FPS / ping (left column) ----------
-local stg1 = mnSettings:AddGroup(nil, nil, "Left", 210)
-local fpsStat  = stg1:AddStat({ Name = "FPS",  Default = "0" })
-local pingStat = stg1:AddStat({ Name = "PING", Default = "0", Suffix = " ms" })
+local stg1 = mnSettings:AddGroup(nil, nil, "Left", 0)
+local fpsStat  = stg1:AddStat({ Name = "FPS",  Default = "0", Height = 54, ValueSize = 24 })
+local pingStat = stg1:AddStat({ Name = "PING", Default = "0", Suffix = " ms", Height = 54, ValueSize = 24 })
 
 -- ---------- SETTINGS: session counter (left column, under FPS / ping) ----------
 -- Name-less panel (like the FPS / ping one) holding a single live read-out of how
@@ -167,23 +166,6 @@ do
         end
     end)
 end
-
--- ---------- MODEL: 3D in-game character preview + ESP config ----------
--- Left column: a ViewportFrame showing the local player's live in-game
--- character on a slow turntable, with a size slider underneath.
-local md1 = mnModel:AddGroup("MODEL", Icons.user, "Left", 380)
-local modelView = md1:AddModelPreview({ Height = 300 })
-md1:AddSlider({ Name = "Model Size", Min = 0.5, Max = 2, Default = 1, Decimals = 2,
-    Flag = "md_size", Callback = function(v) if modelView then modelView:SetScale(v) end end })
-
--- Right column: overlay toggles drawn on the 3D render.
-local md2 = mnModel:AddGroup("CONFIG", Icons.code, "Right", 380)
-md2:AddCheckbox({ Name = "2D Boxes", Flag = "md_box",
-    Callback = function(v) if modelView then modelView:SetESP({ box = v }) end end })
-md2:AddCheckbox({ Name = "Skeleton", Flag = "md_skeleton",
-    Callback = function(v) if modelView then modelView:SetESP({ skeleton = v }) end end })
-md2:AddCheckbox({ Name = "Corner Boxes", Flag = "md_corner",
-    Callback = function(v) if modelView then modelView:SetESP({ corner = v }) end end })
 
 -- ---------- ATTACH ----------
 local atg1 = mnInteract:AddGroup("Attach", Icons.axe_battle, "Left", 210)
