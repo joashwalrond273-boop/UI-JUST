@@ -170,11 +170,10 @@ end
 -- ---------- ATTACH ----------
 local atg1 = mnInteract:AddGroup("Attach", Icons.axe_battle, "Left", 210)
 atg1:AddCheckbox({ Name = "Attach", Flag = "mn_attach" })
-atg1:AddCheckbox({ Name = "Reset First", Flag = "mn_attach_reset" })
+atg1:AddDropdown({ Name = "Attach Position", Items = { "Behind", "Front", "Float Over", "Hide Beneath", "Orbit" }, Default = "Behind", Flag = "mn_attach_pos" })
 atg1:AddDropdown({ Name = "Player Action", Items = { "None", "Kill Player", "Fling Player" }, Default = "None", Flag = "mn_attach_action" })
 atg1:AddSlider({ Name = "Attach Distance", Min = 0, Max = 20, Default = 2.5, Decimals = 1, Flag = "mn_attach_dist" })
 atg1:AddDropdown({ Name = "Target Player", Items = {}, Default = "", Flag = "mn_attach_player" })
-atg1:AddDropdown({ Name = "Attach Position", Items = { "Behind", "Front", "Float Over", "Hide Beneath", "Orbit" }, Default = "Behind", Flag = "mn_attach_pos" })
 
 -- ---------- FLING ----------
 local flg1 = mnInteract:AddGroup("Fling", Icons.dagger, "Right", 180)
@@ -191,11 +190,9 @@ flg1:AddButton({ Name = "Start Fling", Callback = function() if TSG.Actions.flin
 flg1:AddButton({ Name = "Stop Fling", Callback = function() if TSG.Actions.flingStop then TSG.Actions.flingStop() end end })
 flg1:AddButton({ Name = "Select All", Callback = function() if TSG.Actions.flingSelectAll then TSG.Actions.flingSelectAll(true) end end })
 flg1:AddButton({ Name = "Deselect All", Callback = function() if TSG.Actions.flingSelectAll then TSG.Actions.flingSelectAll(false) end end })
-flg1:AddCheckbox({ Name = "Touch To Fling", Flag = "mn_fling_touch" })
-flg1:AddSlider({ Name = "Fling Power", Min = 10, Max = 5000, Default = 100, Flag = "mn_fling_power" })
+flg1:AddSeparator()
 flg1:AddCheckbox({ Name = "Dropkick", Flag = "mn_fling_dropkick" })
-flg1:AddDropdown({ Name = "Fling Animation", Items = { "Dropkick", "Dropkicking [TRENDY]", "Tenna Kick", "MMA Kick", "Slap", "Slap2", "Push", "Push2" }, Default = "Dropkick", Flag = "mn_fling_anim" })
-flg1:AddCheckbox({ Name = "Anti Fling", Flag = "mn_fling_anti" })
+flg1:AddDropdown({ Name = "Fling Animation", Items = { "Touch To Fling", "Dropkick", "Dropkicking [TRENDY]", "Tenna Kick", "MMA Kick", "Slap", "Slap2", "Push", "Push2" }, Default = "Dropkick", Flag = "mn_fling_anim" })
 
 -- ---------- MISC (moved from the Players tab) ----------
 local msc1 = mnInteract:AddGroup("Misc", Icons.hammer, "Left", 140)
@@ -337,6 +334,7 @@ pi1:AddCheckbox({ Name = "No Fall Damage", Flag = "pl_imm_fall" })
 pi1:AddCheckbox({ Name = "No Bear Trap DMG", Flag = "pl_imm_bear" })
 pi1:AddCheckbox({ Name = "Anti Fire / Lava", Flag = "pl_imm_lava" })
 pi1:AddCheckbox({ Name = "Auto Air Bubbles", Flag = "pl_imm_bubbles" })
+pi1:AddCheckbox({ Name = "Anti Fling", Flag = "mn_fling_anti" })
 
 local pi2 = PGen:AddGroup("Void & Vanish", Icons.baby, "Right", 185)
 pi2:AddCheckbox({ Name = "Quick Vanish", Flag = "pl_imm_vanish" })
@@ -6032,14 +6030,7 @@ local function TSG_InitMain(Window, Library, Icons)
     -- ========================================================================
     -- ATTACH
     -- ========================================================================
-    local function resetCharacter()
-        local cf = remoteInterface and remoteInterface:FindFirstChild("character")
-        local resetRemote = cf and cf:FindFirstChild("reset")
-        if resetRemote then pcall(function() resetRemote:InvokeServer() end) end
-    end
-
     onChange("mn_attach", function(v)
-        if v and flag("mn_attach_reset") then resetCharacter() end
         disconnect("AttachLoop")
         if not v then return end
         local meleeLast = 0
@@ -6075,19 +6066,21 @@ local function TSG_InitMain(Window, Library, Icons)
     -- ========================================================================
     -- FLING -- touch fling, emote (dropkick) fling, anti fling
     -- ========================================================================
-    onChange("mn_fling_touch", function(v)
+    -- Touch fling is now an entry in the "Fling Animation" dropdown: selecting it
+    -- runs the touch-fling loop, picking any animation turns it back off.
+    onChange("mn_fling_anim", function(v)
         disconnect("TouchFling")
-        if not v then
+        if v ~= "Touch To Fling" then
             local root = getRootPart()
             if root then root.AssemblyLinearVelocity = Vector3.zero; root.AssemblyAngularVelocity = Vector3.zero end
             return
         end
-        local active, movel = true, 0.1
+        local movel = 0.1
         LoopConnect(function()
-            if not flag("mn_fling_touch") then return end
+            if flag("mn_fling_anim") ~= "Touch To Fling" then return end
             local root = getRootPart()
             if not root then return end
-            local power = tonumber(flag("mn_fling_power")) or 100
+            local power = 100
             local vel = root.Velocity
             root.Velocity = vel * power + Vector3.new(0, power, 0)
             root.Velocity = vel
@@ -6105,10 +6098,12 @@ local function TSG_InitMain(Window, Library, Icons)
     local flingRunning = false
     local function startEmoteFling()
         if flingRunning then return end
+        local disabled = flag("mn_fling_anim")
+        if disabled == "Touch To Fling" then return end
         local char = getCharacter()
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not (hum and char:FindFirstChild("HumanoidRootPart")) then return end
-        local animName = flag("mn_fling_anim") or "Dropkick"
+        local animName = disabled or "Dropkick"
         local asset = FLING_ANIMS[animName] or FLING_ANIMS.Dropkick
         local anim = Instance.new("Animation"); anim.AnimationId = "rbxassetid://" .. asset
         local animator = hum:FindFirstChildOfClass("Animator") or hum
