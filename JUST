@@ -3058,6 +3058,77 @@ local function TSG_InitCombat(Window, Library, Icons)
         end
     end
 
+    -- ---------- Auto Dodge ----------
+    -- Circlestrafe the nearest enemy at normal walk speed so the body keeps
+    -- sliding side to side instead of standing inside the enemy's attack line.
+    -- The sideways direction flips on a timer, so it genuinely goes side to side
+    -- and never parks directly in front of the target.
+    local Dodge = { dir = 1, lastFlip = 0 }
+
+    local function resetDodge()
+        Dodge.dir = 1
+        Dodge.lastFlip = 0
+    end
+
+    local function updateAutoDodge()
+        if not Library.Flags.cb_sh_autododge then return end
+        local humanoid = getHumanoid()
+        if not humanoid or humanoid.Health <= 0 then return end
+        local root = getRootPart()
+        if not root then return end
+
+        local range = Library.Flags.sl_sh_dodgestuds or 20
+        local nearest, nearestDist = nil, range
+        for _, player in ipairs(PlayerList) do
+            if player ~= LocalPlayer and player.Character and not isTeammate(player) then
+                local tRoot = player.Character:FindFirstChild("HumanoidRootPart")
+                local hum = player.Character:FindFirstChildOfClass("Humanoid")
+                if tRoot and hum and hum.Health > 0 then
+                    local d = (tRoot.Position - root.Position).Magnitude
+                    if d < nearestDist then nearest, nearestDist = tRoot, d end
+                end
+            end
+        end
+        if not nearest then return end
+
+        -- Flip which way we strafe so we sweep side to side.
+        local now = tick()
+        local switch = Library.Flags.sl_sh_dodgeswitch or 0.6
+        if now - Dodge.lastFlip >= switch then
+            Dodge.lastFlip = now
+            Dodge.dir = -Dodge.dir
+        end
+
+        -- Flat direction from the enemy to us.
+        local away = Vector3.new(root.Position.X - nearest.Position.X, 0, root.Position.Z - nearest.Position.Z)
+        if away.Magnitude < 0.01 then
+            local lv = nearest.CFrame.LookVector
+            away = Vector3.new(lv.X, 0, lv.Z)
+            if away.Magnitude < 0.01 then away = Vector3.new(1, 0, 0) end
+        end
+        away = away.Unit
+
+        -- Perpendicular to that = a lateral slide around the enemy.
+        local strafe = Vector3.new(-away.Z, 0, away.X) * Dodge.dir
+
+        -- If we are lined up in front of them, keep the lateral slide but also
+        -- drift outward so a swing down their facing line cannot land cleanly.
+        local ef = nearest.CFrame.LookVector
+        local forward = Vector3.new(ef.X, 0, ef.Z)
+        local move = strafe
+        if forward.Magnitude > 0.01 then
+            forward = forward.Unit
+            if forward:Dot(away) > 0.25 then
+                move = strafe + away * 0.4
+            end
+        end
+
+        -- Humanoid:Move drives the character at its own WalkSpeed -> normal speed.
+        if move.Magnitude > 0.01 then
+            humanoid:Move(move.Unit)
+        end
+    end
+
     -- shieldReload = the shield broke and is recharging; it carries a multiplier
     -- on the weapon's PostureBreakTime. Stay down for that window and flag the HUD.
     if TSG.ShieldReloadRemote then
@@ -3180,6 +3251,20 @@ local function TSG_InitCombat(Window, Library, Icons)
     shG:AddSlider({ Name = "Block Hold", Min = 0.1, Max = 1.5, Default = 0.35, Decimals = 2, Flag = "sl_sh_parryhold" })
     shG:AddCheckbox({ Name = "Parry Punish", Flag = "cb_sh_punish", Notify = false })
     shG:AddCheckbox({ Name = "Shield on Damage", Flag = "cb_sh_ondamage", Notify = false })
+    shG:AddSeparator()
+    shG:AddCheckbox({
+        Name = "Auto Dodge", Flag = "cb_sh_autododge", Notify = false,
+        Callback = function(v)
+            disconnect("ShieldAutoDodge_Loop")
+            disconnect("ShieldAutoDodge_CharacterAdded")
+            resetDodge()
+            if not v then return end
+            track("ShieldAutoDodge_CharacterAdded", LocalPlayer.CharacterAdded:Connect(resetDodge))
+            track("ShieldAutoDodge_Loop", LoopConnect(updateAutoDodge))
+        end,
+    })
+    shG:AddSlider({ Name = "Dodge Range", Min = 5, Max = 40, Default = 20, Decimals = 0, Flag = "sl_sh_dodgestuds" })
+    shG:AddSlider({ Name = "Dodge Switch", Min = 0.2, Max = 2, Default = 0.6, Decimals = 1, Flag = "sl_sh_dodgeswitch" })
 
     local shCfgG = ShieldSub:AddGroup("SHIELD CONFIG", Icons.save, "Right", 330)
     shCfgG:AddCheckbox({
