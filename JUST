@@ -3070,14 +3070,15 @@ local function TSG_InitCombat(Window, Library, Icons)
         Dodge.lastFlip = 0
     end
 
-    local function updateAutoDodge()
+    local function updateAutoDodge(dt)
         if not Library.Flags.cb_sh_autododge then return end
         local humanoid = getHumanoid()
         if not humanoid or humanoid.Health <= 0 then return end
+        local character = LocalPlayer.Character
         local root = getRootPart()
-        if not root then return end
+        if not character or not root then return end
 
-        local range = Library.Flags.sl_sh_dodgestuds or 20
+        local range = Library.Flags.sl_sh_dodgestuds or 15
         local nearest, nearestDist = nil, range
         for _, player in ipairs(PlayerList) do
             if player ~= LocalPlayer and player.Character and not isTeammate(player) then
@@ -3133,18 +3134,21 @@ local function TSG_InitCombat(Window, Library, Icons)
         if nearestDist < range * 0.5 and inFront then
             move = move + away * 0.4
         end
+        if move.Magnitude < 0.01 then return end
+        local dir = move.Unit
+        local speed = humanoid.WalkSpeed
+        if speed <= 0 then speed = 16 end
+        humanoid:Move(dir)
 
-        -- Drive the character. Forcing the horizontal velocity is what actually
-        -- moves us: the game's own control module rewrites Humanoid.MoveDirection
-        -- every frame, so a bare Humanoid:Move() gets overwritten before the
-        -- physics step and the strafe never happens.
-        if move.Magnitude > 0.01 then
-            local dir = move.Unit
-            local speed = humanoid.WalkSpeed
-            if speed <= 0 then speed = 16 end
-            humanoid:Move(dir)
-            local vel = root.AssemblyLinearVelocity
-            root.AssemblyLinearVelocity = Vector3.new(dir.X * speed, vel.Y, dir.Z * speed)
+        -- Humanoid:Move here only drives the run/strafe animation. TranslateBy is
+        -- what actually shifts us (the same trick the game's own speed feature uses),
+        -- and we only add the speed we're still missing so it stays at normal speed
+        -- instead of stacking on top of the humanoid's own movement.
+        local vel = root.AssemblyLinearVelocity
+        local flat = Vector3.new(vel.X, 0, vel.Z)
+        local need = speed - flat:Dot(dir)
+        if need > 0 then
+            character:TranslateBy(dir * need * math.clamp(dt or 0, 0, 0.1))
         end
     end
 
