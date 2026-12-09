@@ -3134,9 +3134,17 @@ local function TSG_InitCombat(Window, Library, Icons)
             move = move + away * 0.4
         end
 
-        -- Humanoid:Move drives the character at its own WalkSpeed -> normal speed.
+        -- Drive the character. Forcing the horizontal velocity is what actually
+        -- moves us: the game's own control module rewrites Humanoid.MoveDirection
+        -- every frame, so a bare Humanoid:Move() gets overwritten before the
+        -- physics step and the strafe never happens.
         if move.Magnitude > 0.01 then
-            humanoid:Move(move.Unit)
+            local dir = move.Unit
+            local speed = humanoid.WalkSpeed
+            if speed <= 0 then speed = 16 end
+            humanoid:Move(dir)
+            local vel = root.AssemblyLinearVelocity
+            root.AssemblyLinearVelocity = Vector3.new(dir.X * speed, vel.Y, dir.Z * speed)
         end
     end
 
