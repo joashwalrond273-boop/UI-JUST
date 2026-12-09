@@ -3108,19 +3108,30 @@ local function TSG_InitCombat(Window, Library, Icons)
         end
         away = away.Unit
 
-        -- Perpendicular to that = a lateral slide around the enemy.
-        local strafe = Vector3.new(-away.Z, 0, away.X) * Dodge.dir
-
-        -- If we are lined up in front of them, keep the lateral slide but also
-        -- drift outward so a swing down their facing line cannot land cleanly.
+        -- Pick a lateral direction. Inside their front cone, slide out of it;
+        -- otherwise alternate so the body keeps sweeping side to side.
+        local side = Vector3.new(-away.Z, 0, away.X)
         local ef = nearest.CFrame.LookVector
         local forward = Vector3.new(ef.X, 0, ef.Z)
-        local move = strafe
+        local inFront = false
         if forward.Magnitude > 0.01 then
             forward = forward.Unit
-            if forward:Dot(away) > 0.25 then
-                move = strafe + away * 0.4
-            end
+            inFront = forward:Dot(away) > 0.25
+        end
+
+        local move
+        if inFront then
+            -- Both sides are perpendicular; take the one that turns us off their
+            -- facing line the fastest (negative dot with their forward).
+            move = side
+            if side:Dot(forward) > 0 then move = -side end
+        else
+            move = side * Dodge.dir
+        end
+
+        -- Very close and still lined up: push outward too so the swing misses.
+        if nearestDist < range * 0.5 and inFront then
+            move = move + away * 0.4
         end
 
         -- Humanoid:Move drives the character at its own WalkSpeed -> normal speed.
@@ -3263,7 +3274,7 @@ local function TSG_InitCombat(Window, Library, Icons)
             track("ShieldAutoDodge_Loop", LoopConnect(updateAutoDodge))
         end,
     })
-    shG:AddSlider({ Name = "Dodge Range", Min = 5, Max = 40, Default = 20, Decimals = 0, Flag = "sl_sh_dodgestuds" })
+    shG:AddSlider({ Name = "Dodge Range", Min = 5, Max = 40, Default = 15, Decimals = 0, Flag = "sl_sh_dodgestuds" })
     shG:AddSlider({ Name = "Dodge Switch", Min = 0.2, Max = 2, Default = 0.6, Decimals = 1, Flag = "sl_sh_dodgeswitch" })
 
     local shCfgG = ShieldSub:AddGroup("SHIELD CONFIG", Icons.save, "Right", 330)
