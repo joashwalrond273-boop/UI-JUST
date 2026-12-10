@@ -7758,6 +7758,7 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
     local function notify(text, title) pcall(function() Window:Notify(text, title) end) end
 
     local HEIGHT_MIN, HEIGHT_MAX = -260, 260   -- studs the floor can drop / climb
+    local WALK_STUDS   = 22                    -- fallback walk speed (noclip carry mode)
     local FEET_OFFSET  = 3                     -- root centre -> feet
     local FLOOR_SIZE   = Vector3.new(14, 1, 14)
     local GROUP_FLOOR  = "NeverloseVoidFloor"
@@ -7789,8 +7790,8 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
     -- ---------- void state ----------
     local vw = {
         on = false, char = nil, humanoid = nil, hrp = nil,
-        floor = nil, conn = nil,
-        baseY = 0, height = 0, groups = {}, waterAcc = 0,
+        floor = nil, conn = nil, useGroups = false,
+        baseY = 0, height = 0, groups = {}, cc = {}, waterAcc = 0,
     }
 
     -- ---------- mount the HUD under the executor's GUI ----------
@@ -7961,12 +7962,14 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         updateVSlider()
     end
 
-    -- ---------- collision groups: noclip through the world, but stand on the floor ----------
+    -- ---------- noclip: pass through the world, still stand on our floor ----------
+    -- Preferred: collision groups (real noclip; the humanoid then walks the floor
+    -- completely normally). If the executor blocks the PhysicsService group API we
+    -- fall back to stripping CanCollide and carrying the character ourselves.
     local function ensureGroups()
-        for _, name in ipairs({ GROUP_FLOOR, GROUP_PLAYER }) do
-            pcall(function() PhysicsService:RegisterCollisionGroup(name) end)
-        end
-        pcall(function()
+        return pcall(function()
+            PhysicsService:RegisterCollisionGroup(GROUP_FLOOR)
+            PhysicsService:RegisterCollisionGroup(GROUP_PLAYER)
             PhysicsService:CollisionGroupSetCollidable(GROUP_PLAYER, GROUP_FLOOR, true)  -- stand on the void floor
             PhysicsService:CollisionGroupSetCollidable(GROUP_PLAYER, "Default", false)   -- pass through the world
         end)
@@ -7989,6 +7992,27 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
             end
         end
         vw.groups = {}
+    end
+    local function setNoclipCC(on)
+        if not (vw.char and vw.char.Parent) then return end
+        for _, d in ipairs(vw.char:GetDescendants()) do
+            if d:IsA("BasePart") then
+                if vw.cc[d] == nil then vw.cc[d] = d.CanCollide end
+                if on then
+                    if d.CanCollide then d.CanCollide = false end
+                else
+                    d.CanCollide = vw.cc[d]
+                end
+            end
+        end
+    end
+    local function restoreNoclipCC()
+        for part, c in pairs(vw.cc) do
+            if typeof(part) == "Instance" and part.Parent then
+                pcall(function() part.CanCollide = c end)
+            end
+        end
+        vw.cc = {}
     end
 
     -- ---------- delete the water around the player ----------
@@ -8021,7 +8045,7 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         p.CanTouch = false
         p.CanQuery = false
         p.Transparency = 1
-        p.CollisionGroup = GROUP_FLOOR
+        if vw.useGroups then pcall(function() p.CollisionGroup = GROUP_FLOOR end) end
         p.Parent = workspace
         vw.floor = p
     end
@@ -8031,15 +8055,23 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         -- never fight the Fly feature: switch it off first
         local flyEl = element("mv_fly")
         if flyEl and flag("mv_fly") then flyEl:Set(false) end
-        ensureGroups()
+        vw.useGroups = ensureGroups()
         vw.baseY = vw.hrp.Position.Y
         vw.waterAcc = WATER_EVERY
         ensureFloor()
-        applyPlayerGroup()
+        if vw.useGroups then
+            applyPlayerGroup()
+            -- if the game refuses the group change, drop to the carry fallback
+            if not (vw.hrp and vw.hrp.CollisionGroup == GROUP_PLAYER) then
+                vw.useGroups = false
+                restorePlayerGroup()
+            end
+        end
         wipeWater()
     end
     local function stopVoid()
-        restorePlayerGroup()
+        if vw.useGroups then restorePlayerGroup() end
+        restoreNoclipCC()
         if vw.floor then pcall(function() vw.floor:Destroy() end); vw.floor = nil end
     end
     local function stepVoid(dt)
@@ -8048,12 +8080,27 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
             if not (vw.humanoid and vw.hrp) then return end
         end
 
-        -- keep the character noclipping through the world but standing on our floor
-        applyPlayerGroup()
-
-        -- keep the invisible floor just under the feet; the humanoid walks it
-        -- normally, and the fader rides the floor up or down through the map.
         local targetY = vw.baseY + vw.height
+
+        if vw.useGroups then
+            -- preferred mode: real noclip. The humanoid walks the invisible floor
+            -- itself, so movement and animation stay completely normal.
+            applyPlayerGroup()
+        else
+            -- fallback (executor blocked collision groups): strip collision and
+            -- carry the character ourselves so it can still walk and ride the fader.
+            setNoclipCC(true)
+            local md = vw.humanoid.MoveDirection
+            if md.Magnitude > 0.01 then
+                vw.char:TranslateBy(md * WALK_STUDS * dt)
+            end
+            local p = vw.hrp.Position
+            if math.abs(p.Y - targetY) > 0.02 then
+                vw.hrp.CFrame = CFrame.new(p.X, targetY, p.Z) * (vw.hrp.CFrame - p)
+            end
+        end
+
+        -- keep the invisible floor just under the feet
         if vw.floor and vw.floor.Parent then
             vw.floor.CFrame = CFrame.new(vw.hrp.Position.X, targetY - FEET_OFFSET, vw.hrp.Position.Z)
         end
@@ -8200,10 +8247,12 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         vw.humanoid = char:WaitForChild("Humanoid", 5)
         vw.hrp = char:WaitForChild("HumanoidRootPart", 5)
         vw.groups = {}
+        vw.cc = {}
         if vw.on then startVoid() end
         if vw.humanoid then
             vw.humanoid.Died:Connect(function()
                 restorePlayerGroup()
+                restoreNoclipCC()
                 if vw.on then setVoidState(false) end
             end)
         end
