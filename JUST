@@ -219,6 +219,9 @@ ms1:AddCheckbox({ Name = "Slot Boost", Flag = "mv_speed_slotboost" })
 ms1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
     Default = { ["1"] = true }, Multi = true, Flag = "mv_speed_slot" })
 ms1:AddSlider({ Name = "Speed Value", Min = 16, Max = 40, Default = 24, Decimals = 1, Flag = "mv_speed_value" })
+-- Two experimental "stealth" toggles to try out.
+ms1:AddCheckbox({ Name = "Smooth Ramp", Flag = "mv_speed_ramp" })
+ms1:AddCheckbox({ Name = "Grounded Only", Flag = "mv_speed_grounded" })
 
 -- ---------- SWIM ----------
 local mw1 = MMove:AddGroup("Swim", Icons.mouse, "Right", 150)
@@ -6938,6 +6941,20 @@ local function TSG_InitMovement(Window, Library, Icons)
     -- ========================================================================
     -- WATCHERS
     -- ========================================================================
+    -- Shared ramp state for the two experimental Speed toggles. Only one speed
+    -- loop runs at a time (Slot Boost defers to Speed), so one value is enough.
+    local speedRamp = 0
+    local function speedFactor(humanoid, moving, dt)
+        local target = flag("mv_speed_value") or 24
+        -- Smooth Ramp: ease the boost in and out instead of snapping to target.
+        if flag("mv_speed_ramp") then
+            speedRamp += (moving and dt * 1.8 or -dt * 3.5)
+            speedRamp = math.clamp(speedRamp, 0, 1)
+        else
+            speedRamp = moving and 1 or 0
+        end
+        return (16 + (target - 16) * speedRamp) - humanoid.WalkSpeed, moving
+    end
     onChange("mv_speed", function(v)
         disconnect("SpeedHack")
         if not v then return end
@@ -6946,8 +6963,12 @@ local function TSG_InitMovement(Window, Library, Icons)
             local humanoid, character = getHumanoid(), getCharacter()
             if not humanoid or not character then return end
             if humanoid:GetState() == Enum.HumanoidStateType.Swimming or character:GetAttribute("inWater") then return end
-            local factor = (flag("mv_speed_value") or 24) - humanoid.WalkSpeed
-            if factor > 0 and humanoid.MoveDirection.Magnitude > 0 then
+            -- Grounded Only: skip the boost while airborne, where fast motion is
+            -- the most obvious.
+            if flag("mv_speed_grounded") and humanoid.FloorMaterial == Enum.Material.Air then return end
+            local moving = humanoid.MoveDirection.Magnitude > 0
+            local factor = speedFactor(humanoid, moving, dt)
+            if factor > 0 and moving then
                 character:TranslateBy(humanoid.MoveDirection * dt * factor)
             end
         end))
@@ -6961,9 +6982,11 @@ local function TSG_InitMovement(Window, Library, Icons)
             local humanoid, character = getHumanoid(), getCharacter()
             if not humanoid or not character then return end
             if humanoid:GetState() == Enum.HumanoidStateType.Swimming or character:GetAttribute("inWater") then return end
+            if flag("mv_speed_grounded") and humanoid.FloorMaterial == Enum.Material.Air then return end
             if isSpeedBoostSlotAllowed(flag("mv_speed_slot")) then
-                local factor = (flag("mv_speed_value") or 24) - humanoid.WalkSpeed
-                if factor > 0 and humanoid.MoveDirection.Magnitude > 0 then
+                local moving = humanoid.MoveDirection.Magnitude > 0
+                local factor = speedFactor(humanoid, moving, dt)
+                if factor > 0 and moving then
                     character:TranslateBy(humanoid.MoveDirection * dt * factor)
                 end
             end
