@@ -199,7 +199,7 @@ flg1:AddDropdown({ Name = "Fling Animation", Items = { "Dropkick", "Dropkicking 
 -- The library exposes the music section it builds; this group is dropped in
 -- there (right column, next to the music player) instead of the Interactions tab.
 local miscSection = (Library.BGM and Library.BGM.Section) or mnInteract
-local msc1 = miscSection:AddGroup("Misc", Icons.hammer, "Right", 140)
+local msc1 = miscSection:AddGroup(nil, nil, "Right", 140)
 msc1:AddCheckbox({ Name = "Hit Sounds", Flag = "mn_misc_hitsound" })
 -- The URIEL source fills this list from the game's GameSounds/UISounds folders.
 msc1:AddDropdown({ Name = "Hit Sound", Items = { "None" }, Default = "None", Flag = "mn_misc_hitsound_sel" })
