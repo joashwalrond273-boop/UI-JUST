@@ -240,10 +240,9 @@ mf1:AddCheckbox({ Name = "Invis Fly", Flag = "mv_invisfly" })
 -- window (see the FLY GUI backend at the bottom of this file).
 mf1:AddCheckbox({ Name = "FLY", Flag = "mv_fly" })
 mf1:AddSlider({ Name = "Invis Slider", Min = 1, Max = 15, Default = 5, Decimals = 1, Flag = "mv_invisfly_speed" })
-
-local mf2 = MMove:AddGroup("Highlight", Icons.pallet, "Left", 110)
-mf2:AddColorPicker({ Name = "Highlight Fill Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_fill" })
-mf2:AddColorPicker({ Name = "Highlight Outline Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_outline" })
+mf1:AddSeparator()
+mf1:AddColorPicker({ Name = "Highlight Fill Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_fill" })
+mf1:AddColorPicker({ Name = "Highlight Outline Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_outline" })
 
 -- ---------- MOUNT ----------
 local mm1 = MMount:AddGroup("Mount Aura", Icons.user, "Left", 150)
@@ -7338,18 +7337,18 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         screenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
     end
 
-    -- ---------- window chrome (compact) ----------
+    -- ---------- window chrome (ultra-compact) ----------
     local main = New("CanvasGroup", {
         Name = "main", Active = true, BorderSizePixel = 0,
         AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
-        Size = UDim2.fromOffset(200, 100),
+        Size = UDim2.fromOffset(148, 72),
         BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.04,
         GroupTransparency = 1, Parent = screenGui,
     })
-    corner(main, 13)
-    local scale = New("UIScale", { Scale = 0.85, Parent = main })
+    corner(main, 10)
+    local scale = New("UIScale", { Scale = 0.8, Parent = main })
     local mainStroke = New("UIStroke", {
-        Color = Theme.Accent, Thickness = 1.5, Transparency = 0.4,
+        Color = Theme.Accent, Thickness = 1.25, Transparency = 0.4,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = main,
     })
     -- Breathing border glow (paused while the window is hidden).
@@ -7360,7 +7359,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
 
     -- Shimmering accent bar along the top.
     local topBar = New("Frame", {
-        Size = UDim2.new(1, -24, 0, 3), Position = UDim2.fromOffset(12, 7),
+        Size = UDim2.new(1, -20, 0, 3), Position = UDim2.fromOffset(10, 6),
         BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = main,
     })
     corner(topBar, 2)
@@ -7376,70 +7375,70 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     })
 
     local statusDot = New("Frame", {
-        Name = "dot", BorderSizePixel = 0, Position = UDim2.fromOffset(13, 19),
-        Size = UDim2.fromOffset(8, 8), BackgroundColor3 = Theme.TextDisabled, Parent = main,
+        Name = "dot", BorderSizePixel = 0, Position = UDim2.fromOffset(10, 15),
+        Size = UDim2.fromOffset(7, 7), BackgroundColor3 = Theme.TextDisabled, Parent = main,
     })
     corner(statusDot, 0, true)
 
     local title = New("TextLabel", {
-        Name = "title", BackgroundTransparency = 1, Position = UDim2.fromOffset(27, 12),
-        Size = UDim2.new(0, 120, 0, 18), Font = Theme.FontBold, TextSize = 15,
+        Name = "title", BackgroundTransparency = 1, Position = UDim2.fromOffset(21, 9),
+        Size = UDim2.new(0, 88, 0, 15), Font = Theme.FontBold, TextSize = 13,
         TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Left,
         Text = "FLY", Parent = main,
     })
 
     local closeBtn = New("Frame", {
         Name = "closebtn", Active = true, BorderSizePixel = 0,
-        Position = UDim2.fromOffset(166, 13), Size = UDim2.fromOffset(22, 22),
+        Position = UDim2.fromOffset(122, 9), Size = UDim2.fromOffset(18, 18),
         BackgroundColor3 = Theme.Button, Parent = main,
     })
-    corner(closeBtn, 7)
+    corner(closeBtn, 6)
     local closeLbl = New("TextLabel", {
         Name = "label", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
-        Font = Theme.Font, TextSize = 13, TextColor3 = Theme.Text, Text = "✕", Parent = closeBtn,
+        Font = Theme.Font, TextSize = 11, TextColor3 = Theme.Text, Text = "✕", Parent = closeBtn,
     })
 
     -- fixed-speed chip (the slider was removed)
     local speedChip = New("TextLabel", {
-        Name = "speedchip", BackgroundTransparency = 1, Position = UDim2.fromOffset(13, 40),
-        Size = UDim2.new(0, 90, 0, 16), Font = Theme.Font, TextSize = 11,
+        Name = "speedchip", BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 31),
+        Size = UDim2.new(0, 78, 0, 14), Font = Theme.Font, TextSize = 10,
         TextColor3 = Theme.TextDisabled, TextXAlignment = Enum.TextXAlignment.Left,
         Text = string.format("SPEED  %.1f", SPEED), Parent = main,
     })
 
     -- ---------- master fly switch ----------
     local toggleTrack = New("Frame", {
-        Name = "toggle", Active = true, BorderSizePixel = 0, Position = UDim2.fromOffset(138, 38),
-        Size = UDim2.fromOffset(48, 22), BackgroundColor3 = Theme.Button, Parent = main,
+        Name = "toggle", Active = true, BorderSizePixel = 0, Position = UDim2.fromOffset(100, 29),
+        Size = UDim2.fromOffset(40, 20), BackgroundColor3 = Theme.Button, Parent = main,
     })
     corner(toggleTrack, 0, true)
     local toggleKnob = New("Frame", {
         Name = "knob", BorderSizePixel = 0, Position = UDim2.new(0, 2, 0, 2),
-        Size = UDim2.fromOffset(18, 18), BackgroundColor3 = Theme.Text, Parent = toggleTrack,
+        Size = UDim2.fromOffset(16, 16), BackgroundColor3 = Theme.Text, Parent = toggleTrack,
     })
     corner(toggleKnob, 0, true)
 
     -- ---------- hold buttons (Up / Down) ----------
     local function makeHoldButton(name, x, icon, label)
         local btn = New("Frame", {
-            Name = name, Active = true, BorderSizePixel = 0, Position = UDim2.fromOffset(x, 66),
-            Size = UDim2.fromOffset(86, 24), BackgroundColor3 = Theme.Button, Parent = main,
+            Name = name, Active = true, BorderSizePixel = 0, Position = UDim2.fromOffset(x, 49),
+            Size = UDim2.fromOffset(64, 20), BackgroundColor3 = Theme.Button, Parent = main,
         })
-        corner(btn, 9)
+        corner(btn, 8)
         local ic = New("ImageLabel", {
             Name = "icon", BackgroundTransparency = 1, Image = icon, ImageColor3 = Theme.Text,
-            Position = UDim2.new(0, 9, 0.5, -7), Size = UDim2.fromOffset(14, 14),
+            Position = UDim2.new(0, 7, 0.5, -6), Size = UDim2.fromOffset(12, 12),
             ScaleType = Enum.ScaleType.Fit, Parent = btn,
         })
         local lb = New("TextLabel", {
-            Name = "label", BackgroundTransparency = 1, Position = UDim2.fromOffset(28, 0),
-            Size = UDim2.new(0, 50, 1, 0), Font = Theme.Font, TextSize = 12,
+            Name = "label", BackgroundTransparency = 1, Position = UDim2.fromOffset(21, 0),
+            Size = UDim2.new(0, 38, 1, 0), Font = Theme.Font, TextSize = 11,
             TextColor3 = Theme.Text, TextXAlignment = Enum.TextXAlignment.Left, Text = label, Parent = btn,
         })
         return btn, ic, lb
     end
-    local upBtn, upIcon, upLbl = makeHoldButton("up", 12, "rbxassetid://10709768939", "Up")
-    local downBtn, downIcon, downLbl = makeHoldButton("down", 102, "rbxassetid://10709767827", "Down")
+    local upBtn, upIcon, upLbl = makeHoldButton("up", 8, "rbxassetid://10709768939", "Up")
+    local downBtn, downIcon, downLbl = makeHoldButton("down", 76, "rbxassetid://10709767827", "Down")
 
     -- ---------- theme application ----------
     local function applyTheme()
@@ -7571,7 +7570,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         TweenService:Create(toggleTrack, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
             { BackgroundColor3 = enable and Theme.Accent or Theme.Button }):Play()
         TweenService:Create(toggleKnob, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-            { Position = enable and UDim2.new(0, 28, 0, 2) or UDim2.new(0, 2, 0, 2) }):Play()
+            { Position = enable and UDim2.new(0, 22, 0, 2) or UDim2.new(0, 2, 0, 2) }):Play()
         if enable then
             ensureLoop(true)
             startFlight()
@@ -7603,7 +7602,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
             TweenService:Create(main, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
                 { GroupTransparency = 1 }):Play()
             TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-                { Scale = 0.85 }):Play()
+                { Scale = 0.8 }):Play()
             task.delay(0.19, function() if not visible then screenGui.Enabled = false end end)
         end
     end
