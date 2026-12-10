@@ -239,9 +239,8 @@ mf1:AddCheckbox({ Name = "Invis Fly", Flag = "mv_invisfly" })
 -- FLY no longer pulls a remote script; it shows the built-in, theme-matched fly
 -- window (see the FLY GUI backend at the bottom of this file).
 mf1:AddCheckbox({ Name = "FLY", Flag = "mv_fly" })
--- Void Walk: shows its own HUD (like FLY). Drops an invisible floor under your
--- feet, noclips you, and a vertical slider rides it up or down through the map.
--- (User-facing label is "Airwalk".)
+-- Airwalk: shows its own HUD (like FLY). Drops an invisible floor under your
+-- feet and a vertical slider rides it up or down through the map.
 mf1:AddCheckbox({ Name = "Airwalk", Flag = "mv_void" })
 mf1:AddSlider({ Name = "Invis Slider", Min = 1, Max = 15, Default = 5, Decimals = 1, Flag = "mv_invisfly_speed" })
 mf1:AddSeparator()
@@ -305,6 +304,7 @@ pa1:AddButton({ Name = "Samurai", Callback = function() if TSG.Actions.armorSamu
 pa1:AddButton({ Name = "Juggernaut", Callback = function() if TSG.Actions.armorJuggernaut then TSG.Actions.armorJuggernaut() end end })
 pa1:AddSlider({ Name = "Craft Speed", Min = 1, Max = 20, Default = 3, Flag = "pl_armor_craftspeed" })
 pa1:AddDropdown({ Name = "Sword Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "5", Flag = "pl_armor_slot" })
+pa1:AddDropdown({ Name = "Spear Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "3", Flag = "pl_armor_spearslot" })
 pa1:AddDropdown({ Name = "Armor Piece", Items = { "Helmet", "Chestplate", "Pants", "Sword", "Spear" },
     Default = { Helmet = true, Chestplate = true, Pants = true, Sword = true, Spear = true }, Multi = true, Flag = "pl_armor_piece" })
 
@@ -3938,6 +3938,7 @@ local function TSG_InitArmor(Window, Library, Icons)
     pcall(function() ClientData = require(resolvePath(ReplicatedStorage, "modules", "player", "ClientData")) end)
 
     local function armorSlot() return tonumber(flag("pl_armor_slot")) or 5 end
+    local function spearSlot() return tonumber(flag("pl_armor_spearslot")) or 3 end
     local function craftDelay() return 1 / math.max(0.1, flag("pl_armor_craftspeed") or 3) end
     local function isPiece(name)
         local sel = flag("pl_armor_piece")
@@ -3993,7 +3994,7 @@ local function TSG_InitArmor(Window, Library, Icons)
 
     local function equipSet(mat)
         if isPiece("Sword") then pcall(function() R.EquipHotbar:InvokeServer("inventory", armorSlot(), mat.sword) end) end
-        if isPiece("Spear") then pcall(function() R.EquipHotbar:InvokeServer("inventory", armorSlot(), mat.spear) end) end
+        if isPiece("Spear") then pcall(function() R.EquipHotbar:InvokeServer("inventory", spearSlot(), mat.spear) end) end
         if isPiece("Helmet") then pcall(function() R.EquipClothing:InvokeServer("inventory", 1, mat.helmet) end) end
         if isPiece("Chestplate") then pcall(function() R.EquipClothing:InvokeServer("inventory", 2, mat.chest) end) end
         if isPiece("Pants") then pcall(function() R.EquipClothing:InvokeServer("inventory", 3, mat.pants) end) end
@@ -6689,6 +6690,9 @@ end
 -- Mount speed / fly and Atlantean auto-swap. Ported from the URIEL script's
 -- MOVEMENT (SPEED / SWIM / ADVANCE FLY / SINK / MOUNT AURA / ATLANTEAN SWAP) logic.
 -- ============================================================================
+-- Shared vertical input for the Invis Fly HUD: its Up/Down buttons write here and
+-- the Invis Fly movement loop reads it (alongside Space / LeftShift).
+local TSG_InvisFly = { up = false, down = false }
 local function TSG_InitMovement(Window, Library, Icons)
     local Players           = game:GetService("Players")
     local RunService        = game:GetService("RunService")
@@ -7113,10 +7117,10 @@ local function TSG_InitMovement(Window, Library, Icons)
                 cRoot.CFrame = CFrame.new(cRoot.Position, Vector3.new(lookPosition.X, cRoot.Position.Y, lookPosition.Z))
                 cRoot.Anchored = true
                 cRoot.CFrame = CFrame.new(cRoot.Position + hum.MoveDirection / 10 * speed, Vector3.new(lookPosition.X, cRoot.Position.Y, lookPosition.Z))
-                if UserInputService:IsKeyDown(Enum.KeyCode.Space) then
+                if UserInputService:IsKeyDown(Enum.KeyCode.Space) or TSG_InvisFly.up then
                     cRoot.CFrame = CFrame.new(cRoot.Position + Vector3.new(0, 0.2, 0), Vector3.new(lookPosition.X, cRoot.Position.Y, lookPosition.Z))
                 end
-                if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) then
+                if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or TSG_InvisFly.down then
                     cRoot.CFrame = CFrame.new(cRoot.Position - Vector3.new(0, 0.2, 0), Vector3.new(lookPosition.X, cRoot.Position.Y, lookPosition.Z))
                 end
             end))
@@ -7739,18 +7743,16 @@ do
 end
 
 -- ============================================================================
--- VOID WALK GUI
+-- AIRWALK GUI
 -- The second built-in window, styled exactly like the Fly HUD. Its control is a
 -- VERTICAL fader that sets how high / low the invisible floor under your feet
--- sits. While it is on you are noclipped, so the floor (and you) can ride
--- straight down through the map and out the other side.
+-- sits, so the floor (and you) can ride up or down.
 -- ============================================================================
 local function TSG_InitVoidWalkGui(Window, Library, Icons)
     local Players          = game:GetService("Players")
     local RunService       = game:GetService("RunService")
     local TweenService     = game:GetService("TweenService")
     local UserInputService = game:GetService("UserInputService")
-    local PhysicsService   = game:GetService("PhysicsService")
     local LocalPlayer      = Players.LocalPlayer
     local Theme            = Library.Theme
 
@@ -7758,12 +7760,9 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
     local function element(n) return Window.Elements[n] end
     local function notify(text, title) pcall(function() Window:Notify(text, title) end) end
 
-    local HEIGHT_MIN, HEIGHT_MAX = -260, 260   -- studs the floor can drop / climb
-    local WALK_STUDS   = 22                    -- fallback walk speed (noclip carry mode)
+    local HEIGHT_MIN, HEIGHT_MAX = -100, 260   -- studs the floor can drop / climb
     local FEET_OFFSET  = 3                     -- root centre -> feet
     local FLOOR_SIZE   = Vector3.new(14, 1, 14)
-    local GROUP_FLOOR  = "NeverloseVoidFloor"
-    local GROUP_PLAYER = "NeverloseVoidPlayer"
     local VTRACK_H     = 56
     local KNOB_H       = 10
     local INNER_TOP    = 5
@@ -7789,8 +7788,8 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
     -- ---------- void state ----------
     local vw = {
         on = false, char = nil, humanoid = nil, hrp = nil,
-        floor = nil, conn = nil, useGroups = false,
-        baseY = 0, height = 0, groups = {}, cc = {},
+        floor = nil, conn = nil,
+        baseY = 0, height = 0,
     }
 
     -- ---------- mount the HUD under the executor's GUI ----------
@@ -7961,59 +7960,6 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         updateVSlider()
     end
 
-    -- ---------- noclip: pass through the world, still stand on our floor ----------
-    -- Preferred: collision groups (real noclip; the humanoid then walks the floor
-    -- completely normally). If the executor blocks the PhysicsService group API we
-    -- fall back to stripping CanCollide and carrying the character ourselves.
-    local function ensureGroups()
-        return pcall(function()
-            PhysicsService:RegisterCollisionGroup(GROUP_FLOOR)
-            PhysicsService:RegisterCollisionGroup(GROUP_PLAYER)
-            PhysicsService:CollisionGroupSetCollidable(GROUP_PLAYER, GROUP_FLOOR, true)  -- stand on the void floor
-            PhysicsService:CollisionGroupSetCollidable(GROUP_PLAYER, "Default", false)   -- pass through the world
-        end)
-    end
-    local function applyPlayerGroup()
-        if not (vw.char and vw.char.Parent) then return end
-        for _, d in ipairs(vw.char:GetDescendants()) do
-            if d:IsA("BasePart") then
-                if vw.groups[d] == nil then vw.groups[d] = d.CollisionGroup end
-                if d.CollisionGroup ~= GROUP_PLAYER then
-                    pcall(function() d.CollisionGroup = GROUP_PLAYER end)
-                end
-            end
-        end
-    end
-    local function restorePlayerGroup()
-        for part, g in pairs(vw.groups) do
-            if typeof(part) == "Instance" and part.Parent then
-                pcall(function() part.CollisionGroup = g end)
-            end
-        end
-        vw.groups = {}
-    end
-    local function setNoclipCC(on)
-        if not (vw.char and vw.char.Parent) then return end
-        for _, d in ipairs(vw.char:GetDescendants()) do
-            if d:IsA("BasePart") then
-                if vw.cc[d] == nil then vw.cc[d] = d.CanCollide end
-                if on then
-                    if d.CanCollide then d.CanCollide = false end
-                else
-                    d.CanCollide = vw.cc[d]
-                end
-            end
-        end
-    end
-    local function restoreNoclipCC()
-        for part, c in pairs(vw.cc) do
-            if typeof(part) == "Instance" and part.Parent then
-                pcall(function() part.CanCollide = c end)
-            end
-        end
-        vw.cc = {}
-    end
-
     -- ---------- void movement ----------
     local function refreshChar()
         vw.char = LocalPlayer.Character
@@ -8030,7 +7976,6 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         p.CanTouch = false
         p.CanQuery = false
         p.Transparency = 1
-        if vw.useGroups then pcall(function() p.CollisionGroup = GROUP_FLOOR end) end
         p.Parent = workspace
         vw.floor = p
     end
@@ -8040,21 +7985,10 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         -- never fight the Fly feature: switch it off first
         local flyEl = element("mv_fly")
         if flyEl and flag("mv_fly") then flyEl:Set(false) end
-        vw.useGroups = ensureGroups()
         vw.baseY = vw.hrp.Position.Y
         ensureFloor()
-        if vw.useGroups then
-            applyPlayerGroup()
-            -- if the game refuses the group change, drop to the carry fallback
-            if not (vw.hrp and vw.hrp.CollisionGroup == GROUP_PLAYER) then
-                vw.useGroups = false
-                restorePlayerGroup()
-            end
-        end
     end
     local function stopVoid()
-        if vw.useGroups then restorePlayerGroup() end
-        restoreNoclipCC()
         if vw.floor then pcall(function() vw.floor:Destroy() end); vw.floor = nil end
     end
     local function stepVoid(dt)
@@ -8064,24 +7998,6 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         end
 
         local targetY = vw.baseY + vw.height
-
-        if vw.useGroups then
-            -- preferred mode: real noclip. The humanoid walks the invisible floor
-            -- itself, so movement and animation stay completely normal.
-            applyPlayerGroup()
-        else
-            -- fallback (executor blocked collision groups): strip collision and
-            -- carry the character ourselves so it can still walk and ride the fader.
-            setNoclipCC(true)
-            local md = vw.humanoid.MoveDirection
-            if md.Magnitude > 0.01 then
-                vw.char:TranslateBy(md * WALK_STUDS * dt)
-            end
-            local p = vw.hrp.Position
-            if math.abs(p.Y - targetY) > 0.02 then
-                vw.hrp.CFrame = CFrame.new(p.X, targetY, p.Z) * (vw.hrp.CFrame - p)
-            end
-        end
 
         -- keep the invisible floor just under the feet
         if vw.floor and vw.floor.Parent then
@@ -8222,13 +8138,9 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         vw.char = char
         vw.humanoid = char:WaitForChild("Humanoid", 5)
         vw.hrp = char:WaitForChild("HumanoidRootPart", 5)
-        vw.groups = {}
-        vw.cc = {}
         if vw.on then startVoid() end
         if vw.humanoid then
             vw.humanoid.Died:Connect(function()
-                restorePlayerGroup()
-                restoreNoclipCC()
                 if vw.on then setVoidState(false) end
             end)
         end
@@ -8270,6 +8182,333 @@ end
 do
     local ok, err = pcall(TSG_InitVoidWalkGui, Window, Library, Icons)
     if not ok then warn("[Neverlose] Void Walk GUI init failed: " .. tostring(err)) end
+end
+
+-- ============================================================================
+-- INVIS FLY GUI
+-- Third built-in window, styled exactly like the Fly / Airwalk HUDs. It is a
+-- small control panel for the Invis Fly feature: a master switch plus Up / Down
+-- hold-buttons that raise and lower the invisible fly character (they work
+-- alongside the Space / LeftShift keys).
+-- ============================================================================
+local function TSG_InitInvisFlyGui(Window, Library, Icons)
+    local Players          = game:GetService("Players")
+    local TweenService     = game:GetService("TweenService")
+    local UserInputService = game:GetService("UserInputService")
+    local LocalPlayer      = Players.LocalPlayer
+    local Theme            = Library.Theme
+
+    local function flag(n) return Library.Flags[n] end
+    local function element(n) return Window.Elements[n] end
+    local function notify(text, title) pcall(function() Window:Notify(text, title) end) end
+
+    local function New(class, props, children)
+        local o = Instance.new(class)
+        for k, v in pairs(props or {}) do
+            if k == "Font" and typeof(v) == "Font" then o.FontFace = v
+            elseif k ~= "Parent" then o[k] = v end
+        end
+        for _, c in ipairs(children or {}) do c.Parent = o end
+        if props and props.Parent then o.Parent = props.Parent end
+        return o
+    end
+    local function corner(o, r, round)
+        local c = Instance.new("UICorner")
+        c.CornerRadius = round and UDim.new(1, 0) or UDim.new(0, r)
+        c.Parent = o
+        return c
+    end
+
+    -- ---------- mount the HUD under the executor's GUI ----------
+    local function guiParent()
+        local ok, hui = pcall(function() return gethui and gethui() end)
+        if ok and hui then return hui end
+        local ok2, core = pcall(function() return game:GetService("CoreGui") end)
+        if ok2 and core then
+            local can = pcall(function() local f = Instance.new("Folder"); f.Parent = core; f:Destroy() end)
+            if can then return core end
+        end
+        return LocalPlayer:WaitForChild("PlayerGui")
+    end
+
+    local screenGui = New("ScreenGui", {
+        Name = "NeverloseInvisFly", IgnoreGuiInset = true, ResetOnSpawn = false,
+        DisplayOrder = 9999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = false,
+    })
+    if not pcall(function() screenGui.Parent = guiParent() end) then
+        screenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+    end
+
+    -- ---------- window chrome ----------
+    local main = New("CanvasGroup", {
+        Name = "main", Active = true, BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.5, 0),
+        Size = UDim2.fromOffset(168, 100),
+        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.04,
+        GroupTransparency = 1, Parent = screenGui,
+    })
+    corner(main, 10)
+    local scale = New("UIScale", { Scale = 0.8, Parent = main })
+    local mainStroke = New("UIStroke", {
+        Color = Theme.Accent, Thickness = 1.25, Transparency = 0.4,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = main,
+    })
+    local pulse = TweenService:Create(mainStroke,
+        TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+        { Transparency = 0.8 })
+    pulse:Pause()
+
+    local topBar = New("Frame", {
+        Size = UDim2.new(1, -20, 0, 3), Position = UDim2.fromOffset(10, 6),
+        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = main,
+    })
+    corner(topBar, 2)
+    local topGrad = New("UIGradient", {
+        Offset = Vector2.new(-1, 0),
+        Color = ColorSequence.new(Theme.Accent),
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.65),
+            NumberSequenceKeypoint.new(0.5, 0),
+            NumberSequenceKeypoint.new(1, 0.65),
+        }),
+        Parent = topBar,
+    })
+
+    local statusDot = New("Frame", {
+        Name = "dot", BorderSizePixel = 0, Position = UDim2.fromOffset(10, 15),
+        Size = UDim2.fromOffset(7, 7), BackgroundColor3 = Theme.TextDisabled, Parent = main,
+    })
+    corner(statusDot, 0, true)
+
+    local title = New("TextLabel", {
+        Name = "title", BackgroundTransparency = 1, Position = UDim2.fromOffset(21, 9),
+        Size = UDim2.new(0, 110, 0, 15), Font = Theme.FontBold, TextSize = 12,
+        TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "INVIS FLY", Parent = main,
+    })
+
+    local closeBtn = New("Frame", {
+        Name = "closebtn", Active = true, BorderSizePixel = 0,
+        Position = UDim2.fromOffset(140, 9), Size = UDim2.fromOffset(18, 18),
+        BackgroundColor3 = Theme.Button, Parent = main,
+    })
+    corner(closeBtn, 6)
+    local closeLbl = New("TextLabel", {
+        Name = "label", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+        Font = Theme.Font, TextSize = 11, TextColor3 = Theme.Text, Text = "✕", Parent = closeBtn,
+    })
+
+    -- ---------- master switch ----------
+    local toggleTrack = New("Frame", {
+        Name = "toggle", Active = true, BorderSizePixel = 0, Position = UDim2.fromOffset(14, 34),
+        Size = UDim2.fromOffset(38, 19), BackgroundColor3 = Theme.Button, Parent = main,
+    })
+    corner(toggleTrack, 0, true)
+    local toggleKnob = New("Frame", {
+        Name = "knob", BorderSizePixel = 0, Position = UDim2.new(0, 2, 0, 2),
+        Size = UDim2.fromOffset(15, 15), BackgroundColor3 = Theme.Text, Parent = toggleTrack,
+    })
+    corner(toggleKnob, 0, true)
+
+    local stateTxt = New("TextLabel", {
+        Name = "state", BackgroundTransparency = 1, Position = UDim2.fromOffset(14, 58),
+        Size = UDim2.new(0, 44, 0, 12), Font = Theme.Font, TextSize = 10,
+        TextColor3 = Theme.TextDisabled, TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "OFF", Parent = main,
+    })
+
+    -- ---------- up / down hold-buttons ----------
+    local function makeHoldButton(nm, x, y, text)
+        local btn = New("TextButton", {
+            Name = nm, Active = true, BorderSizePixel = 0, AutoButtonColor = false,
+            Position = UDim2.fromOffset(x, y), Size = UDim2.fromOffset(60, 24),
+            BackgroundColor3 = Theme.Button, Text = text, Font = Theme.FontBold,
+            TextSize = 12, TextColor3 = Theme.Text, Parent = main,
+        })
+        corner(btn, 6)
+        return btn
+    end
+    local upBtn = makeHoldButton("upbtn", 94, 30, "UP")
+    local downBtn = makeHoldButton("downbtn", 94, 60, "DOWN")
+
+    -- ---------- theme application ----------
+    local function applyTheme()
+        local A = Theme.Accent
+        local on = flag("mv_invisfly") and true or false
+        main.BackgroundColor3 = Theme.WindowBg
+        mainStroke.Color = A
+        title.TextColor3 = A
+        topBar.BackgroundColor3 = A
+        topGrad.Color = ColorSequence.new(A)
+        statusDot.BackgroundColor3 = on and A or Theme.TextDisabled
+        closeBtn.BackgroundColor3 = Theme.Button
+        closeLbl.TextColor3 = Theme.Text
+        toggleTrack.BackgroundColor3 = on and A or Theme.Button
+        toggleKnob.BackgroundColor3 = Theme.Text
+        stateTxt.TextColor3 = on and A or Theme.TextDisabled
+        upBtn.BackgroundColor3 = Theme.Button
+        upBtn.TextColor3 = Theme.Text
+        downBtn.BackgroundColor3 = Theme.Button
+        downBtn.TextColor3 = Theme.Text
+    end
+
+    -- ---------- state visuals ----------
+    local function refreshState()
+        local on = flag("mv_invisfly") and true or false
+        TweenService:Create(statusDot, TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+            { BackgroundColor3 = on and Theme.Accent or Theme.TextDisabled }):Play()
+        TweenService:Create(toggleTrack, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+            { BackgroundColor3 = on and Theme.Accent or Theme.Button }):Play()
+        TweenService:Create(toggleKnob, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+            { Position = on and UDim2.new(0, 21, 0, 2) or UDim2.new(0, 2, 0, 2) }):Play()
+        stateTxt.Text = on and "ON" or "OFF"
+        TweenService:Create(stateTxt, TweenInfo.new(0.25),
+            { TextColor3 = on and Theme.Accent or Theme.TextDisabled }):Play()
+        if not on then
+            TSG_InvisFly.up = false
+            TSG_InvisFly.down = false
+        end
+    end
+
+    local visible = false
+    local setVisible
+    setVisible = function(v)
+        v = v and true or false
+        visible = v
+        if v then
+            applyTheme()
+            refreshState()
+            screenGui.Enabled = true
+            pulse:Play()
+            TweenService:Create(main, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+                { GroupTransparency = 0 }):Play()
+            TweenService:Create(scale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+                { Scale = 1 }):Play()
+        else
+            TSG_InvisFly.up = false
+            TSG_InvisFly.down = false
+            pulse:Pause()
+            TweenService:Create(main, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+                { GroupTransparency = 1 }):Play()
+            TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+                { Scale = 0.8 }):Play()
+            task.delay(0.19, function() if not visible then screenGui.Enabled = false end end)
+        end
+    end
+
+    -- ---------- input ----------
+    closeBtn.MouseEnter:Connect(function()
+        TweenService:Create(closeBtn, TweenInfo.new(0.15), { BackgroundColor3 = Theme.ButtonHovered }):Play()
+    end)
+    closeBtn.MouseLeave:Connect(function()
+        TweenService:Create(closeBtn, TweenInfo.new(0.2), { BackgroundColor3 = Theme.Button }):Play()
+    end)
+    closeBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            local el = element("mv_invisfly")
+            if el then el:Set(false) end
+            setVisible(false)
+        end
+    end)
+
+    toggleTrack.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            local el = element("mv_invisfly")
+            if el then el:Set(not (flag("mv_invisfly") and true or false)) end
+            refreshState()
+        end
+    end)
+
+    local function hookHold(btn, key)
+        btn.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                TSG_InvisFly[key] = true
+                TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = Theme.ButtonActive }):Play()
+            end
+        end)
+        btn.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                TSG_InvisFly[key] = false
+                TweenService:Create(btn, TweenInfo.new(0.18), { BackgroundColor3 = Theme.Button }):Play()
+            end
+        end)
+        btn.MouseEnter:Connect(function()
+            if not TSG_InvisFly[key] then
+                TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = Theme.ButtonHovered }):Play()
+            end
+        end)
+        btn.MouseLeave:Connect(function()
+            if not TSG_InvisFly[key] then
+                TweenService:Create(btn, TweenInfo.new(0.18), { BackgroundColor3 = Theme.Button }):Play()
+            end
+        end)
+    end
+    hookHold(upBtn, "up")
+    hookHold(downBtn, "down")
+
+    -- window drag (slider / toggle / buttons / close are excluded)
+    local dragging, dragStart, frameStart = false, nil, nil
+    local function over(gobj, pos)
+        local p, s = gobj.AbsolutePosition, gobj.AbsoluteSize
+        return pos.X >= p.X and pos.X <= p.X + s.X and pos.Y >= p.Y and pos.Y <= p.Y + s.Y
+    end
+    main.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            local pos = input.Position
+            if over(toggleTrack, pos) or over(upBtn, pos) or over(downBtn, pos) or over(closeBtn, pos) then return end
+            dragging = true
+            dragStart = pos
+            frameStart = main.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local d = input.Position - dragStart
+            main.Position = UDim2.new(frameStart.X.Scale, frameStart.X.Offset + d.X, frameStart.Y.Scale, frameStart.Y.Offset + d.Y)
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    -- ---------- show / hide with the mv_invisfly flag (+ live theme sync) ----------
+    local lastOn = false
+    local lastAccent = Theme.Accent
+    local acc = 0
+    TSG_Loop.connect(function(dt)
+        acc += dt or 0
+        if acc < 0.1 then return end
+        acc = 0
+        local cur = flag("mv_invisfly") and true or false
+        if cur ~= lastOn then
+            lastOn = cur
+            setVisible(cur)
+        end
+        if Theme.Accent ~= lastAccent then
+            lastAccent = Theme.Accent
+            applyTheme()
+            refreshState()
+        end
+    end)
+
+    applyTheme()
+    refreshState()
+    -- Sweep the top bar's highlight back and forth forever.
+    task.spawn(function()
+        while screenGui and screenGui.Parent do
+            topGrad.Offset = Vector2.new(-1, 0)
+            TweenService:Create(topGrad, TweenInfo.new(1.8, Enum.EasingStyle.Linear), { Offset = Vector2.new(1, 0) }):Play()
+            task.wait(1.8)
+        end
+    end)
+    notify("Invis Fly window ready", "Invis Fly")
+end
+
+do
+    local ok, err = pcall(TSG_InitInvisFlyGui, Window, Library, Icons)
+    if not ok then warn("[Neverlose] Invis Fly GUI init failed: " .. tostring(err)) end
 end
 
 return Library
