@@ -241,7 +241,8 @@ mf1:AddCheckbox({ Name = "Invis Fly", Flag = "mv_invisfly" })
 mf1:AddCheckbox({ Name = "FLY", Flag = "mv_fly" })
 -- Void Walk: shows its own HUD (like FLY). Drops an invisible floor under your
 -- feet, noclips you, and a vertical slider rides it up or down through the map.
-mf1:AddCheckbox({ Name = "Void Walk", Flag = "mv_void" })
+-- (User-facing label is "Airwalk".)
+mf1:AddCheckbox({ Name = "Airwalk", Flag = "mv_void" })
 mf1:AddSlider({ Name = "Invis Slider", Min = 1, Max = 15, Default = 5, Decimals = 1, Flag = "mv_invisfly_speed" })
 mf1:AddSeparator()
 mf1:AddColorPicker({ Name = "Highlight Fill Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_fill" })
@@ -304,8 +305,8 @@ pa1:AddButton({ Name = "Samurai", Callback = function() if TSG.Actions.armorSamu
 pa1:AddButton({ Name = "Juggernaut", Callback = function() if TSG.Actions.armorJuggernaut then TSG.Actions.armorJuggernaut() end end })
 pa1:AddSlider({ Name = "Craft Speed", Min = 1, Max = 20, Default = 3, Flag = "pl_armor_craftspeed" })
 pa1:AddDropdown({ Name = "Sword Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "5", Flag = "pl_armor_slot" })
-pa1:AddDropdown({ Name = "Armor Piece", Items = { "Helmet", "Chestplate", "Pants", "Sword" },
-    Default = { Helmet = true, Chestplate = true, Pants = true, Sword = true }, Multi = true, Flag = "pl_armor_piece" })
+pa1:AddDropdown({ Name = "Armor Piece", Items = { "Helmet", "Chestplate", "Pants", "Sword", "Spear" },
+    Default = { Helmet = true, Chestplate = true, Pants = true, Sword = true, Spear = true }, Multi = true, Flag = "pl_armor_piece" })
 
 local pa2 = PArmor:AddGroup("Config", Icons.feather, "Right", 175)
 pa2:AddCheckbox({ Name = "Equip Only Mode", Flag = "pl_armor_equiponly" })
@@ -3978,13 +3979,13 @@ local function TSG_InitArmor(Window, Library, Icons)
     -- name (e.g. Samurai's forge is the "Asian Forge"), so a plain substring
     -- match on the material key would never locate it.
     local MATERIALS = {
-        Bluesteel  = { name = "Bluesteel",  furnace = 199, sword = 197, helmet = 202, chest = 200, pants = 201,
+        Bluesteel  = { name = "Bluesteel",  furnace = 199, sword = 197, helmet = 202, chest = 200, pants = 201, spear = 446,
             matcher = function(c) return c.Name:lower():find("bluesteel", 1, true) ~= nil end },
         Atlantean  = { name = "Atlantean",  furnace = 362, sword = 357, helmet = 354, chest = 355, pants = 356,
             matcher = function(c) return c.Name:lower():find("atlantean", 1, true) ~= nil end },
-        Darksteel  = { name = "Darksteel",  furnace = 269, sword = 267, helmet = 262, chest = 261, pants = 260,
+        Darksteel  = { name = "Darksteel",  furnace = 269, sword = 267, helmet = 262, chest = 261, pants = 260, spear = 447,
             matcher = function(c) return c.Name == "Darksteel Forge" end },
-        Samurai    = { name = "Samurai",    furnace = 423, sword = 406, helmet = 404, chest = 403, pants = 402,
+        Samurai    = { name = "Samurai",    furnace = 423, sword = 406, helmet = 404, chest = 403, pants = 402, spear = 448,
             matcher = function(c) return c.Name == "Asian Forge" end },
         Juggernaut = { name = "Juggernaut", furnace = 540, sword = 545, helmet = 541, chest = 542, pants = 543,
             matcher = function(c) local n = c.Name:lower(); return n:find("vicanite", 1, true) ~= nil or n:find("juggernaut", 1, true) ~= nil end },
@@ -3992,6 +3993,7 @@ local function TSG_InitArmor(Window, Library, Icons)
 
     local function equipSet(mat)
         if isPiece("Sword") then pcall(function() R.EquipHotbar:InvokeServer("inventory", armorSlot(), mat.sword) end) end
+        if isPiece("Spear") then pcall(function() R.EquipHotbar:InvokeServer("inventory", armorSlot(), mat.spear) end) end
         if isPiece("Helmet") then pcall(function() R.EquipClothing:InvokeServer("inventory", 1, mat.helmet) end) end
         if isPiece("Chestplate") then pcall(function() R.EquipClothing:InvokeServer("inventory", 2, mat.chest) end) end
         if isPiece("Pants") then pcall(function() R.EquipClothing:InvokeServer("inventory", 3, mat.pants) end) end
@@ -4026,9 +4028,9 @@ local function TSG_InitArmor(Window, Library, Icons)
         end
 
         if furnace then
-            local items = { { mat.sword, "Sword" }, { mat.helmet, "Helmet" }, { mat.chest, "Chestplate" }, { mat.pants, "Pants" } }
+            local items = { { mat.sword, "Sword" }, { mat.spear, "Spear" }, { mat.helmet, "Helmet" }, { mat.chest, "Chestplate" }, { mat.pants, "Pants" } }
             for _, it in ipairs(items) do
-                if isPiece(it[2]) then pcall(function() R.Craft:InvokeServer(it[1], furnace, 1, 0) end) end
+                if it[1] and isPiece(it[2]) then pcall(function() R.Craft:InvokeServer(it[1], furnace, 1, 0) end) end
             end
             task.wait(craftDelay())
             if not flag("pl_armor_craftonly") then equipSet(mat) end
@@ -7751,7 +7753,6 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
     local PhysicsService   = game:GetService("PhysicsService")
     local LocalPlayer      = Players.LocalPlayer
     local Theme            = Library.Theme
-    local Terrain          = workspace.Terrain
 
     local function flag(n) return Library.Flags[n] end
     local function element(n) return Window.Elements[n] end
@@ -7763,8 +7764,6 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
     local FLOOR_SIZE   = Vector3.new(14, 1, 14)
     local GROUP_FLOOR  = "NeverloseVoidFloor"
     local GROUP_PLAYER = "NeverloseVoidPlayer"
-    local WATER_RADIUS = 64                    -- how far around you the water is wiped
-    local WATER_EVERY  = 1.25                  -- seconds between water wipes
     local VTRACK_H     = 56
     local KNOB_H       = 10
     local INNER_TOP    = 5
@@ -7791,7 +7790,7 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
     local vw = {
         on = false, char = nil, humanoid = nil, hrp = nil,
         floor = nil, conn = nil, useGroups = false,
-        baseY = 0, height = 0, groups = {}, cc = {}, waterAcc = 0,
+        baseY = 0, height = 0, groups = {}, cc = {},
     }
 
     -- ---------- mount the HUD under the executor's GUI ----------
@@ -7859,7 +7858,7 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         Name = "title", BackgroundTransparency = 1, Position = UDim2.fromOffset(21, 9),
         Size = UDim2.new(0, 110, 0, 15), Font = Theme.FontBold, TextSize = 12,
         TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Left,
-        Text = "VOID WALK", Parent = main,
+        Text = "AIRWALK", Parent = main,
     })
 
     local closeBtn = New("Frame", {
@@ -8015,20 +8014,6 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         vw.cc = {}
     end
 
-    -- ---------- delete the water around the player ----------
-    local function wipeWater()
-        if not (vw.hrp and vw.hrp.Parent) then return end
-        local pos = vw.hrp.Position
-        local r = WATER_RADIUS
-        local region = Region3.new(
-            Vector3.new(pos.X - r, pos.Y - r, pos.Z - r),
-            Vector3.new(pos.X + r, pos.Y + r, pos.Z + r)
-        )
-        pcall(function()
-            Terrain:ReplaceMaterial(region, 4, Enum.Material.Water, Enum.Material.Air)
-        end)
-    end
-
     -- ---------- void movement ----------
     local function refreshChar()
         vw.char = LocalPlayer.Character
@@ -8057,7 +8042,6 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         if flyEl and flag("mv_fly") then flyEl:Set(false) end
         vw.useGroups = ensureGroups()
         vw.baseY = vw.hrp.Position.Y
-        vw.waterAcc = WATER_EVERY
         ensureFloor()
         if vw.useGroups then
             applyPlayerGroup()
@@ -8067,7 +8051,6 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
                 restorePlayerGroup()
             end
         end
-        wipeWater()
     end
     local function stopVoid()
         if vw.useGroups then restorePlayerGroup() end
@@ -8104,13 +8087,6 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         if vw.floor and vw.floor.Parent then
             vw.floor.CFrame = CFrame.new(vw.hrp.Position.X, targetY - FEET_OFFSET, vw.hrp.Position.Z)
         end
-
-        -- wipe the water around the player on a throttle
-        vw.waterAcc += dt
-        if vw.waterAcc >= WATER_EVERY then
-            vw.waterAcc = 0
-            wipeWater()
-        end
     end
     local function ensureLoop(on)
         if on then
@@ -8139,11 +8115,11 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         if enable then
             ensureLoop(true)
             startVoid()
-            if changed then notify("Void Walk enabled", "Void Walk") end
+            if changed then notify("Airwalk enabled", "Airwalk") end
         else
             stopVoid()
             ensureLoop(false)
-            if changed then notify("Void Walk disabled", "Void Walk") end
+            if changed then notify("Airwalk disabled", "Airwalk") end
         end
     end
 
@@ -8288,7 +8264,7 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
             task.wait(1.8)
         end
     end)
-    notify("Void Walk window ready", "Void Walk")
+    notify("Airwalk window ready", "Airwalk")
 end
 
 do
