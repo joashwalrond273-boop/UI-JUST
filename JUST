@@ -242,7 +242,6 @@ mf1:AddCheckbox({ Name = "FLY", Flag = "mv_fly" })
 -- Airwalk: shows its own HUD (like FLY). Drops an invisible floor under your
 -- feet and a vertical slider rides it up or down through the map.
 mf1:AddCheckbox({ Name = "Airwalk", Flag = "mv_void" })
-mf1:AddSlider({ Name = "Invis Slider", Min = 1, Max = 15, Default = 5, Decimals = 1, Flag = "mv_invisfly_speed" })
 mf1:AddSeparator()
 mf1:AddColorPicker({ Name = "Highlight Fill Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_fill" })
 mf1:AddColorPicker({ Name = "Highlight Outline Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_outline" })
@@ -7113,7 +7112,7 @@ local function TSG_InitMovement(Window, Library, Icons)
 
                 local cRoot = c.HumanoidRootPart
                 local lookPosition = cam.CFrame.Position + cam.CFrame.LookVector * 9999
-                local speed = flag("mv_invisfly_speed") or 5
+                local speed = 1.5
                 cRoot.CFrame = CFrame.new(cRoot.Position, Vector3.new(lookPosition.X, cRoot.Position.Y, lookPosition.Z))
                 cRoot.Anchored = true
                 cRoot.CFrame = CFrame.new(cRoot.Position + hum.MoveDirection / 10 * speed, Vector3.new(lookPosition.X, cRoot.Position.Y, lookPosition.Z))
@@ -7760,7 +7759,7 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
     local function element(n) return Window.Elements[n] end
     local function notify(text, title) pcall(function() Window:Notify(text, title) end) end
 
-    local HEIGHT_MIN, HEIGHT_MAX = -100, 260   -- studs the floor can drop / climb
+    local HEIGHT_MIN, HEIGHT_MAX = 0, 260   -- studs the floor can climb (up only)
     local FEET_OFFSET  = 3                     -- root centre -> feet
     local FLOOR_SIZE   = Vector3.new(14, 1, 14)
     local VTRACK_H     = 56
@@ -7950,7 +7949,7 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         local span = INNER_BOT - INNER_TOP
         vFill.Size = UDim2.new(1, -8, 0, math.max(2, f * span))
         vKnob.Position = UDim2.new(0.5, 0, 0, INNER_BOT - f * span)
-        heightVal.Text = string.format("%+d", math.floor(vw.height + 0.5))
+        heightVal.Text = string.format("%d", math.floor(vw.height + 0.5))
     end
     local function sliderFromMouse(mouseY)
         local tpos = vTrack.AbsolutePosition
@@ -7999,6 +7998,16 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
 
         local targetY = vw.baseY + vw.height
 
+        -- Ride the invisible floor: while below the target height, lift yourself up
+        -- onto it (preserving facing). Only ever upward, so normal walking and
+        -- gravity are untouched -- you can never be pushed below where you started.
+        if vw.height > 0.05 then
+            local p = vw.hrp.Position
+            if p.Y < targetY - 0.05 then
+                vw.hrp.CFrame += Vector3.new(0, targetY - p.Y, 0)
+            end
+        end
+
         -- keep the invisible floor just under the feet
         if vw.floor and vw.floor.Parent then
             vw.floor.CFrame = CFrame.new(vw.hrp.Position.X, targetY - FEET_OFFSET, vw.hrp.Position.Z)
@@ -8046,6 +8055,9 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         v = v and true or false
         visible = v
         if v then
+            -- Enabling the Airwalk checkbox switches the feature on right away, so
+            -- it works without having to also click the toggle inside the window.
+            setVoidState(true)
             applyTheme()
             screenGui.Enabled = true
             pulse:Play()
