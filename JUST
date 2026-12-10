@@ -7748,15 +7748,22 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
     local RunService       = game:GetService("RunService")
     local TweenService     = game:GetService("TweenService")
     local UserInputService = game:GetService("UserInputService")
+    local PhysicsService   = game:GetService("PhysicsService")
     local LocalPlayer      = Players.LocalPlayer
     local Theme            = Library.Theme
+    local Terrain          = workspace.Terrain
 
     local function flag(n) return Library.Flags[n] end
     local function element(n) return Window.Elements[n] end
     local function notify(text, title) pcall(function() Window:Notify(text, title) end) end
 
     local HEIGHT_MIN, HEIGHT_MAX = -260, 260   -- studs the floor can drop / climb
-    local WALK_STUDS   = 22                    -- horizontal speed while riding the void
+    local FEET_OFFSET  = 3                     -- root centre -> feet
+    local FLOOR_SIZE   = Vector3.new(14, 1, 14)
+    local GROUP_FLOOR  = "NeverloseVoidFloor"
+    local GROUP_PLAYER = "NeverloseVoidPlayer"
+    local WATER_RADIUS = 64                    -- how far around you the water is wiped
+    local WATER_EVERY  = 1.25                  -- seconds between water wipes
     local VTRACK_H     = 56
     local KNOB_H       = 10
     local INNER_TOP    = 5
@@ -7782,8 +7789,8 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
     -- ---------- void state ----------
     local vw = {
         on = false, char = nil, humanoid = nil, hrp = nil,
-        bv = nil, floor = nil, conn = nil,
-        baseY = 0, height = 0, touched = {},
+        floor = nil, conn = nil,
+        baseY = 0, height = 0, groups = {}, waterAcc = 0,
     }
 
     -- ---------- mount the HUD under the executor's GUI ----------
@@ -7954,35 +7961,69 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         updateVSlider()
     end
 
+    -- ---------- collision groups: noclip through the world, but stand on the floor ----------
+    local function ensureGroups()
+        for _, name in ipairs({ GROUP_FLOOR, GROUP_PLAYER }) do
+            pcall(function() PhysicsService:RegisterCollisionGroup(name) end)
+        end
+        pcall(function()
+            PhysicsService:CollisionGroupSetCollidable(GROUP_PLAYER, GROUP_FLOOR, true)  -- stand on the void floor
+            PhysicsService:CollisionGroupSetCollidable(GROUP_PLAYER, "Default", false)   -- pass through the world
+        end)
+    end
+    local function applyPlayerGroup()
+        if not (vw.char and vw.char.Parent) then return end
+        for _, d in ipairs(vw.char:GetDescendants()) do
+            if d:IsA("BasePart") then
+                if vw.groups[d] == nil then vw.groups[d] = d.CollisionGroup end
+                if d.CollisionGroup ~= GROUP_PLAYER then
+                    pcall(function() d.CollisionGroup = GROUP_PLAYER end)
+                end
+            end
+        end
+    end
+    local function restorePlayerGroup()
+        for part, g in pairs(vw.groups) do
+            if typeof(part) == "Instance" and part.Parent then
+                pcall(function() part.CollisionGroup = g end)
+            end
+        end
+        vw.groups = {}
+    end
+
+    -- ---------- delete the water around the player ----------
+    local function wipeWater()
+        if not (vw.hrp and vw.hrp.Parent) then return end
+        local pos = vw.hrp.Position
+        local r = WATER_RADIUS
+        local region = Region3.new(
+            Vector3.new(pos.X - r, pos.Y - r, pos.Z - r),
+            Vector3.new(pos.X + r, pos.Y + r, pos.Z + r)
+        )
+        pcall(function()
+            Terrain:ReplaceMaterial(region, 4, Enum.Material.Water, Enum.Material.Air)
+        end)
+    end
+
     -- ---------- void movement ----------
     local function refreshChar()
         vw.char = LocalPlayer.Character
         vw.humanoid = vw.char and vw.char:FindFirstChildOfClass("Humanoid") or nil
         vw.hrp = vw.char and vw.char:FindFirstChild("HumanoidRootPart") or nil
     end
-    local function clearMovers()
-        if vw.bv then pcall(function() vw.bv:Destroy() end); vw.bv = nil end
-    end
     local function ensureFloor()
         if vw.floor and vw.floor.Parent then return end
         local p = Instance.new("Part")
         p.Name = "NeverloseVoidFloor"
-        p.Size = Vector3.new(10, 1, 10)
+        p.Size = FLOOR_SIZE
         p.Anchored = true
         p.CanCollide = true
         p.CanTouch = false
         p.CanQuery = false
         p.Transparency = 1
+        p.CollisionGroup = GROUP_FLOOR
         p.Parent = workspace
         vw.floor = p
-    end
-    local function releaseNoclip()
-        for part, orig in pairs(vw.touched) do
-            if typeof(part) == "Instance" and part.Parent then
-                pcall(function() part.CanCollide = orig end)
-            end
-        end
-        vw.touched = {}
     end
     local function startVoid()
         refreshChar()
@@ -7990,30 +8031,16 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         -- never fight the Fly feature: switch it off first
         local flyEl = element("mv_fly")
         if flyEl and flag("mv_fly") then flyEl:Set(false) end
+        ensureGroups()
         vw.baseY = vw.hrp.Position.Y
+        vw.waterAcc = WATER_EVERY
         ensureFloor()
-        clearMovers()
-        pcall(function()
-            vw.humanoid.PlatformStand = true
-            vw.humanoid:ChangeState(Enum.HumanoidStateType.Physics)
-        end)
-        local bv = Instance.new("BodyVelocity")
-        bv.Name = "NeverloseVoidVelocity"
-        bv.MaxForce = Vector3.new(0, 9e9, 0)
-        bv.Velocity = Vector3.zero
-        bv.Parent = vw.hrp
-        vw.bv = bv
+        applyPlayerGroup()
+        wipeWater()
     end
     local function stopVoid()
-        clearMovers()
+        restorePlayerGroup()
         if vw.floor then pcall(function() vw.floor:Destroy() end); vw.floor = nil end
-        releaseNoclip()
-        if vw.humanoid and vw.humanoid.Parent then
-            pcall(function()
-                vw.humanoid.PlatformStand = false
-                vw.humanoid:ChangeState(Enum.HumanoidStateType.Running)
-            end)
-        end
     end
     local function stepVoid(dt)
         if not (vw.char and vw.char.Parent and vw.humanoid and vw.humanoid.Parent and vw.hrp and vw.hrp.Parent) then
@@ -8021,45 +8048,21 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
             if not (vw.humanoid and vw.hrp) then return end
         end
 
-        -- noclip: remember the original collision, then strip it
-        for _, d in ipairs(vw.char:GetDescendants()) do
-            if d:IsA("BasePart") then
-                if vw.touched[d] == nil then vw.touched[d] = d.CanCollide end
-                if d.CanCollide then d.CanCollide = false end
-            end
-        end
+        -- keep the character noclipping through the world but standing on our floor
+        applyPlayerGroup()
 
+        -- keep the invisible floor just under the feet; the humanoid walks it
+        -- normally, and the fader rides the floor up or down through the map.
         local targetY = vw.baseY + vw.height
-
-        -- horizontal walk (camera-relative, flat)
-        local fwd, side = 0, 0
-        if not UserInputService:GetFocusedTextBox() then
-            if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then fwd += 1 end
-            if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then fwd -= 1 end
-            if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then side += 1 end
-            if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then side -= 1 end
-        end
-        local camCF = workspace.CurrentCamera.CFrame
-        local flatLook = Vector3.new(camCF.LookVector.X, 0, camCF.LookVector.Z)
-        flatLook = flatLook.Magnitude > 0.001 and flatLook.Unit or vw.hrp.CFrame.LookVector
-        local flatRight = Vector3.new(camCF.RightVector.X, 0, camCF.RightVector.Z)
-        flatRight = flatRight.Magnitude > 0.001 and flatRight.Unit or vw.hrp.CFrame.RightVector
-        local moveDir = Vector3.zero
-        if fwd ~= 0 then moveDir += flatLook * fwd end
-        if side ~= 0 then moveDir += flatRight * side end
-        if moveDir.Magnitude > 0.01 then
-            vw.char:TranslateBy(moveDir.Unit * WALK_STUDS * dt)
-        end
-
-        -- ride the floor: hold the root at the fader height
-        if vw.bv and vw.bv.Parent then
-            local dy = targetY - vw.hrp.Position.Y
-            vw.bv.Velocity = Vector3.new(0, math.clamp(dy * 8, -400, 400), 0)
-        end
-
-        -- keep the invisible floor just under the feet
         if vw.floor and vw.floor.Parent then
-            vw.floor.CFrame = CFrame.new(vw.hrp.Position.X, targetY - 3, vw.hrp.Position.Z)
+            vw.floor.CFrame = CFrame.new(vw.hrp.Position.X, targetY - FEET_OFFSET, vw.hrp.Position.Z)
+        end
+
+        -- wipe the water around the player on a throttle
+        vw.waterAcc += dt
+        if vw.waterAcc >= WATER_EVERY then
+            vw.waterAcc = 0
+            wipeWater()
         end
     end
     local function ensureLoop(on)
@@ -8196,11 +8199,11 @@ local function TSG_InitVoidWalkGui(Window, Library, Icons)
         vw.char = char
         vw.humanoid = char:WaitForChild("Humanoid", 5)
         vw.hrp = char:WaitForChild("HumanoidRootPart", 5)
-        vw.touched = {}
+        vw.groups = {}
         if vw.on then startVoid() end
         if vw.humanoid then
             vw.humanoid.Died:Connect(function()
-                clearMovers()
+                restorePlayerGroup()
                 if vw.on then setVoidState(false) end
             end)
         end
