@@ -204,6 +204,7 @@ msc1:AddCheckbox({ Name = "Hit Sounds", Flag = "mn_misc_hitsound" })
 -- The URIEL source fills this list from the game's GameSounds/UISounds folders.
 msc1:AddDropdown({ Name = "Hit Sound", Items = { "None" }, Default = "None", Flag = "mn_misc_hitsound_sel" })
 msc1:AddButton({ Name = "Redeem Codes", Callback = function() if TSG.Actions.redeemCodes then TSG.Actions.redeemCodes() end end })
+msc1:AddSeparator()
 
 -- ---------- EMOTES ----------
 -- Copied from ReplicatedStorage.game.EmoteAnimations (name -> animation id).
@@ -246,8 +247,7 @@ for i = 1, #EMOTE_ANIMS do emoteNames[i] = EMOTE_ANIMS[i][1] end
 msc1:AddDropdown({ Name = "Emote", Items = emoteNames, Default = "Wave", Flag = "mn_emote_sel" })
 msc1:AddButton({ Name = "Play Emote", Callback = function() if TSG.Actions.playEmote then TSG.Actions.playEmote() end end })
 msc1:AddButton({ Name = "Stop Emote", Callback = function() if TSG.Actions.stopEmote then TSG.Actions.stopEmote() end end })
-msc1:AddKeybind({ Name = "Emote Hotkey", Flag = "mn_emote_key",
-    Callback = function() if TSG.Actions.playEmote then TSG.Actions.playEmote() end end })
+msc1:AddCheckbox({ Name = "Emote Menu", Flag = "mn_emote_menu" })
 
 -- ==== Movement tab (ported from the URIEL script's MOVEMENT menu) ====
 -- Source layout: SPEED / SWIM / ADVANCE FLY / SINK / ATLANTEAN SWAP / MOUNT AURA.
@@ -7881,6 +7881,282 @@ end
 do
     local ok, err = pcall(TSG_InitFlyGui, Window, Library, Icons)
     if not ok then warn("[Neverlose] Fly GUI init failed: " .. tostring(err)) end
+end
+
+-- ============================================================================
+-- EMOTE MENU GUI -- a small floating panel opened from Main -> Misc's
+-- "Emote Menu" toggle. It carries Play / Stop buttons so emotes can be fired
+-- without reopening the main menu. Styled like the Fly HUD; colours follow
+-- Library.Theme live.
+-- ============================================================================
+local function TSG_InitEmoteGui(Window, Library, Icons)
+    local Players          = game:GetService("Players")
+    local TweenService     = game:GetService("TweenService")
+    local UserInputService = game:GetService("UserInputService")
+    local LocalPlayer      = Players.LocalPlayer
+    local Theme            = Library.Theme
+
+    local function flag(n) return Library.Flags[n] end
+    local function element(n) return Window.Elements[n] end
+
+    local function New(class, props, children)
+        local o = Instance.new(class)
+        for k, v in pairs(props or {}) do
+            if k == "Font" and typeof(v) == "Font" then o.FontFace = v
+            elseif k ~= "Parent" then o[k] = v end
+        end
+        for _, c in ipairs(children or {}) do c.Parent = o end
+        if props and props.Parent then o.Parent = props.Parent end
+        return o
+    end
+    local function corner(o, r, round)
+        local c = Instance.new("UICorner")
+        c.CornerRadius = round and UDim.new(1, 0) or UDim.new(0, r)
+        c.Parent = o
+        return c
+    end
+
+    -- ---------- mount the HUD under the executor's GUI ----------
+    local function guiParent()
+        local ok, hui = pcall(function() return gethui and gethui() end)
+        if ok and hui then return hui end
+        local ok2, core = pcall(function() return game:GetService("CoreGui") end)
+        if ok2 and core then
+            local can = pcall(function() local f = Instance.new("Folder"); f.Parent = core; f:Destroy() end)
+            if can then return core end
+        end
+        return LocalPlayer:WaitForChild("PlayerGui")
+    end
+
+    local screenGui = New("ScreenGui", {
+        Name = "NeverloseEmote", IgnoreGuiInset = true, ResetOnSpawn = false,
+        DisplayOrder = 9999, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = false,
+    })
+    if not pcall(function() screenGui.Parent = guiParent() end) then
+        screenGui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+    end
+
+    -- ---------- window chrome (ultra-compact) ----------
+    local main = New("CanvasGroup", {
+        Name = "main", Active = true, BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, 0, 0.68, 0),
+        Size = UDim2.fromOffset(148, 84),
+        BackgroundColor3 = Theme.WindowBg, BackgroundTransparency = 0.04,
+        GroupTransparency = 1, Parent = screenGui,
+    })
+    corner(main, 10)
+    local scale = New("UIScale", { Scale = 0.8, Parent = main })
+    local mainStroke = New("UIStroke", {
+        Color = Theme.Accent, Thickness = 1.25, Transparency = 0.4,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = main,
+    })
+    local pulse = TweenService:Create(mainStroke,
+        TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+        { Transparency = 0.8 })
+    pulse:Pause()
+
+    -- Shimmering accent bar along the top.
+    local topBar = New("Frame", {
+        Size = UDim2.new(1, -20, 0, 3), Position = UDim2.fromOffset(10, 6),
+        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = main,
+    })
+    corner(topBar, 2)
+    local topGrad = New("UIGradient", {
+        Offset = Vector2.new(-1, 0),
+        Color = ColorSequence.new(Theme.Accent),
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.65),
+            NumberSequenceKeypoint.new(0.5, 0),
+            NumberSequenceKeypoint.new(1, 0.65),
+        }),
+        Parent = topBar,
+    })
+
+    local title = New("TextLabel", {
+        Name = "title", BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 12),
+        Size = UDim2.new(0, 88, 0, 15), Font = Theme.FontBold, TextSize = 13,
+        TextColor3 = Theme.Accent, TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "EMOTES", Parent = main,
+    })
+
+    local closeBtn = New("Frame", {
+        Name = "closebtn", Active = true, BorderSizePixel = 0,
+        Position = UDim2.fromOffset(122, 11), Size = UDim2.fromOffset(18, 18),
+        BackgroundColor3 = Theme.Button, Parent = main,
+    })
+    corner(closeBtn, 6)
+    local closeLbl = New("TextLabel", {
+        Name = "label", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+        Font = Theme.Font, TextSize = 11, TextColor3 = Theme.Text, Text = "✕", Parent = closeBtn,
+    })
+
+    -- Shows which emote the dropdown is set to.
+    local emoteChip = New("TextLabel", {
+        Name = "emotechip", BackgroundTransparency = 1, Position = UDim2.fromOffset(10, 31),
+        Size = UDim2.new(0, 128, 0, 14), Font = Theme.Font, TextSize = 11,
+        TextColor3 = Theme.TextDisabled, TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd, Text = "Wave", Parent = main,
+    })
+
+    -- ---------- Play / Stop buttons ----------
+    local function makeButton(name, x, label)
+        local btn = New("Frame", {
+            Name = name, Active = true, BorderSizePixel = 0, Position = UDim2.fromOffset(x, 54),
+            Size = UDim2.fromOffset(64, 22), BackgroundColor3 = Theme.Button, Parent = main,
+        })
+        corner(btn, 8)
+        local lb = New("TextLabel", {
+            Name = "label", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1),
+            Font = Theme.Font, TextSize = 11, TextColor3 = Theme.Text, Text = label, Parent = btn,
+        })
+        return btn, lb
+    end
+    local playBtn, playLbl = makeButton("play", 8, "Play")
+    local stopBtn, stopLbl = makeButton("stop", 76, "Stop")
+
+    -- ---------- theme application ----------
+    local function applyTheme()
+        local A = Theme.Accent
+        main.BackgroundColor3 = Theme.WindowBg
+        mainStroke.Color = A
+        title.TextColor3 = A
+        topBar.BackgroundColor3 = A
+        topGrad.Color = ColorSequence.new(A)
+        emoteChip.TextColor3 = Theme.TextDisabled
+        closeBtn.BackgroundColor3 = Theme.Button
+        closeLbl.TextColor3 = Theme.Text
+        playBtn.BackgroundColor3 = Theme.Button; playLbl.TextColor3 = Theme.Text
+        stopBtn.BackgroundColor3 = Theme.Button; stopLbl.TextColor3 = Theme.Text
+    end
+
+    -- ---------- show / hide ----------
+    local lastOn = false
+    local visible = false
+    local setVisible
+    setVisible = function(v)
+        v = v and true or false
+        visible = v
+        if v then
+            applyTheme()
+            screenGui.Enabled = true
+            pulse:Play()
+            TweenService:Create(main, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+                { GroupTransparency = 0 }):Play()
+            TweenService:Create(scale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+                { Scale = 1 }):Play()
+        else
+            pulse:Pause()
+            TweenService:Create(main, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+                { GroupTransparency = 1 }):Play()
+            TweenService:Create(scale, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+                { Scale = 0.8 }):Play()
+            task.delay(0.19, function() if not visible then screenGui.Enabled = false end end)
+        end
+    end
+
+    -- ---------- input: buttons ----------
+    local function hookButton(btn, onClick)
+        btn.MouseEnter:Connect(function()
+            TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = Theme.ButtonHovered }):Play()
+        end)
+        btn.MouseLeave:Connect(function()
+            TweenService:Create(btn, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = Theme.Button }):Play()
+        end)
+        btn.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                TweenService:Create(btn, TweenInfo.new(0.08), { BackgroundColor3 = Theme.ButtonActive }):Play()
+            end
+        end)
+        btn.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                TweenService:Create(btn, TweenInfo.new(0.15), { BackgroundColor3 = Theme.Button }):Play()
+                if onClick then onClick() end
+            end
+        end)
+    end
+    hookButton(playBtn, function() if TSG.Actions.playEmote then TSG.Actions.playEmote() end end)
+    hookButton(stopBtn, function() if TSG.Actions.stopEmote then TSG.Actions.stopEmote() end end)
+
+    closeBtn.MouseEnter:Connect(function()
+        TweenService:Create(closeBtn, TweenInfo.new(0.15), { BackgroundColor3 = Theme.ButtonHovered }):Play()
+    end)
+    closeBtn.MouseLeave:Connect(function()
+        TweenService:Create(closeBtn, TweenInfo.new(0.2), { BackgroundColor3 = Theme.Button }):Play()
+    end)
+    closeBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            local el = element("mn_emote_menu")
+            if el then el:Set(false) end
+            lastOn = false
+            setVisible(false)
+        end
+    end)
+
+    -- ---------- input: window drag ----------
+    local dragging, dragStart, frameStart = false, nil, nil
+    local function over(g, pos)
+        local p, s = g.AbsolutePosition, g.AbsoluteSize
+        return pos.X >= p.X and pos.X <= p.X + s.X and pos.Y >= p.Y and pos.Y <= p.Y + s.Y
+    end
+    main.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            local pos = input.Position
+            if over(playBtn, pos) or over(stopBtn, pos) or over(closeBtn, pos) then return end
+            dragging = true
+            dragStart = pos
+            frameStart = main.Position
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            if dragging then
+                local d = input.Position - dragStart
+                main.Position = UDim2.new(frameStart.X.Scale, frameStart.X.Offset + d.X, frameStart.Y.Scale, frameStart.Y.Offset + d.Y)
+            end
+        end
+    end)
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    applyTheme()
+    -- Sweep the top bar's highlight back and forth forever.
+    task.spawn(function()
+        while screenGui and screenGui.Parent do
+            topGrad.Offset = Vector2.new(-1, 0)
+            TweenService:Create(topGrad, TweenInfo.new(1.8, Enum.EasingStyle.Linear), { Offset = Vector2.new(1, 0) }):Play()
+            task.wait(1.8)
+        end
+    end)
+
+    -- ---------- show / hide with the mn_emote_menu flag (+ live theme sync) ----------
+    local lastAccent = Theme.Accent
+    local acc = 0
+    TSG_Loop.connect(function(dt)
+        acc += dt or 0
+        if acc < 0.1 then return end
+        acc = 0
+        local cur = flag("mn_emote_menu") and true or false
+        if cur ~= lastOn then
+            lastOn = cur
+            setVisible(cur)
+        end
+        if visible then
+            local name = flag("mn_emote_sel")
+            if type(name) == "string" and emoteChip.Text ~= name then emoteChip.Text = name end
+        end
+        if Theme.Accent ~= lastAccent then
+            lastAccent = Theme.Accent
+            applyTheme()
+        end
+    end)
+end
+
+do
+    local ok, err = pcall(TSG_InitEmoteGui, Window, Library, Icons)
+    if not ok then warn("[Neverlose] Emote GUI init failed: " .. tostring(err)) end
 end
 
 -- ============================================================================
