@@ -323,6 +323,11 @@ ph1:AddSlider({ Name = "Eat HP Threshold", Min = 10, Max = 130, Default = 100, F
 ph1:AddSlider({ Name = "Eat Hunger Threshold", Min = 10, Max = 1300, Default = 50, Flag = "pl_heal_hunger" })
 
 local ph2 = PArmor:AddGroup("Config", Icons.hammer, "Right", 150)
+-- Smart Eat: alternates between the two picked tool slots, equipping each and
+-- eating the food in it every 1.5s so both food stacks stay topped up.
+ph2:AddCheckbox({ Name = "Smart Eat", Flag = "pl_smarteat" })
+ph2:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
+    Default = { ["1"] = true, ["2"] = true }, Multi = true, Flag = "pl_smarteat_slot" })
 ph2:AddDropdown({ Name = "Food Type", Items = { "Cabbage", "Banana", "Spicy Meal", "Hearty Stew", "Cabbage Meal", "Rib Meal", "Sandwich", "Egg", "Delicious Stew", "Carrot", "Berries", "Delicious Meal", "Spicy Fish Meal" },
     Default = "Cabbage", Flag = "pl_heal_food" })
 ph2:AddDropdown({ Name = "Eat Trigger Mode", Items = { "HP Only", "Hunger Only", "Both" }, Default = "HP Only", Flag = "pl_heal_mode" })
@@ -443,8 +448,6 @@ tw1:AddButton({ Name = "Delete Spot", Callback = function() if TSG.Actions.delet
 
 -- ---------- MOUNTS (right side of the Mount Aura group in the Movement tab) ----------
 local tmo1 = MMount:AddGroup("Mounts", Icons.user, "Right", 330)
-tmo1:AddButton({ Name = "Go To Mount", Callback = function() if TSG.Actions.goToMount then TSG.Actions.goToMount() end end })
-tmo1:AddSeparator()
 tmo1:AddButton({ Name = "Lion", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Lion") end end })
 tmo1:AddButton({ Name = "White Wolf", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("White Wolf") end end })
 tmo1:AddButton({ Name = "Horse", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Horse") end end })
@@ -3304,7 +3307,7 @@ local function TSG_InitCombat(Window, Library, Icons)
         local outStudsEl = Window.Elements.cb_cl_outlinestuds
         if slotNum == spearSlot then
             if studsEl then studsEl:Set(17) end
-            if outStudsEl then outStudsEl:Set(8) end
+            if outStudsEl then outStudsEl:Set(9) end
         elseif slotNum == swordSlot then
             if studsEl then studsEl:Set(17) end
             if outStudsEl then outStudsEl:Set(2) end
@@ -3668,87 +3671,6 @@ local function TSG_InitWorld(Window, Library, Icons)
         local pos = LOCATIONS[name]
         if not pos then notify("Unknown location: " .. tostring(name), "Teleport"); return end
         resetAndTeleport(pos, name, LOCATION_GLUE[name])
-    end
-
-    -- ---------- go to my mount ----------
-    -- Finds the rideable mount that belongs to us: the one we're currently sat
-    -- on, otherwise a model we own (matched by an owner attribute / ObjectValue
-    -- / name), otherwise the closest rideable model. Then teleports the
-    -- character right next to it using the same reset-and-teleport flow, so the
-    -- game's anti-cheat does not snap us back.
-    local MOUNT_FOLDERS = { "mounts", "Mounts", "pets", "Pets", "MountsFolder" }
-
-    local function collectMountCandidates()
-        local list = {}
-        for _, folderName in ipairs(MOUNT_FOLDERS) do
-            local folder = workspace:FindFirstChild(folderName)
-            if folder then
-                for _, c in ipairs(folder:GetChildren()) do table.insert(list, c) end
-            end
-        end
-        if #list == 0 then
-            for _, c in ipairs(workspace:GetChildren()) do table.insert(list, c) end
-        end
-        return list
-    end
-
-    local function isRideableMount(obj, myChar)
-        if not obj:IsA("Model") or obj == myChar then return false end
-        for _, d in ipairs(obj:GetDescendants()) do
-            if d:IsA("Seat") or d:IsA("VehicleSeat") then return true end
-        end
-        return false
-    end
-
-    local function mountOwnedByMe(model)
-        local myName = string.lower(LocalPlayer.Name)
-        local myDisplay = string.lower(LocalPlayer.DisplayName)
-        local modelName = string.lower(model.Name)
-        if modelName:find(myName, 1, true) then return true end
-        if myDisplay ~= "" and modelName:find(myDisplay, 1, true) then return true end
-        for _, attr in ipairs({ "Owner", "owner", "Player", "PlayerName", "UserId", "OwnerUserId", "ownerId", "PlacedBy" }) do
-            local v = model:GetAttribute(attr)
-            if v == LocalPlayer or v == LocalPlayer.UserId then return true end
-            if type(v) == "string" and (string.lower(v) == myName or string.lower(v) == myDisplay) then return true end
-        end
-        for _, d in ipairs(model:GetDescendants()) do
-            if d:IsA("ObjectValue") and d.Value == LocalPlayer then return true end
-            if d:IsA("StringValue") and (string.lower(d.Value) == myName or string.lower(d.Value) == myDisplay) then return true end
-        end
-        return false
-    end
-
-    local function findMyMount()
-        local myChar = LocalPlayer.Character
-        local humanoid = getHumanoid()
-        if humanoid and humanoid.SeatPart then
-            local seat = humanoid.SeatPart
-            local model = seat:FindFirstAncestorOfClass("Model")
-            local folder = seat:FindFirstAncestorOfClass("Folder")
-            if model and not (folder and folder.Name == "boats") then return model end
-        end
-        local root = getRootPart()
-        local myPos = root and root.Position
-        local owned, ownedDist, nearest, nearestDist
-        for _, obj in ipairs(collectMountCandidates()) do
-            if isRideableMount(obj, myChar) then
-                local p = obj:GetPivot().Position
-                local dist = myPos and (p - myPos).Magnitude or math.huge
-                if mountOwnedByMe(obj) and (not ownedDist or dist < ownedDist) then owned, ownedDist = obj, dist end
-                if not nearestDist or dist < nearestDist then nearest, nearestDist = obj, dist end
-            end
-        end
-        return owned or nearest
-    end
-
-    TSG.Actions.goToMount = function()
-        local mount = findMyMount()
-        if not mount then notify("No mount found.", "Mount"); return end
-        local label = mount.Name
-        resetAndTeleport(function()
-            if not mount.Parent then return nil end
-            return mount:GetPivot() + Vector3.new(0, 4, 0)
-        end, "Mount: " .. label, true)
     end
 
     -- ---------- meteor ----------
@@ -5760,6 +5682,66 @@ local function TSG_InitPlayers(Window, Library, Icons)
         end
     end)
 
+    -- ---------- smart eat (alternate between two food slots) ----------
+    -- Every 1.5s: equip the next picked tool slot and eat the food held in that
+    -- slot, then move on to the other picked slot, looping between the two.
+    local SMART_EAT_INTERVAL = 1.5
+    local lastSmartEat = 0
+    local smartEatIndex = 1
+    local eatRemote = resolvePath(ReplicatedStorage, "remoteInterface", "interactions", "eat")
+    local smartEquipRemote = resolvePath(ReplicatedStorage, "remoteInterface", "inventory", "equipHotbar")
+
+    -- itemId of the tool sitting in a hotbar slot (tools are named "1".."10").
+    local function slotToolId(slotStr)
+        local backpack = LocalPlayer:FindFirstChild("Backpack")
+        local character = LocalPlayer.Character
+        local tool = (backpack and backpack:FindFirstChild(slotStr)) or (character and character:FindFirstChild(slotStr))
+        if not tool then return nil end
+        local toolModel = tool:FindFirstChild("toolModel")
+        if toolModel then return tonumber(toolModel:GetAttribute("itemId") or toolModel:GetAttribute("id")) end
+        return tonumber(tool:GetAttribute("itemId") or tool:GetAttribute("id"))
+    end
+
+    local function selectedSmartEatSlots()
+        local val, list = flag("pl_smarteat_slot"), {}
+        if typeof(val) == "table" then
+            for key, sel in pairs(val) do
+                if sel == true then table.insert(list, key)
+                elseif typeof(sel) == "string" or typeof(sel) == "number" then table.insert(list, sel) end
+            end
+        elseif typeof(val) == "string" and val ~= "" then
+            table.insert(list, val)
+        end
+        table.sort(list, function(a, b) return (tonumber(a) or 0) < (tonumber(b) or 0) end)
+        return list
+    end
+
+    local function smartEatStep()
+        local slots = selectedSmartEatSlots()
+        if #slots == 0 then return end
+        smartEatIndex = ((smartEatIndex - 1) % #slots) + 1
+        local slotStr = slots[smartEatIndex]
+        smartEatIndex += 1
+        local itemId = slotToolId(slotStr)
+        if smartEquipRemote and itemId then
+            pcall(function() smartEquipRemote:InvokeServer("inventory", tonumber(slotStr) or slotStr, itemId) end)
+        end
+        local foodId = itemId or FoodIdMap[flag("pl_heal_food") or "Cabbage"] or 210
+        if eatRemote then pcall(function() eatRemote:FireServer(foodId) end) end
+    end
+
+    onChange("pl_smarteat", function(v)
+        disconnect("SmartEat")
+        if not v then return end
+        lastSmartEat = 0
+        track("SmartEat", LoopConnect(function()
+            if not isAlive() then return end
+            if tick() - lastSmartEat < SMART_EAT_INTERVAL then return end
+            lastSmartEat = tick()
+            smartEatStep()
+        end))
+    end)
+
     onChange("pl_imm_boss", syncBossHook)
     onChange("pl_imm_bear", syncBearHook)
 
@@ -7029,11 +7011,55 @@ local function TSG_InitMovement(Window, Library, Icons)
     local atlForceUntil = 0   -- suppress the swap transition when the slot system forces the toggle
     local atlSlotSaved = nil
 
+    -- ---------- run animation speed (tied to the Speed slider) ----------
+    -- The Speed hack keeps WalkSpeed at the default 16 and nudge the body along
+    -- with TranslateBy, so the default walk / run animation keeps playing at 1x
+    -- and the legs look wrong. We scale the walk / run tracks up in step with the
+    -- Speed Value slider so the character actually appears to sprint.
+    local BASE_WALK_SPEED = 16
+    local runAnimAcc = 0
+    local function isWalkRunTrack(trackObj)
+        local anim = trackObj.Animation
+        local name = string.lower(tostring((anim and anim.Name) or trackObj.Name or ""))
+        if name:find("idle", 1, true) or name:find("stand", 1, true) or name:find("sit", 1, true) then return false end
+        if name:find("run", 1, true) or name:find("walk", 1, true) or name:find("sprint", 1, true) then return true end
+        -- Fallback: the default walk / run animations use the Movement priority band.
+        return trackObj.Priority == Enum.AnimationPriority.Movement
+    end
+    local function refreshRunAnimSpeed()
+        local humanoid = getHumanoid()
+        local animator = humanoid and humanoid:FindFirstChild("Animator")
+        if not animator then return end
+        local scale = 1
+        if flag("mv_speed") or flag("mv_speed_slotboost") then
+            scale = math.max(1, (flag("mv_speed_value") or 24) / BASE_WALK_SPEED)
+        end
+        for _, trackObj in ipairs(animator:GetPlayingAnimationTracks()) do
+            if isWalkRunTrack(trackObj) then pcall(function() trackObj:AdjustSpeed(scale) end) end
+        end
+    end
+    local function updateRunAnimState()
+        if flag("mv_speed") or flag("mv_speed_slotboost") then
+            if not Connections["RunAnimSpeed"] then
+                track("RunAnimSpeed", LoopConnect(function(dt)
+                    runAnimAcc += dt or 0
+                    if runAnimAcc < 0.1 then return end
+                    runAnimAcc = 0
+                    refreshRunAnimSpeed()
+                end))
+            end
+        else
+            disconnect("RunAnimSpeed")
+            refreshRunAnimSpeed()  -- flags are off, so this resets the tracks to 1x
+        end
+    end
+
     -- ========================================================================
     -- WATCHERS
     -- ========================================================================
     onChange("mv_speed", function(v)
         disconnect("SpeedHack")
+        updateRunAnimState()
         if not v then return end
         track("SpeedHack", LoopConnect(function(dt)
             if not isAlive() or freecamActive() then return end
@@ -7049,6 +7075,7 @@ local function TSG_InitMovement(Window, Library, Icons)
 
     onChange("mv_speed_slotboost", function(v)
         disconnect("PlusSpeedBoost")
+        updateRunAnimState()
         if not v then return end
         track("PlusSpeedBoost", LoopConnect(function(dt)
             if not isAlive() or flag("mv_speed") or freecamActive() then return end
