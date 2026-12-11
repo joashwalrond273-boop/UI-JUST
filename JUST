@@ -323,12 +323,12 @@ ph1:AddSlider({ Name = "Eat HP Threshold", Min = 10, Max = 130, Default = 100, F
 ph1:AddSlider({ Name = "Eat Hunger Threshold", Min = 10, Max = 1300, Default = 50, Flag = "pl_heal_hunger" })
 
 local ph2 = PArmor:AddGroup("Config", Icons.hammer, "Right", 150)
--- Smart Eat: tap one of the two picked tool slots and it eats for you, then
--- alternates between the two slots every 1.5s until you tap a slot that is not
--- one of the two picked ones.
+-- Smart Eat: assign a hotbar slot to Banana and one to Cabbage, then tap one of
+-- those slots. It auto-swings, alternates to the other assigned slot every 1.5s
+-- and auto-swings that too, until you tap a slot that is neither of the two.
 ph2:AddCheckbox({ Name = "Smart Eat", Flag = "pl_smarteat" })
-ph2:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
-    Default = { ["1"] = true, ["2"] = true }, Multi = true, Flag = "pl_smarteat_slot" })
+ph2:AddDropdown({ Name = "Banana", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "1", Flag = "pl_smarteat_banana" })
+ph2:AddDropdown({ Name = "Cabbage", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "2", Flag = "pl_smarteat_cabbage" })
 ph2:AddDropdown({ Name = "Food Type", Items = { "Cabbage", "Banana", "Spicy Meal", "Hearty Stew", "Cabbage Meal", "Rib Meal", "Sandwich", "Egg", "Delicious Stew", "Carrot", "Berries", "Delicious Meal", "Spicy Fish Meal" },
     Default = "Cabbage", Flag = "pl_heal_food" })
 ph2:AddDropdown({ Name = "Eat Trigger Mode", Items = { "HP Only", "Hunger Only", "Both" }, Default = "HP Only", Flag = "pl_heal_mode" })
@@ -5683,14 +5683,13 @@ local function TSG_InitPlayers(Window, Library, Icons)
         end
     end)
 
-    -- ---------- smart eat (tap a food slot, then auto-eat and alternate) ----------
-    -- Tap one of the two picked tool slots and the feature eats it for you (a
-    -- screen tap), then switches to the other picked slot, eats again, and keeps
-    -- alternating every 1.5s. Selecting any slot that is not one of the picked
-    -- two stops it.
+    -- ---------- smart eat (alternate two food slots and auto-swing) ----------
+    -- Assign a hotbar slot to Banana and one to Cabbage. Tap one of those slots
+    -- and the feature auto-swings it; every 1.5s it switches to the other
+    -- assigned slot and auto-swings that too, looping until you tap a slot that
+    -- is neither of the two assigned ones.
     local SMART_EAT_INTERVAL = 1.5
     local SMART_EAT_SETTLE = 0.35
-    local virtualInput = game:GetService("VirtualInputManager")
     local smartEquipRemote = resolvePath(ReplicatedStorage, "remoteInterface", "inventory", "equipHotbar")
     local smartEatActive = false
     local smartEatFirst = false
@@ -5708,31 +5707,24 @@ local function TSG_InitPlayers(Window, Library, Icons)
         return tonumber(tool:GetAttribute("itemId") or tool:GetAttribute("id"))
     end
 
+    -- the two assigned slots (Banana + Cabbage), de-duplicated
     local function selectedSmartEatSlots()
-        local val, list = flag("pl_smarteat_slot"), {}
-        if typeof(val) == "table" then
-            for key, sel in pairs(val) do
-                if sel == true then table.insert(list, key)
-                elseif typeof(sel) == "string" or typeof(sel) == "number" then table.insert(list, sel) end
+        local list = {}
+        for _, key in ipairs({ "pl_smarteat_banana", "pl_smarteat_cabbage" }) do
+            local val = flag(key)
+            if val ~= nil and tostring(val) ~= "" then
+                local slotStr = tostring(val)
+                if not table.find(list, slotStr) then table.insert(list, slotStr) end
             end
-        elseif typeof(val) == "string" and val ~= "" then
-            table.insert(list, val)
         end
-        table.sort(list, function(a, b) return (tonumber(a) or 0) < (tonumber(b) or 0) end)
         return list
     end
 
-    -- a tap on the screen, which is how the game eats the held food
-    local function smartEatTap()
-        if type(mouse1click) == "function" then pcall(mouse1click); return end
-        local camera = workspace.CurrentCamera
-        local viewport = camera and camera.ViewportSize
-        local x = viewport and viewport.X / 2 or 500
-        local y = viewport and viewport.Y / 2 or 500
-        pcall(function()
-            virtualInput:SendMouseButtonEvent(x, y, 0, true, game, 1)
-            virtualInput:SendMouseButtonEvent(x, y, 0, false, game, 1)
-        end)
+    -- an auto swing on the tool we are holding
+    local function smartEatSwing()
+        local character = LocalPlayer.Character
+        local tool = character and character:FindFirstChildOfClass("Tool")
+        if tool then pcall(function() tool:Activate() end) end
     end
 
     local function smartEatEquip(slotStr)
@@ -5795,14 +5787,14 @@ local function TSG_InitPlayers(Window, Library, Icons)
             if tick() < nextAt then return end
             if smartEatFirst then
                 smartEatFirst = false
-                smartEatTap()
+                smartEatSwing()
                 nextAt = tick() + SMART_EAT_INTERVAL
             else
                 smartEatIndex = (smartEatIndex % #slots) + 1
                 smartEatEquip(slots[smartEatIndex])
                 nextAt = tick() + SMART_EAT_INTERVAL
                 task.delay(SMART_EAT_SETTLE, function()
-                    if smartEatActive then smartEatTap() end
+                    if smartEatActive then smartEatSwing() end
                 end)
             end
         end))
