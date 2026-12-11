@@ -323,12 +323,6 @@ ph1:AddSlider({ Name = "Eat HP Threshold", Min = 10, Max = 130, Default = 100, F
 ph1:AddSlider({ Name = "Eat Hunger Threshold", Min = 10, Max = 1300, Default = 50, Flag = "pl_heal_hunger" })
 
 local ph2 = PArmor:AddGroup("Config", Icons.hammer, "Right", 150)
--- Smart Eat: assign a hotbar slot to Banana and one to Cabbage, then tap one of
--- those slots. It auto-swings, alternates to the other assigned slot every 1.5s
--- and auto-swings that too, until you tap a slot that is neither of the two.
-ph2:AddCheckbox({ Name = "Smart Eat", Flag = "pl_smarteat" })
-ph2:AddDropdown({ Name = "Banana", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "1", Flag = "pl_smarteat_banana" })
-ph2:AddDropdown({ Name = "Cabbage", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "2", Flag = "pl_smarteat_cabbage" })
 ph2:AddDropdown({ Name = "Food Type", Items = { "Cabbage", "Banana", "Spicy Meal", "Hearty Stew", "Cabbage Meal", "Rib Meal", "Sandwich", "Egg", "Delicious Stew", "Carrot", "Berries", "Delicious Meal", "Spicy Fish Meal" },
     Default = "Cabbage", Flag = "pl_heal_food" })
 ph2:AddDropdown({ Name = "Eat Trigger Mode", Items = { "HP Only", "Hunger Only", "Both" }, Default = "HP Only", Flag = "pl_heal_mode" })
@@ -5681,123 +5675,6 @@ local function TSG_InitPlayers(Window, Library, Icons)
                 autoHealSaved = nil
             end
         end
-    end)
-
-    -- ---------- smart eat (alternate two food slots and auto-swing) ----------
-    -- Assign a hotbar slot to Banana and one to Cabbage. Tap one of those slots
-    -- and the feature auto-swings it; every 1.5s it switches to the other
-    -- assigned slot and auto-swings that too, looping until you tap a slot that
-    -- is neither of the two assigned ones.
-    local SMART_EAT_INTERVAL = 1.5
-    local SMART_EAT_SETTLE = 0.35
-    local smartEquipRemote = resolvePath(ReplicatedStorage, "remoteInterface", "inventory", "equipHotbar")
-    local smartEatActive = false
-    local smartEatFirst = false
-    local smartEatIndex = 1
-    local smartNilSince = nil
-
-    -- itemId of the tool sitting in a hotbar slot (tools are named "1".."10").
-    local function slotToolId(slotStr)
-        local backpack = LocalPlayer:FindFirstChild("Backpack")
-        local character = LocalPlayer.Character
-        local tool = (backpack and backpack:FindFirstChild(slotStr)) or (character and character:FindFirstChild(slotStr))
-        if not tool then return nil end
-        local toolModel = tool:FindFirstChild("toolModel")
-        if toolModel then return tonumber(toolModel:GetAttribute("itemId") or toolModel:GetAttribute("id")) end
-        return tonumber(tool:GetAttribute("itemId") or tool:GetAttribute("id"))
-    end
-
-    -- the two assigned slots (Banana + Cabbage), de-duplicated
-    local function selectedSmartEatSlots()
-        local list = {}
-        for _, key in ipairs({ "pl_smarteat_banana", "pl_smarteat_cabbage" }) do
-            local val = flag(key)
-            if val ~= nil and tostring(val) ~= "" then
-                local slotStr = tostring(val)
-                if not table.find(list, slotStr) then table.insert(list, slotStr) end
-            end
-        end
-        return list
-    end
-
-    -- an auto swing on the tool we are holding
-    local function smartEatSwing()
-        local character = LocalPlayer.Character
-        local tool = character and character:FindFirstChildOfClass("Tool")
-        if tool then pcall(function() tool:Activate() end) end
-    end
-
-    local function smartEatEquip(slotStr)
-        local itemId = slotToolId(slotStr)
-        if smartEquipRemote and itemId then
-            pcall(function() smartEquipRemote:InvokeServer("inventory", tonumber(slotStr) or slotStr, itemId) end)
-        end
-    end
-
-    -- the slot number of the tool currently in our hand
-    local function smartEatHeldSlot()
-        local character = LocalPlayer.Character
-        local tool = character and character:FindFirstChildOfClass("Tool")
-        if not tool then return nil end
-        if tonumber(tool.Name) then return tostring(tool.Name) end
-        local toolModel = tool:FindFirstChild("toolModel")
-        if toolModel then
-            local slot = toolModel:GetAttribute("slot") or toolModel:GetAttribute("Slot") or toolModel:GetAttribute("HotbarSlot")
-            if slot then return tostring(slot) end
-        end
-        return nil
-    end
-
-    local function smartEatIsSelected(list, slotStr)
-        for _, s in ipairs(list) do if tostring(s) == tostring(slotStr) then return true end end
-        return false
-    end
-
-    onChange("pl_smarteat", function(v)
-        disconnect("SmartEat")
-        smartEatActive = false
-        smartNilSince = nil
-        if not v then return end
-        local nextAt = 0
-        track("SmartEat", LoopConnect(function()
-            if not isAlive() then smartEatActive = false; return end
-            local slots = selectedSmartEatSlots()
-            if #slots == 0 then smartEatActive = false; return end
-            local held = smartEatHeldSlot()
-            if held == nil then
-                -- ignore the brief gap while we swap tools ourselves; a longer
-                -- gap means the player picked an empty / non-food slot -> stop
-                if smartEatActive then
-                    smartNilSince = smartNilSince or tick()
-                    if tick() - smartNilSince > 0.6 then smartEatActive = false; smartNilSince = nil end
-                end
-                return
-            end
-            smartNilSince = nil
-            -- touching a slot we were not asked to eat from stops the loop
-            if not smartEatIsSelected(slots, held) then smartEatActive = false; return end
-            if not smartEatActive then
-                -- start only once the player taps one of the picked slots
-                smartEatActive = true
-                smartEatFirst = true
-                smartEatIndex = 1
-                for i, s in ipairs(slots) do if tostring(s) == tostring(held) then smartEatIndex = i end end
-                nextAt = tick()
-            end
-            if tick() < nextAt then return end
-            if smartEatFirst then
-                smartEatFirst = false
-                smartEatSwing()
-                nextAt = tick() + SMART_EAT_INTERVAL
-            else
-                smartEatIndex = (smartEatIndex % #slots) + 1
-                smartEatEquip(slots[smartEatIndex])
-                nextAt = tick() + SMART_EAT_INTERVAL
-                task.delay(SMART_EAT_SETTLE, function()
-                    if smartEatActive then smartEatSwing() end
-                end)
-            end
-        end))
     end)
 
     onChange("pl_imm_boss", syncBossHook)
