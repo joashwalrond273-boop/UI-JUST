@@ -195,6 +195,51 @@ flg1:AddSeparator()
 flg1:AddCheckbox({ Name = "Dropkick", Flag = "mn_fling_dropkick" })
 flg1:AddDropdown({ Name = "Fling Animation", Items = { "Dropkick", "Dropkicking [TRENDY]", "Tenna Kick", "MMA Kick", "Slap", "Slap2", "Push", "Push2" }, Default = "Dropkick", Flag = "mn_fling_anim" })
 
+-- ---------- EMOTES ----------
+-- Copied from ReplicatedStorage.game.EmoteAnimations (name -> animation id).
+-- Shared by the menu below and by the emote backend at the bottom of this file.
+local EMOTE_ANIMS = {
+    { "Agree", "rbxassetid://4841397952" },
+    { "No", "rbxassetid://4841401869" },
+    { "Laugh", "rbxassetid://3337966527" },
+    { "Hands Up", "rbxassetid://6937911938" },
+    { "Angry", "rbxassetid://5104341999" },
+    { "Wave", "rbxassetid://3344650532" },
+    { "Yoga", "rbxassetid://4049551434" },
+    { "Fashion", "rbxassetid://3333331310" },
+    { "Flex", "rbxassetid://3333387824" },
+    { "Fear", "rbxassetid://4940563117" },
+    { "Follow Me", "rbxassetid://5230598276" },
+    { "Confused", "rbxassetid://4940561610" },
+    { "Happy", "rbxassetid://4841405708" },
+    { "Shrug", "rbxassetid://3334392772" },
+    { "Clap", "rbxassetid://7022816813" },
+    { "Bored", "rbxassetid://5230599789" },
+    { "Shy", "rbxassetid://3337978742" },
+    { "Curtsy", "rbxassetid://4555816777" },
+    { "Ballerina", "rbxassetid://3334968680" },
+    { "Bunny Hop", "rbxassetid://4641985101" },
+    { "Godlike", "rbxassetid://3337994105" },
+    { "Salute", "rbxassetid://3333474484" },
+    { "Jumping Jacks", "rbxassetid://3338066331" },
+    { "Sit", "rbxassetid://6937886202" },
+    { "Arrested", "rbxassetid://6937940534" },
+    { "Dance 1", "rbxassetid://6937728616" },
+    { "Dance 2", "rbxassetid://6937743712" },
+    { "Dance 3", "rbxassetid://3361276673" },
+    { "Dance 4", "rbxassetid://3333136415" },
+    { "Dance 5", "rbxassetid://3333499508" },
+}
+local emoteNames = {}
+for i = 1, #EMOTE_ANIMS do emoteNames[i] = EMOTE_ANIMS[i][1] end
+
+local emg1 = mnInteract:AddGroup("Emotes", Icons.crown, "Right", 120)
+emg1:AddDropdown({ Name = "Emote", Items = emoteNames, Default = "Wave", Flag = "mn_emote_sel" })
+emg1:AddButton({ Name = "Play Emote", Callback = function() if TSG.Actions.playEmote then TSG.Actions.playEmote() end end })
+emg1:AddButton({ Name = "Stop Emote", Callback = function() if TSG.Actions.stopEmote then TSG.Actions.stopEmote() end end })
+emg1:AddKeybind({ Name = "Emote Hotkey", Flag = "mn_emote_key",
+    Callback = function() if TSG.Actions.playEmote then TSG.Actions.playEmote() end end })
+
 -- ---------- MISC (moved into the library's built-in "Misc" section) ----------
 -- The library exposes the music section it builds; this group is dropped in
 -- there (right column, next to the music player) instead of the Interactions tab.
@@ -4304,6 +4349,56 @@ local function TSG_InitMain(Window, Library, Icons)
             end
             notify("Redeemed " .. #codes .. " codes.", "Redeem Codes")
         end)
+    end
+
+    -- ========================================================================
+    -- EMOTES
+    -- ========================================================================
+    -- Playing the animation on our own Animator replicates it to every other
+    -- client, so this works without hunting down the game's emote remote. The
+    -- name -> id table comes from the menu section at the top of this file; if
+    -- the live module is reachable its data wins, so we stay in sync with it.
+    local EMOTE_IDS = {}
+    do
+        if type(EMOTE_ANIMS) == "table" then
+            for i = 1, #EMOTE_ANIMS do
+                local entry = EMOTE_ANIMS[i]
+                if type(entry) == "table" and entry[1] and entry[2] then EMOTE_IDS[entry[1]] = entry[2] end
+            end
+        end
+        local ok, mod = pcall(function() return require(ReplicatedStorage.game.EmoteAnimations) end)
+        if ok and type(mod) == "table" then
+            for i = 1, #mod do
+                local entry = mod[i]
+                if type(entry) == "table" and entry[1] and entry[2] then EMOTE_IDS[entry[1]] = entry[2] end
+            end
+        end
+    end
+
+    local emoteTrack = nil
+    local function stopEmote()
+        if emoteTrack then pcall(function() emoteTrack:Stop(0) end); emoteTrack = nil end
+    end
+    TSG.Actions.stopEmote = stopEmote
+
+    TSG.Actions.playEmote = function()
+        local name = flag("mn_emote_sel")
+        if type(name) ~= "string" then return end
+        local id = EMOTE_IDS[name]
+        if not id then notify("Unknown emote: " .. name, "Emotes"); return end
+        local char = LocalPlayer.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        local animator = hum and hum:FindFirstChildOfClass("Animator")
+        if not animator then return end
+        stopEmote()
+        local anim = Instance.new("Animation")
+        anim.AnimationId = id
+        local ok, track = pcall(function() return animator:LoadAnimation(anim) end)
+        if not ok or not track then return end
+        track.Priority = Enum.AnimationPriority.Action
+        track.Looped = true
+        pcall(function() track:Play(0.1) end)
+        emoteTrack = track
     end
 
     -- ========================================================================
