@@ -3346,7 +3346,7 @@ local function TSG_InitCombat(Window, Library, Icons)
         local outStudsEl = Window.Elements.cb_cl_outlinestuds
         if slotNum == spearSlot then
             if studsEl then studsEl:Set(17) end
-            if outStudsEl then outStudsEl:Set(9) end
+            if outStudsEl then outStudsEl:Set(7) end
         elseif slotNum == swordSlot then
             if studsEl then studsEl:Set(17) end
             if outStudsEl then outStudsEl:Set(2) end
