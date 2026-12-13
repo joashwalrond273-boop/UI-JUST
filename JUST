@@ -1892,67 +1892,9 @@ local function TSG_InitCombat(Window, Library, Icons)
             or character:FindFirstChild("HumanoidRootPart")
     end
 
-    -- One-way network latency in seconds (0 when unavailable), clamped so a
-    -- bogus reading can never over-lead the shot.
-    function SilentAim.getPing()
-        local ping = 0
-        pcall(function()
-            local stats = game:GetService("Stats")
-            local item = stats.Network.ServerStatsItem["Data Ping"]
-            if item then ping = item:GetValue() / 1000 end
-        end)
-        if ping <= 0 then
-            pcall(function() ping = LocalPlayer:GetNetworkPing() end)
-        end
-        return math.clamp(ping or 0, 0, 0.5)
-    end
-
-    -- Best estimate of where the shot leaves the player: the held tool's muzzle /
-    -- handle when we can find one, else the head, else the camera.
-    function SilentAim.getOrigin()
-        local char = LocalPlayer.Character
-        local tool = char and char:FindFirstChildOfClass("Tool")
-        if tool then
-            local handle = tool:FindFirstChild("Handle")
-            if handle and handle:IsA("BasePart") then return handle.Position end
-            for _, d in ipairs(tool:GetDescendants()) do
-                if d:IsA("BasePart") then
-                    local n = string.lower(d.Name)
-                    if string.find(n, "muzzle", 1, true) or string.find(n, "barrel", 1, true)
-                        or string.find(n, "tip", 1, true) or string.find(n, "blade", 1, true) then
-                        return d.Position
-                    end
-                end
-            end
-        end
-        local head = char and char:FindFirstChild("Head")
-        if head and head:IsA("BasePart") then return head.Position end
-        local camera = workspace.CurrentCamera
-        return camera and camera.CFrame.Position
-    end
-
-    function SilentAim.velocity(part)
-        local v = part.AssemblyLinearVelocity
-        if not v or v.Magnitude < 0.05 then v = part.Velocity end
-        return v or Vector3.zero
-    end
-
-    -- Leads the target so moving players are still hit when the shot lands.
-    -- Projectile Speed 0 => hitscan (only latency is compensated); a speed makes
-    -- the lead scale with distance. The lead time is clamped to 1.5s so a bad
-    -- reading can never fling the aim.
     function SilentAim.predict(part)
         if not part or not part.Parent then return part and part.Position or nil end
-        local basePos = part.Position
-        if flagVal("SAHKPrediction") == false then return basePos end
-        local vel = SilentAim.velocity(part)
-        if vel.Magnitude < 0.05 then return basePos end
-        local speed = flagVal("SAHKProjectileSpeed") or 0
-        local origin = SilentAim.getOrigin() or basePos
-        local dist = (basePos - origin).Magnitude
-        local travel = speed > 0 and (dist / speed) or 0
-        local lead = math.clamp(travel + SilentAim.getPing(), 0, 1.5)
-        return basePos + vel * lead
+        return part.Position
     end
 
     function SilentAim.findTarget()
@@ -3397,8 +3339,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     local saCfgG = saSub:AddGroup("CONFIG", Icons.save, "Right", 330)
     saCfgG:AddCheckbox({ Name = "WallBang", Flag = "SAHKWallBang" })
     saCfgG:AddCheckbox({ Name = "Bullet Teleport", Flag = "SAHKBulletTeleport" })
-    saCfgG:AddCheckbox({ Name = "Prediction", Default = true, Flag = "SAHKPrediction" })
-    saCfgG:AddSlider({ Name = "Projectile Speed", Min = 0, Max = 2000, Default = 0, Flag = "SAHKProjectileSpeed" })
     saTargetPlayerDD = saCfgG:AddDropdown({ Name = "Target Player", Items = { "All" }, Flag = "SAHKTargetPlayer" })
     saCfgG:AddDropdown({ Name = "Priority Mode", Items = { "Crosshair", "Distance", "Health" }, Default = "Crosshair", Flag = "SAHKPriorityMode" })
     saCfgG:AddSlider({ Name = "Hit Chance", Min = 0, Max = 100, Default = 100, Suffix = "%", Flag = "SAHKHitChance" })
