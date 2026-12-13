@@ -313,6 +313,11 @@ ma1:AddSlider({ Name = "Seconds In Water", Min = 0, Max = 10, Default = 0.5, Dec
 local PArmor = PlayersTab:AddSubtab("Armor")
 local PGen   = PlayersTab:AddSubtab("Player")
 
+-- ---------- KILLSWITCH (sits above Utility) ----------
+local pk0 = PGen:AddGroup("Killswitch", Icons.dagger, "Left", 90)
+pk0:AddCheckbox({ Name = "Kill Character", Flag = "ks_killchar", Notify = false,
+    Callback = function(v) if Library.KillCharacter then Library.KillCharacter(v) end end })
+
 -- ---------- PLAYER (utility) ----------
 local pu1 = PGen:AddGroup("Utility", Icons.user, "Left", 185)
 pu1:AddCheckbox({ Name = "Infinite Backpack", Flag = "pl_infbackpack" })
