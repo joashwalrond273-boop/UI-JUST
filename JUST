@@ -1364,6 +1364,20 @@ local function TSG_InitCombat(Window, Library, Icons)
 
         local maxDist = Library.Flags.cb_cl_studs or 20
         local myPos = root.Position
+        -- Camlock FOV: only pick targets inside a forward cone instead of a full
+        -- 360 sweep. The water aimbot reads its own FOV slider.
+        local activeFov = inWater and (Library.Flags.cb_cl_swimfov or 360) or (Library.Flags.cb_cl_fov or 360)
+        local function withinCamFov(targetRoot)
+            if not activeFov or activeFov >= 360 then return true end
+            local cam = workspace.CurrentCamera
+            local look = (cam and cam.CFrame.LookVector) or root.CFrame.LookVector
+            local flatLook = Vector3.new(look.X, 0, look.Z)
+            local toTarget = targetRoot.Position - myPos
+            local flatTo = Vector3.new(toTarget.X, 0, toTarget.Z)
+            if flatLook.Magnitude < 0.001 or flatTo.Magnitude < 0.001 then return true end
+            local ang = math.deg(math.acos(math.clamp(flatLook.Unit:Dot(flatTo.Unit), -1, 1)))
+            return ang <= activeFov / 2
+        end
         local targetSetting = Library.Flags.cb_cl_target or "All"
         local camlockPriority = Library.Flags.cb_cl_priority or "Normal"
         local ignoreTeam = true
@@ -1416,7 +1430,7 @@ local function TSG_InitCombat(Window, Library, Icons)
                 local ok, otherRoot = camlockTargetValid(otherPlayer)
                 if ok then
                     local dist = (otherRoot.Position - myPos).Magnitude
-                    if dist <= maxDist then
+                    if dist <= maxDist and withinCamFov(otherRoot) then
                         if camlockPriority == "Lowest HP Kill" or camlockPriority == "Highest HP Kill" then
                             local h = otherPlayer.Character and otherPlayer.Character:FindFirstChildOfClass("Humanoid")
                             local hp = h and h.Health or math.huge
@@ -3477,6 +3491,8 @@ local function TSG_InitCombat(Window, Library, Icons)
     clCfgG:AddDropdown({ Name = "Aim part", Items = { "Head", "HumanoidRootPart", "UpperTorso" }, Default = "Head", Flag = "cb_cl_aimpart" })
     clCfgG:AddSlider({ Name = "Smoothness", Min = 0.01, Max = 1, Default = 0.2, Decimals = 2, Flag = "cb_cl_smooth" })
     clCfgG:AddSlider({ Name = "Turn smoothness", Min = 0.01, Max = 1, Default = 0.2, Decimals = 2, Flag = "cb_cl_turnsmooth" })
+    clCfgG:AddSlider({ Name = "Camlock FOV", Min = 5, Max = 360, Default = 360, Decimals = 0, Suffix = "°", Flag = "cb_cl_fov" })
+    clCfgG:AddSlider({ Name = "Swim FOV", Min = 5, Max = 360, Default = 360, Decimals = 0, Suffix = "°", Flag = "cb_cl_swimfov" })
 
     local outG = CamSub:AddGroup("OUTLINE", Icons.feather, "Left", 230)
     outG:AddCheckbox({ Name = "Outline", Flag = "cb_cl_outline" })
