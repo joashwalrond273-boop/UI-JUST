@@ -276,6 +276,7 @@ mw1:AddSlider({ Name = "Swim Speed Value", Min = 16, Max = 40, Default = 30, Dec
 local mk1 = MMove:AddGroup("Sink", Icons.dagger, "Left", 120)
 mk1:AddDropdown({ Name = "Sink Function", Items = { "Sink Fast PVP", "Rise Fast PVP" }, Default = {}, Multi = true, Flag = "mv_sink_fn" })
 mk1:AddSlider({ Name = "Fast PVP Speed", Min = 10, Max = 100, Default = 60, Flag = "mv_sink_speed" })
+mk1:AddSlider({ Name = "Sink Delay", Min = 0, Max = 5, Default = 0.5, Decimals = 1, Suffix = "s", Flag = "mv_sink_delay" })
 
 -- ---------- ADVANCE FLY (folded in under Sink) ----------
 local mf1 = MMove:AddGroup("Advance Fly", Icons.axe_battle, "Left", 150)
@@ -315,8 +316,7 @@ local PGen   = PlayersTab:AddSubtab("Player")
 
 -- ---------- KILLSWITCH (sits above Utility) ----------
 local pk0 = PGen:AddGroup("Killswitch", Icons.dagger, "Left", 90)
-pk0:AddCheckbox({ Name = "Kill Character", Flag = "ks_killchar", Notify = false,
-    Callback = function(v) if Library.KillCharacter then Library.KillCharacter(v) end end })
+pk0:AddButton({ Name = "Kill Character", Callback = function() if Library.KillCharacter then Library.KillCharacter() end end })
 
 -- ---------- PLAYER (utility) ----------
 local pu1 = PGen:AddGroup("Utility", Icons.user, "Left", 185)
@@ -7202,20 +7202,29 @@ local function TSG_InitMovement(Window, Library, Icons)
             local cam = workspace.CurrentCamera
             local lookY = cam and cam.CFrame.LookVector.Y or 0
             local speed = flag("mv_sink_speed") or 60
+            local delay = flag("mv_sink_delay") or 0
             local now = tick()
+            -- `delay` holds the dive/rise back for the chosen time after you start
+            -- looking down/up; once it elapses the speed ramps from gentle to full.
             if sinkOn and lookY <= -0.9 then
                 if not sinkStart then sinkStart = now end
-                local vel = math.min(speed, RAMP_SPEED)
-                if now - sinkStart >= RAMP_TIME then vel = speed end
-                root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, -vel, root.AssemblyLinearVelocity.Z)
+                if now - sinkStart >= delay then
+                    local rampT = now - sinkStart - delay
+                    local vel = math.min(speed, RAMP_SPEED)
+                    if rampT >= RAMP_TIME then vel = speed end
+                    root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, -vel, root.AssemblyLinearVelocity.Z)
+                end
             else
                 sinkStart = nil
             end
             if riseOn and lookY >= 0.85 then
                 if not riseStart then riseStart = now end
-                local vel = math.min(speed, RAMP_SPEED)
-                if now - riseStart >= RAMP_TIME then vel = speed end
-                root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, vel, root.AssemblyLinearVelocity.Z)
+                if now - riseStart >= delay then
+                    local rampT = now - riseStart - delay
+                    local vel = math.min(speed, RAMP_SPEED)
+                    if rampT >= RAMP_TIME then vel = speed end
+                    root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X, vel, root.AssemblyLinearVelocity.Z)
+                end
             else
                 riseStart = nil
             end
