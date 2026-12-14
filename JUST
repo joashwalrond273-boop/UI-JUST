@@ -9311,9 +9311,10 @@ end
 -- Reuses the mn_tp_side / mn_tp_dist flags shared with the Teleport menu.
 -- ============================================================================
 local function TSG_InitSearch(Window, Library, Icons)
-    local Players     = game:GetService("Players")
-    local HttpService = game:GetService("HttpService")
-    local LocalPlayer = Players.LocalPlayer
+    local Players           = game:GetService("Players")
+    local HttpService       = game:GetService("HttpService")
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local LocalPlayer       = Players.LocalPlayer
 
     local function notify(text, title) pcall(function() Window:Notify(text, title) end) end
 
@@ -9357,13 +9358,25 @@ local function TSG_InitSearch(Window, Library, Icons)
 
     -- ---------- spectate (camera locks onto the chosen player) ----------
     local spectateTarget = nil
+    local function waitHumanoid(plr, timeout)
+        local start = tick()
+        while tick() - start < (timeout or 3) do
+            local char = plr.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            if hum then return hum end
+            task.wait(0.1)
+        end
+        return nil
+    end
     local function spectate(plr)
+        local hum = waitHumanoid(plr)
         local cam = workspace.CurrentCamera
-        local char = plr.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
         if not (cam and hum) then notify("Player not loaded yet.", "Spectate"); return end
-        spectateTarget = plr
+        -- Games often leave the camera in Scriptable mode; without flipping it back
+        -- to Custom the CameraSubject assignment is ignored and nothing happens.
+        pcall(function() if cam.CameraType ~= Enum.CameraType.Custom then cam.CameraType = Enum.CameraType.Custom end end)
         cam.CameraSubject = hum
+        spectateTarget = plr
         notify("Spectating " .. plr.Name .. ".", "Spectate")
     end
     TSG_Loop.connect(function()
@@ -9372,22 +9385,20 @@ local function TSG_InitSearch(Window, Library, Icons)
         local cam = workspace.CurrentCamera
         local char = spectateTarget.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if cam and hum and cam.CameraSubject ~= hum then cam.CameraSubject = hum end
+        if cam and hum then
+            if cam.CameraType ~= Enum.CameraType.Custom then cam.CameraType = Enum.CameraType.Custom end
+            if cam.CameraSubject ~= hum then cam.CameraSubject = hum end
+        end
     end)
 
     -- ---------- teleport (spawn side / distance come from the Teleport flags) ----------
-    local function teleportTo(plr)
+    -- Mirrors the Teleport menu: prefer the game's reset remote when it exists so
+    -- the move survives server-side position validation, then fall back to moving
+    -- the root part directly.
+    local function teleportCF(plr, side, dist)
         local char = plr.Character
-        local start = tick()
-        while tick() - start < 3 do
-            char = plr.Character
-            if char and char:FindFirstChild("HumanoidRootPart") then break end
-            task.wait(0.1)
-        end
         local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if not hrp then notify("Player not streamed in yet.", "Teleport"); return end
-        local side = Library.Flags.mn_tp_side or "Behind"
-        local dist = tonumber(Library.Flags.mn_tp_dist) or 30
+        if not hrp then return nil end
         local cf = hrp.CFrame
         local dir
         if side == "Front" then dir = cf.LookVector
@@ -9395,13 +9406,51 @@ local function TSG_InitSearch(Window, Library, Icons)
         elseif side == "Right" then dir = cf.RightVector
         else dir = -cf.LookVector end
         local pos = cf.Position + dir * dist
+        return CFrame.new(pos, pos - dir)
+    end
+    local function applyTeleport(plr, side, dist)
         local c = LocalPlayer.Character
         local root = c and c:FindFirstChild("HumanoidRootPart")
-        if root then
-            root.CFrame = CFrame.new(pos, pos - dir)
+        local cf = teleportCF(plr, side, dist)
+        if root and cf then
+            root.CFrame = cf
             root.AssemblyLinearVelocity = Vector3.zero
             notify("Teleported to " .. plr.Name .. ".", "Teleport")
+            return true
         end
+        return false
+    end
+    local function teleportTo(plr)
+        local start = tick()
+        while tick() - start < 3 do
+            local char = plr.Character
+            if char and char:FindFirstChild("HumanoidRootPart") then break end
+            task.wait(0.1)
+        end
+        local char = plr.Character
+        if not (char and char:FindFirstChild("HumanoidRootPart")) then
+            notify("Player not streamed in yet.", "Teleport"); return
+        end
+        local side = Library.Flags.mn_tp_side or "Behind"
+        local dist = tonumber(Library.Flags.mn_tp_dist) or 30
+        local remoteInterface = ReplicatedStorage:FindFirstChild("remoteInterface")
+        local charFolder = remoteInterface and remoteInterface:FindFirstChild("character")
+        local resetRemote = charFolder and charFolder:FindFirstChild("reset")
+        if resetRemote then
+            local pending = true
+            local conn
+            conn = LocalPlayer.CharacterAdded:Connect(function()
+                if not pending then return end
+                pending = false
+                if conn then conn:Disconnect() end
+                task.wait(1)
+                applyTeleport(plr, side, dist)
+            end)
+            local ok = pcall(function() resetRemote:InvokeServer() end)
+            if ok then return end
+            pending = false; if conn then conn:Disconnect() end
+        end
+        applyTeleport(plr, side, dist)
     end
 
     -- ---------- build the "Search" section on the Main tab (beside "Misc") ----------
