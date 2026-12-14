@@ -9368,7 +9368,23 @@ local function TSG_InitSearch(Window, Library, Icons)
         end
         return nil
     end
+    -- Put the camera back on our own character and clear the follow target.
+    local function stopSpectate(silent)
+        spectateTarget = nil
+        local cam = workspace.CurrentCamera
+        if cam then
+            local char = LocalPlayer.Character
+            local hum = char and char:FindFirstChildOfClass("Humanoid")
+            pcall(function()
+                if cam.CameraType ~= Enum.CameraType.Custom then cam.CameraType = Enum.CameraType.Custom end
+                if hum then cam.CameraSubject = hum end
+            end)
+        end
+        if not silent then notify("Stopped spectating.", "Spectate") end
+    end
     local function spectate(plr)
+        -- Tapping the same eye again stops the spectate.
+        if spectateTarget == plr then stopSpectate(); return end
         local hum = waitHumanoid(plr)
         local cam = workspace.CurrentCamera
         if not (cam and hum) then notify("Player not loaded yet.", "Spectate"); return end
@@ -9381,7 +9397,8 @@ local function TSG_InitSearch(Window, Library, Icons)
     end
     TSG_Loop.connect(function()
         if not spectateTarget then return end
-        if not spectateTarget.Parent then spectateTarget = nil; return end
+        -- Target left / despawned: drop the follow and hand the camera back.
+        if not spectateTarget.Parent then stopSpectate(true); return end
         local cam = workspace.CurrentCamera
         local char = spectateTarget.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
