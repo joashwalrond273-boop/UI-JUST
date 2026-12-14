@@ -9358,6 +9358,9 @@ local function TSG_InitSearch(Window, Library, Icons)
 
     -- ---------- spectate (camera locks onto the chosen player) ----------
     local spectateTarget = nil
+    -- Forward-declared so the HUD block below and the spectate helpers can refer to
+    -- each other regardless of definition order.
+    local spectate, stopSpectate, showHUD, hideHUD
     local function waitHumanoid(plr, timeout)
         local start = tick()
         while tick() - start < (timeout or 3) do
@@ -9368,8 +9371,166 @@ local function TSG_InitSearch(Window, Library, Icons)
         end
         return nil
     end
+
+    -- ---------- spectate HUD (Previous / Next / Stop) ----------
+    -- Floats over the game while a spectate is active and is hidden the moment
+    -- spectating stops. Its Next/Previous walk the same order the Player Search
+    -- board shows (pinned first, then display name), so the two stay in sync.
+    local board
+    do
+        local gui = Window.Gui
+        local hud = Instance.new("Frame")
+        hud.Name = "SpectateHUD"
+        hud.AnchorPoint = Vector2.new(0.5, 1)
+        hud.Position = UDim2.new(0.5, 0, 1, -30)
+        hud.Size = UDim2.fromOffset(380, 62)
+        hud.BackgroundColor3 = Theme.WindowBg
+        hud.BackgroundTransparency = 0.08
+        hud.BorderSizePixel = 0
+        hud.Visible = false
+        hud.ZIndex = 100
+        hud.Parent = gui
+
+        local hudCorner = Instance.new("UICorner")
+        hudCorner.CornerRadius = UDim.new(0, 14)
+        hudCorner.Parent = hud
+        local hudStroke = Instance.new("UIStroke")
+        hudStroke.Color = Theme.Accent
+        hudStroke.Transparency = 0.4
+        hudStroke.Thickness = 1.5
+        hudStroke.Parent = hud
+
+        -- accent rail on the left edge
+        local rail = Instance.new("Frame")
+        rail.AnchorPoint = Vector2.new(0, 0.5)
+        rail.Position = UDim2.new(0, 11, 0.5, 0)
+        rail.Size = UDim2.new(0, 4, 1, -22)
+        rail.BackgroundColor3 = Theme.Accent
+        rail.BorderSizePixel = 0
+        rail.ZIndex = 101
+        rail.Parent = hud
+        local railCorner = Instance.new("UICorner")
+        railCorner.CornerRadius = UDim.new(1, 0)
+        railCorner.Parent = rail
+
+        local cap = Instance.new("TextLabel")
+        cap.BackgroundTransparency = 1
+        cap.Position = UDim2.fromOffset(25, 12)
+        cap.Size = UDim2.new(1, -200, 0, 14)
+        cap.Font = Enum.Font.GothamMedium
+        cap.Text = "SPECTATING"
+        cap.TextSize = 11
+        cap.TextColor3 = Theme.TextDisabled
+        cap.TextXAlignment = Enum.TextXAlignment.Left
+        cap.ZIndex = 101
+        cap.Parent = hud
+
+        local who = Instance.new("TextLabel")
+        who.BackgroundTransparency = 1
+        who.Position = UDim2.fromOffset(25, 27)
+        who.Size = UDim2.new(1, -200, 0, 22)
+        who.Font = Enum.Font.GothamBold
+        who.Text = "-"
+        who.TextSize = 16
+        who.TextColor3 = Theme.Text
+        who.TextXAlignment = Enum.TextXAlignment.Left
+        who.TextTruncate = Enum.TextTruncate.AtEnd
+        who.ZIndex = 101
+        who.Parent = hud
+
+        local function hudButton(rightOffset, label)
+            local b = Instance.new("TextButton")
+            b.AnchorPoint = Vector2.new(1, 0.5)
+            b.Position = UDim2.new(1, -rightOffset, 0.5, 0)
+            b.Size = UDim2.fromOffset(54, 38)
+            b.BackgroundColor3 = Theme.Button
+            b.BackgroundTransparency = 0.1
+            b.AutoButtonColor = false
+            b.Text = label
+            b.Font = Enum.Font.GothamBold
+            b.TextSize = 14
+            b.TextColor3 = Theme.Text
+            b.ZIndex = 101
+            b.Parent = hud
+            local c = Instance.new("UICorner")
+            c.CornerRadius = UDim.new(1, 0)
+            c.Parent = b
+            local s = Instance.new("UIStroke")
+            s.Color = Theme.Border
+            s.Transparency = 0.85
+            s.Parent = b
+            b.MouseEnter:Connect(function()
+                b.BackgroundColor3 = Theme.ButtonHovered
+                b.BackgroundTransparency = 0
+            end)
+            b.MouseLeave:Connect(function()
+                b.BackgroundColor3 = Theme.Button
+                b.BackgroundTransparency = 0.1
+            end)
+            return b
+        end
+
+        local stopBtn = hudButton(12, "Stop")
+        stopBtn.TextColor3 = Theme.Accent
+        local nextBtn = hudButton(12 + 54 + 6, "Next")
+        local prevBtn = hudButton(12 + (54 + 6) * 2, "Prev")
+
+        local function bindHud(btn, fn)
+            btn.InputBegan:Connect(function(input)
+                local t = input.UserInputType
+                if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
+                    fn()
+                end
+            end)
+        end
+
+        -- Current roster in board order, restricted to players still present.
+        local function orderedPlayers()
+            local out = {}
+            if board then
+                for _, e in ipairs(board.GetOrdered() or {}) do
+                    if e.Player and e.Player.Parent then out[#out + 1] = e.Player end
+                end
+            end
+            if #out == 0 then
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= LocalPlayer then out[#out + 1] = p end
+                end
+            end
+            return out
+        end
+
+        local function stepSpectate(dir)
+            local list = orderedPlayers()
+            if #list == 0 then notify("No players to spectate.", "Spectate"); return end
+            local idx = 0
+            for i, p in ipairs(list) do
+                if p == spectateTarget then idx = i break end
+            end
+            local target
+            if idx == 0 then
+                target = (dir > 0) and list[1] or list[#list]
+            else
+                target = list[((idx - 1 + dir) % #list) + 1]
+            end
+            if target and target ~= spectateTarget then spectate(target) end
+        end
+
+        bindHud(prevBtn, function() stepSpectate(-1) end)
+        bindHud(nextBtn, function() stepSpectate(1) end)
+        bindHud(stopBtn, function() stopSpectate() end)
+
+        showHUD = function(plr)
+            who.Text = (plr and plr.Name) or "-"
+            hud.Visible = true
+        end
+        hideHUD = function()
+            hud.Visible = false
+        end
+    end
+
     -- Put the camera back on our own character and clear the follow target.
-    local function stopSpectate(silent)
+    stopSpectate = function(silent)
         spectateTarget = nil
         local cam = workspace.CurrentCamera
         if cam then
@@ -9380,9 +9541,10 @@ local function TSG_InitSearch(Window, Library, Icons)
                 if hum then cam.CameraSubject = hum end
             end)
         end
+        hideHUD()
         if not silent then notify("Stopped spectating.", "Spectate") end
     end
-    local function spectate(plr)
+    spectate = function(plr)
         -- Tapping the same eye again stops the spectate.
         if spectateTarget == plr then stopSpectate(); return end
         local hum = waitHumanoid(plr)
@@ -9393,6 +9555,7 @@ local function TSG_InitSearch(Window, Library, Icons)
         pcall(function() if cam.CameraType ~= Enum.CameraType.Custom then cam.CameraType = Enum.CameraType.Custom end end)
         cam.CameraSubject = hum
         spectateTarget = plr
+        showHUD(plr)
         notify("Spectating " .. plr.Name .. ".", "Spectate")
     end
     TSG_Loop.connect(function()
@@ -9472,7 +9635,7 @@ local function TSG_InitSearch(Window, Library, Icons)
 
     -- ---------- build the "Search" section on the Main tab (beside "Misc") ----------
     local SearchSub = MainTab:AddSubtab("Search")
-    SearchSub:AddPlayerSearch({
+    board = SearchSub:AddPlayerSearch({
         Title = "Player Search",
         Placeholder = "Search players...",
         GetPlayers = function()
