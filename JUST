@@ -352,23 +352,16 @@ pi2:AddSlider({ Name = "Void Y Level", Min = -500, Max = 0, Default = -100, Flag
 -- Source layout: SPECTATE / TELEPORT / ATTACH / FLING.
 local PInteract = PlayersTab:AddSubtab("Interactions")
 
--- SPECTATE
+-- SPECTATE (spectating itself now lives in the Player Search board; only the
+-- freecam controls remain here).
 local spg1 = PInteract:AddGroup("Spectate", Icons.ghost, "Left", 210)
-spg1:AddCheckbox({ Name = "Spectate", Flag = "mn_spec" })
--- URIEL fills this list with the server's players at runtime.
-spg1:AddDropdown({ Name = "Select Player", Items = {}, Default = "", Flag = "mn_spec_player" })
-spg1:AddSeparator()
 spg1:AddCheckbox({ Name = "Freecam", Flag = "mn_spec_freecam" })
 spg1:AddSlider({ Name = "Freecam Speed", Min = 5, Max = 300, Default = 50, Flag = "mn_spec_freecam_speed" })
 spg1:AddSlider({ Name = "Turn Speed", Min = 10, Max = 150, Default = 100, Flag = "mn_spec_turn" })
 spg1:AddButton({ Name = "Teleport Body To Camera", Callback = function() if TSG.Actions.spectateTeleportBody then TSG.Actions.spectateTeleportBody() end end })
 
--- TELEPORT
-local tpg1 = PInteract:AddGroup("Teleport", Icons.dagger, "Right", 160)
-tpg1:AddDropdown({ Name = "Select Player", Items = {}, Default = "", Flag = "mn_tp_player" })
-tpg1:AddDropdown({ Name = "Spawn Side", Items = { "Behind", "Front", "Left", "Right" }, Default = "Behind", Flag = "mn_tp_side" })
-tpg1:AddButton({ Name = "Teleport", Callback = function() if TSG.Actions.teleportToPlayer then TSG.Actions.teleportToPlayer() end end })
-tpg1:AddSlider({ Name = "Spawn Distance", Min = 0, Max = 100, Default = 30, Flag = "mn_tp_dist" })
+-- The TELEPORT group was removed: teleporting to a player is now handled by the
+-- Player Search board's arrow button.
 
 -- ATTACH
 local atg1 = PInteract:AddGroup("Attach", Icons.axe_battle, "Left", 210)
@@ -4440,7 +4433,7 @@ local function TSG_InitMain(Window, Library, Icons)
     end
     local function refreshPlayerDropdowns()
         local names = playerNameList()
-        for _, fname in ipairs({ "mn_spec_player", "mn_tp_player", "mn_attach_player" }) do
+        for _, fname in ipairs({ "mn_attach_player" }) do
             local el = element(fname)
             if el and el.Refresh then pcall(function() el:Refresh(names) end) end
         end
@@ -4449,36 +4442,10 @@ local function TSG_InitMain(Window, Library, Icons)
     track("MainPlayerAdded", Players.PlayerAdded:Connect(function() task.wait(0.2); refreshPlayerDropdowns() end))
     track("MainPlayerRemoving", Players.PlayerRemoving:Connect(function() task.wait(0.2); refreshPlayerDropdowns() end))
 
-    local spectators = {}
-    local function startSpectate()
-        disconnect("SpectateLoop")
-        local target = flag("mn_spec_player")
-        local tp = target and target ~= "" and Players:FindFirstChild(target)
-        local thum = tp and tp.Character and tp.Character:FindFirstChildOfClass("Humanoid")
-        local cam = workspace.CurrentCamera
-        if thum and cam then cam.CameraSubject = thum end
-    end
-    onChange("mn_spec", function(v)
-        if v then
-            LoopConnect(function()
-                if not flag("mn_spec") then return end
-                local target = flag("mn_spec_player")
-                local tp = target and target ~= "" and Players:FindFirstChild(target)
-                local thum = tp and tp.Character and tp.Character:FindFirstChildOfClass("Humanoid")
-                local cam = workspace.CurrentCamera
-                if thum and cam and cam.CameraSubject ~= thum then cam.CameraSubject = thum end
-            end)
-            startSpectate()
-        else
-            disconnect("SpectateLoop")
-            local cam = workspace.CurrentCamera
-            local hum = getHumanoid()
-            if cam and hum then cam.CameraSubject = hum end
-        end
-    end)
-    onChange("mn_spec_player", function() refreshPlayerDropdowns() end)
+    -- Spectating used to be driven from the Interactions menu; it now lives in
+    -- the Player Search board (the eye button), so the old toggle/dropdown
+    -- wiring was removed. Only the freecam controls remain below.
 
-    -- Freecam (ported from URIEL's FreecamState logic)
     local FreecamState = { active = false, pos = Vector3.zero, yaw = 0, pitch = 0, speed = 50, turn = 1, keys = {}, lookDelta = Vector2.zero, controls = nil, frozen = false, frozenHumanoid = nil, frozenParts = nil, saved = nil }
 
     -- Grab the default ControlModule so the on-screen joystick (mobile) and WASD
@@ -4650,9 +4617,6 @@ local function TSG_InitMain(Window, Library, Icons)
 
     onChange("mn_spec_freecam", function(v)
         if v then
-            -- Spectate keeps rewriting the camera subject, so turn it off first
-            -- (matches URIEL's freecam/spectate exclusivity).
-            if flag("mn_spec") then local el = element("mn_spec"); if el then pcall(function() el:Set(false) end) end end
             startFreecam()
         else
             stopFreecam()
@@ -4686,63 +4650,8 @@ local function TSG_InitMain(Window, Library, Icons)
         end)
     end
 
-    -- ========================================================================
-    -- TELEPORT TO PLAYER
-    -- ========================================================================
-    TSG.Actions.teleportToPlayer = function()
-        local savedName = flag("mn_tp_player")
-        if not savedName or savedName == "" then notify("Select a player first.", "Teleport"); return end
-        local target = Players:FindFirstChild(savedName)
-        if not target then notify("Player not found.", "Teleport"); return end
-        local char = target.Character
-        local start = tick()
-        while tick() - start < 3 do
-            char = target.Character
-            if char and char:FindFirstChild("Humanoid") and char:FindFirstChild("HumanoidRootPart") then break end
-            task.wait(0.1)
-        end
-        if not char or not char:FindFirstChild("HumanoidRootPart") then notify("Player not streamed in yet.", "Teleport"); return end
-        local side = flag("mn_tp_side") or "Behind"
-        local dist = tonumber(flag("mn_tp_dist")) or 30
-        local function resolve()
-            local c = target.Character
-            local hrp = c and c:FindFirstChild("HumanoidRootPart")
-            if not hrp then return nil end
-            local cf = hrp.CFrame
-            local dir
-            if side == "Front" then dir = cf.LookVector
-            elseif side == "Left" then dir = -cf.RightVector
-            elseif side == "Right" then dir = cf.RightVector
-            else dir = -cf.LookVector end
-            local pos = cf.Position + dir * dist
-            return CFrame.new(pos, pos - dir)
-        end
-        -- reset then teleport on respawn
-        local resetRemote = remoteInterface and (function()
-            local cf = remoteInterface:FindFirstChild("character"); return cf and cf:FindFirstChild("reset")
-        end)()
-        if resetRemote then
-            local pending = true
-            local conn
-            conn = LocalPlayer.CharacterAdded:Connect(function()
-                if not pending then return end
-                pending = false
-                if conn then conn:Disconnect() end
-                task.wait(1)
-                local root = getRootPart()
-                if root then
-                    local cf = resolve()
-                    if cf then root.CFrame = cf; root.AssemblyLinearVelocity = Vector3.zero; notify("Teleported to " .. savedName .. ".", "Teleport") end
-                end
-            end)
-            local ok = pcall(function() resetRemote:InvokeServer() end)
-            if ok then return end
-            pending = false; if conn then conn:Disconnect() end
-        end
-        local root = getRootPart()
-        local cf = resolve()
-        if root and cf then root.CFrame = cf; notify("Teleported to " .. savedName .. ".", "Teleport") end
-    end
+    -- Teleporting to a player moved into the UI library (the Player Search
+    -- board's arrow button), so the old Teleport-menu action was removed.
 
     -- ========================================================================
     -- ATTACH
@@ -9308,12 +9217,12 @@ end
 -- PLAYER SEARCH -- the Main tab's "Search" section (sits right beside "Misc").
 -- A full-width board listing every player in the server with their avatar,
 -- studs and health, plus one-tap spectate / teleport / favourite actions.
--- Reuses the mn_tp_side / mn_tp_dist flags shared with the Teleport menu.
+-- Spectate and teleport run inside the UI library; the host only supplies the
+-- roster, live stats and the persisted favourites.
 -- ============================================================================
 local function TSG_InitSearch(Window, Library, Icons)
     local Players           = game:GetService("Players")
     local HttpService       = game:GetService("HttpService")
-    local ReplicatedStorage = game:GetService("ReplicatedStorage")
     local LocalPlayer       = Players.LocalPlayer
 
     local function notify(text, title) pcall(function() Window:Notify(text, title) end) end
@@ -9356,286 +9265,14 @@ local function TSG_InitSearch(Window, Library, Icons)
         return 0, 0
     end
 
-    -- ---------- spectate (camera locks onto the chosen player) ----------
-    local spectateTarget = nil
-    -- Forward-declared so the HUD block below and the spectate helpers can refer to
-    -- each other regardless of definition order.
-    local spectate, stopSpectate, showHUD, hideHUD
-    local function waitHumanoid(plr, timeout)
-        local start = tick()
-        while tick() - start < (timeout or 3) do
-            local char = plr.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            if hum then return hum end
-            task.wait(0.1)
-        end
-        return nil
-    end
-
-    -- ---------- spectate HUD (Previous / Next / Stop) ----------
-    -- Floats over the game while a spectate is active and is hidden the moment
-    -- spectating stops. Its Next/Previous walk the same order the Player Search
-    -- board shows (pinned first, then display name), so the two stay in sync.
-    local board
-    do
-        local gui = Window.Gui
-        local hud = Instance.new("Frame")
-        hud.Name = "SpectateHUD"
-        hud.AnchorPoint = Vector2.new(0.5, 1)
-        hud.Position = UDim2.new(0.5, 0, 1, -30)
-        hud.Size = UDim2.fromOffset(380, 62)
-        hud.BackgroundColor3 = Theme.WindowBg
-        hud.BackgroundTransparency = 0.08
-        hud.BorderSizePixel = 0
-        hud.Visible = false
-        hud.ZIndex = 100
-        hud.Parent = gui
-
-        local hudCorner = Instance.new("UICorner")
-        hudCorner.CornerRadius = UDim.new(0, 14)
-        hudCorner.Parent = hud
-        local hudStroke = Instance.new("UIStroke")
-        hudStroke.Color = Theme.Accent
-        hudStroke.Transparency = 0.4
-        hudStroke.Thickness = 1.5
-        hudStroke.Parent = hud
-
-        -- accent rail on the left edge
-        local rail = Instance.new("Frame")
-        rail.AnchorPoint = Vector2.new(0, 0.5)
-        rail.Position = UDim2.new(0, 11, 0.5, 0)
-        rail.Size = UDim2.new(0, 4, 1, -22)
-        rail.BackgroundColor3 = Theme.Accent
-        rail.BorderSizePixel = 0
-        rail.ZIndex = 101
-        rail.Parent = hud
-        local railCorner = Instance.new("UICorner")
-        railCorner.CornerRadius = UDim.new(1, 0)
-        railCorner.Parent = rail
-
-        local cap = Instance.new("TextLabel")
-        cap.BackgroundTransparency = 1
-        cap.Position = UDim2.fromOffset(25, 12)
-        cap.Size = UDim2.new(1, -200, 0, 14)
-        cap.Font = Enum.Font.GothamMedium
-        cap.Text = "SPECTATING"
-        cap.TextSize = 11
-        cap.TextColor3 = Theme.TextDisabled
-        cap.TextXAlignment = Enum.TextXAlignment.Left
-        cap.ZIndex = 101
-        cap.Parent = hud
-
-        local who = Instance.new("TextLabel")
-        who.BackgroundTransparency = 1
-        who.Position = UDim2.fromOffset(25, 27)
-        who.Size = UDim2.new(1, -200, 0, 22)
-        who.Font = Enum.Font.GothamBold
-        who.Text = "-"
-        who.TextSize = 16
-        who.TextColor3 = Theme.Text
-        who.TextXAlignment = Enum.TextXAlignment.Left
-        who.TextTruncate = Enum.TextTruncate.AtEnd
-        who.ZIndex = 101
-        who.Parent = hud
-
-        local function hudButton(rightOffset, label)
-            local b = Instance.new("TextButton")
-            b.AnchorPoint = Vector2.new(1, 0.5)
-            b.Position = UDim2.new(1, -rightOffset, 0.5, 0)
-            b.Size = UDim2.fromOffset(54, 38)
-            b.BackgroundColor3 = Theme.Button
-            b.BackgroundTransparency = 0.1
-            b.AutoButtonColor = false
-            b.Text = label
-            b.Font = Enum.Font.GothamBold
-            b.TextSize = 14
-            b.TextColor3 = Theme.Text
-            b.ZIndex = 101
-            b.Parent = hud
-            local c = Instance.new("UICorner")
-            c.CornerRadius = UDim.new(1, 0)
-            c.Parent = b
-            local s = Instance.new("UIStroke")
-            s.Color = Theme.Border
-            s.Transparency = 0.85
-            s.Parent = b
-            b.MouseEnter:Connect(function()
-                b.BackgroundColor3 = Theme.ButtonHovered
-                b.BackgroundTransparency = 0
-            end)
-            b.MouseLeave:Connect(function()
-                b.BackgroundColor3 = Theme.Button
-                b.BackgroundTransparency = 0.1
-            end)
-            return b
-        end
-
-        local stopBtn = hudButton(12, "Stop")
-        stopBtn.TextColor3 = Theme.Accent
-        local nextBtn = hudButton(12 + 54 + 6, "Next")
-        local prevBtn = hudButton(12 + (54 + 6) * 2, "Prev")
-
-        local function bindHud(btn, fn)
-            btn.InputBegan:Connect(function(input)
-                local t = input.UserInputType
-                if t == Enum.UserInputType.MouseButton1 or t == Enum.UserInputType.Touch then
-                    fn()
-                end
-            end)
-        end
-
-        -- Current roster in board order, restricted to players still present.
-        local function orderedPlayers()
-            local out = {}
-            if board then
-                for _, e in ipairs(board.GetOrdered() or {}) do
-                    if e.Player and e.Player.Parent then out[#out + 1] = e.Player end
-                end
-            end
-            if #out == 0 then
-                for _, p in ipairs(Players:GetPlayers()) do
-                    if p ~= LocalPlayer then out[#out + 1] = p end
-                end
-            end
-            return out
-        end
-
-        local function stepSpectate(dir)
-            local list = orderedPlayers()
-            if #list == 0 then notify("No players to spectate.", "Spectate"); return end
-            local idx = 0
-            for i, p in ipairs(list) do
-                if p == spectateTarget then idx = i break end
-            end
-            local target
-            if idx == 0 then
-                target = (dir > 0) and list[1] or list[#list]
-            else
-                target = list[((idx - 1 + dir) % #list) + 1]
-            end
-            if target and target ~= spectateTarget then spectate(target) end
-        end
-
-        bindHud(prevBtn, function() stepSpectate(-1) end)
-        bindHud(nextBtn, function() stepSpectate(1) end)
-        bindHud(stopBtn, function() stopSpectate() end)
-
-        showHUD = function(plr)
-            who.Text = (plr and plr.Name) or "-"
-            hud.Visible = true
-        end
-        hideHUD = function()
-            hud.Visible = false
-        end
-    end
-
-    -- Put the camera back on our own character and clear the follow target.
-    stopSpectate = function(silent)
-        spectateTarget = nil
-        local cam = workspace.CurrentCamera
-        if cam then
-            local char = LocalPlayer.Character
-            local hum = char and char:FindFirstChildOfClass("Humanoid")
-            pcall(function()
-                if cam.CameraType ~= Enum.CameraType.Custom then cam.CameraType = Enum.CameraType.Custom end
-                if hum then cam.CameraSubject = hum end
-            end)
-        end
-        hideHUD()
-        if not silent then notify("Stopped spectating.", "Spectate") end
-    end
-    spectate = function(plr)
-        -- Tapping the same eye again stops the spectate.
-        if spectateTarget == plr then stopSpectate(); return end
-        local hum = waitHumanoid(plr)
-        local cam = workspace.CurrentCamera
-        if not (cam and hum) then notify("Player not loaded yet.", "Spectate"); return end
-        -- Games often leave the camera in Scriptable mode; without flipping it back
-        -- to Custom the CameraSubject assignment is ignored and nothing happens.
-        pcall(function() if cam.CameraType ~= Enum.CameraType.Custom then cam.CameraType = Enum.CameraType.Custom end end)
-        cam.CameraSubject = hum
-        spectateTarget = plr
-        showHUD(plr)
-        notify("Spectating " .. plr.Name .. ".", "Spectate")
-    end
-    TSG_Loop.connect(function()
-        if not spectateTarget then return end
-        -- Target left / despawned: drop the follow and hand the camera back.
-        if not spectateTarget.Parent then stopSpectate(true); return end
-        local cam = workspace.CurrentCamera
-        local char = spectateTarget.Character
-        local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if cam and hum then
-            if cam.CameraType ~= Enum.CameraType.Custom then cam.CameraType = Enum.CameraType.Custom end
-            if cam.CameraSubject ~= hum then cam.CameraSubject = hum end
-        end
-    end)
-
-    -- ---------- teleport (spawn side / distance come from the Teleport flags) ----------
-    -- Mirrors the Teleport menu: prefer the game's reset remote when it exists so
-    -- the move survives server-side position validation, then fall back to moving
-    -- the root part directly.
-    local function teleportCF(plr, side, dist)
-        local char = plr.Character
-        local hrp = char and char:FindFirstChild("HumanoidRootPart")
-        if not hrp then return nil end
-        local cf = hrp.CFrame
-        local dir
-        if side == "Front" then dir = cf.LookVector
-        elseif side == "Left" then dir = -cf.RightVector
-        elseif side == "Right" then dir = cf.RightVector
-        else dir = -cf.LookVector end
-        local pos = cf.Position + dir * dist
-        return CFrame.new(pos, pos - dir)
-    end
-    local function applyTeleport(plr, side, dist)
-        local c = LocalPlayer.Character
-        local root = c and c:FindFirstChild("HumanoidRootPart")
-        local cf = teleportCF(plr, side, dist)
-        if root and cf then
-            root.CFrame = cf
-            root.AssemblyLinearVelocity = Vector3.zero
-            notify("Teleported to " .. plr.Name .. ".", "Teleport")
-            return true
-        end
-        return false
-    end
-    local function teleportTo(plr)
-        local start = tick()
-        while tick() - start < 3 do
-            local char = plr.Character
-            if char and char:FindFirstChild("HumanoidRootPart") then break end
-            task.wait(0.1)
-        end
-        local char = plr.Character
-        if not (char and char:FindFirstChild("HumanoidRootPart")) then
-            notify("Player not streamed in yet.", "Teleport"); return
-        end
-        local side = Library.Flags.mn_tp_side or "Behind"
-        local dist = tonumber(Library.Flags.mn_tp_dist) or 30
-        local remoteInterface = ReplicatedStorage:FindFirstChild("remoteInterface")
-        local charFolder = remoteInterface and remoteInterface:FindFirstChild("character")
-        local resetRemote = charFolder and charFolder:FindFirstChild("reset")
-        if resetRemote then
-            local pending = true
-            local conn
-            conn = LocalPlayer.CharacterAdded:Connect(function()
-                if not pending then return end
-                pending = false
-                if conn then conn:Disconnect() end
-                task.wait(1)
-                applyTeleport(plr, side, dist)
-            end)
-            local ok = pcall(function() resetRemote:InvokeServer() end)
-            if ok then return end
-            pending = false; if conn then conn:Disconnect() end
-        end
-        applyTeleport(plr, side, dist)
-    end
+    -- Spectate and teleport now live inside the UI library: the Player Search
+    -- board's eye / arrow buttons drive them directly (see AddPlayerSearch in
+    -- NeverloseUI.lua), so the implementations that used to sit here — along with
+    -- the spectate HUD and the Teleport-menu helpers — were removed.
 
     -- ---------- build the "Search" section on the Main tab (beside "Misc") ----------
     local SearchSub = MainTab:AddSubtab("Search")
-    board = SearchSub:AddPlayerSearch({
+    local board = SearchSub:AddPlayerSearch({
         Title = "Player Search",
         Placeholder = "Search players...",
         GetPlayers = function()
@@ -9659,8 +9296,8 @@ local function TSG_InitSearch(Window, Library, Icons)
             if isPinned then pinned[entry.UserId] = true else pinned[entry.UserId] = nil end
             savePinned()
         end,
-        OnSpectate = function(entry) if entry.Player then spectate(entry.Player) end end,
-        OnTeleport = function(entry) if entry.Player then teleportTo(entry.Player) end end,
+        -- Spectate and teleport are handled inside the library (the eye / arrow
+        -- buttons); no host callbacks are supplied.
     })
 
     notify("Player Search ready.", "Neverlose")
