@@ -79,25 +79,8 @@ local TSG = { Actions = {} }
 -- Source layout: SPECTATE / TELEPORT / SETTINGS / ATTACH / FLING / MISC
 -- (the CHARACTER model/preview board and the COSMETICS section were removed).
 local mnSettings  = MainTab:AddSubtab("Settings")
-local mnInteract  = MainTab:AddSubtab("Interactions")
-
--- ---------- SPECTATE ----------
-local spg1 = mnInteract:AddGroup("Spectate", Icons.ghost, "Left", 210)
-spg1:AddCheckbox({ Name = "Spectate", Flag = "mn_spec" })
--- URIEL fills this list with the server's players at runtime.
-spg1:AddDropdown({ Name = "Select Player", Items = {}, Default = "", Flag = "mn_spec_player" })
-spg1:AddSeparator()
-spg1:AddCheckbox({ Name = "Freecam", Flag = "mn_spec_freecam" })
-spg1:AddSlider({ Name = "Freecam Speed", Min = 5, Max = 300, Default = 50, Flag = "mn_spec_freecam_speed" })
-spg1:AddSlider({ Name = "Turn Speed", Min = 10, Max = 150, Default = 100, Flag = "mn_spec_turn" })
-spg1:AddButton({ Name = "Teleport Body To Camera", Callback = function() if TSG.Actions.spectateTeleportBody then TSG.Actions.spectateTeleportBody() end end })
-
--- ---------- TELEPORT ----------
-local tpg1 = mnInteract:AddGroup("Teleport", Icons.dagger, "Right", 160)
-tpg1:AddDropdown({ Name = "Select Player", Items = {}, Default = "", Flag = "mn_tp_player" })
-tpg1:AddDropdown({ Name = "Spawn Side", Items = { "Behind", "Front", "Left", "Right" }, Default = "Behind", Flag = "mn_tp_side" })
-tpg1:AddButton({ Name = "Teleport", Callback = function() if TSG.Actions.teleportToPlayer then TSG.Actions.teleportToPlayer() end end })
-tpg1:AddSlider({ Name = "Spawn Distance", Min = 0, Max = 100, Default = 30, Flag = "mn_tp_dist" })
+-- The "Interactions" section (Spectate / Teleport / Attach / Fling) was moved off
+-- the Main tab; it is now built on the Players tab, right beside "Player".
 
 -- ---------- SETTINGS: identity header (name-less, spans both columns) ----------
 -- The ECG lifeline now lives inside the header, between the identity block and
@@ -168,37 +151,10 @@ do
     end)
 end
 
--- ---------- ATTACH ----------
-local atg1 = mnInteract:AddGroup("Attach", Icons.axe_battle, "Left", 210)
-atg1:AddCheckbox({ Name = "Attach", Flag = "mn_attach" })
-atg1:AddDropdown({ Name = "Attach Position", Items = { "Behind", "Front", "Float Over", "Hide Beneath", "Orbit" }, Default = "Behind", Flag = "mn_attach_pos" })
-atg1:AddDropdown({ Name = "Player Action", Items = { "None", "Kill Player", "Fling Player" }, Default = "None", Flag = "mn_attach_action" })
-atg1:AddSlider({ Name = "Attach Distance", Min = 0, Max = 20, Default = 2.5, Decimals = 1, Flag = "mn_attach_dist" })
-atg1:AddDropdown({ Name = "Target Player", Items = {}, Default = "", Flag = "mn_attach_player" })
-
--- ---------- FLING ----------
-local flg1 = mnInteract:AddGroup("Fling", Icons.dagger, "Right", 180)
--- Multi-fling (ported from the standalone "MULTI-FLING REMASTERED" script): pick
--- any number of live players, choose a fling method and start / stop from here
--- instead of that script's floating GUI. The player list is filled at runtime.
-flg1:AddCheckbox({ Name = "Touch To Fling", Flag = "mn_fling_touch" })
-flg1:AddSeparator()
-flg1:AddDropdown({ Name = "Target Players", Items = {}, Default = {}, Multi = true, Flag = "mn_fling_targets" })
-flg1:AddDropdown({ Name = "Fling Method", Default = "BodyVelocity", Flag = "mn_fling_method", Items = {
-    "BodyVelocity",
-} })
-flg1:AddButton({ Name = "Start Fling", Callback = function() if TSG.Actions.flingStart then TSG.Actions.flingStart() end end })
-flg1:AddButton({ Name = "Stop Fling", Callback = function() if TSG.Actions.flingStop then TSG.Actions.flingStop() end end })
-flg1:AddButton({ Name = "Select All", Callback = function() if TSG.Actions.flingSelectAll then TSG.Actions.flingSelectAll(true) end end })
-flg1:AddButton({ Name = "Deselect All", Callback = function() if TSG.Actions.flingSelectAll then TSG.Actions.flingSelectAll(false) end end })
-flg1:AddSeparator()
-flg1:AddCheckbox({ Name = "Dropkick", Flag = "mn_fling_dropkick" })
-flg1:AddDropdown({ Name = "Fling Animation", Items = { "Dropkick", "Dropkicking [TRENDY]", "Tenna Kick", "MMA Kick", "Slap", "Slap2", "Push", "Push2" }, Default = "Dropkick", Flag = "mn_fling_anim" })
-
 -- ---------- MISC (moved into the library's built-in "Misc" section) ----------
 -- The library exposes the music section it builds; this group is dropped in
 -- there (right column, next to the music player) instead of the Interactions tab.
-local miscSection = (Library.BGM and Library.BGM.Section) or mnInteract
+local miscSection = (Library.BGM and Library.BGM.Section) or mnSettings
 local msc1 = miscSection:AddGroup(nil, nil, "Right", 140)
 msc1:AddCheckbox({ Name = "Hit Sounds", Flag = "mn_misc_hitsound" })
 -- The URIEL source fills this list from the game's GameSounds/UISounds folders.
@@ -391,6 +347,55 @@ pi2:AddCheckbox({ Name = "Quick Vanish", Flag = "pl_imm_vanish" })
 pi2:AddSlider({ Name = "Health Threshold", Min = 5, Max = 130, Default = 35, Flag = "pl_imm_vanish_hp" })
 pi2:AddCheckbox({ Name = "Anti-Void", Flag = "pl_imm_antivoid" })
 pi2:AddSlider({ Name = "Void Y Level", Min = -500, Max = 0, Default = -100, Flag = "pl_imm_voidlevel" })
+
+-- ---------- INTERACTIONS (moved here from the Main tab, beside "Player") ----------
+-- Source layout: SPECTATE / TELEPORT / ATTACH / FLING.
+local PInteract = PlayersTab:AddSubtab("Interactions")
+
+-- SPECTATE
+local spg1 = PInteract:AddGroup("Spectate", Icons.ghost, "Left", 210)
+spg1:AddCheckbox({ Name = "Spectate", Flag = "mn_spec" })
+-- URIEL fills this list with the server's players at runtime.
+spg1:AddDropdown({ Name = "Select Player", Items = {}, Default = "", Flag = "mn_spec_player" })
+spg1:AddSeparator()
+spg1:AddCheckbox({ Name = "Freecam", Flag = "mn_spec_freecam" })
+spg1:AddSlider({ Name = "Freecam Speed", Min = 5, Max = 300, Default = 50, Flag = "mn_spec_freecam_speed" })
+spg1:AddSlider({ Name = "Turn Speed", Min = 10, Max = 150, Default = 100, Flag = "mn_spec_turn" })
+spg1:AddButton({ Name = "Teleport Body To Camera", Callback = function() if TSG.Actions.spectateTeleportBody then TSG.Actions.spectateTeleportBody() end end })
+
+-- TELEPORT
+local tpg1 = PInteract:AddGroup("Teleport", Icons.dagger, "Right", 160)
+tpg1:AddDropdown({ Name = "Select Player", Items = {}, Default = "", Flag = "mn_tp_player" })
+tpg1:AddDropdown({ Name = "Spawn Side", Items = { "Behind", "Front", "Left", "Right" }, Default = "Behind", Flag = "mn_tp_side" })
+tpg1:AddButton({ Name = "Teleport", Callback = function() if TSG.Actions.teleportToPlayer then TSG.Actions.teleportToPlayer() end end })
+tpg1:AddSlider({ Name = "Spawn Distance", Min = 0, Max = 100, Default = 30, Flag = "mn_tp_dist" })
+
+-- ATTACH
+local atg1 = PInteract:AddGroup("Attach", Icons.axe_battle, "Left", 210)
+atg1:AddCheckbox({ Name = "Attach", Flag = "mn_attach" })
+atg1:AddDropdown({ Name = "Attach Position", Items = { "Behind", "Front", "Float Over", "Hide Beneath", "Orbit" }, Default = "Behind", Flag = "mn_attach_pos" })
+atg1:AddDropdown({ Name = "Player Action", Items = { "None", "Kill Player", "Fling Player" }, Default = "None", Flag = "mn_attach_action" })
+atg1:AddSlider({ Name = "Attach Distance", Min = 0, Max = 20, Default = 2.5, Decimals = 1, Flag = "mn_attach_dist" })
+atg1:AddDropdown({ Name = "Target Player", Items = {}, Default = "", Flag = "mn_attach_player" })
+
+-- FLING
+local flg1 = PInteract:AddGroup("Fling", Icons.dagger, "Right", 180)
+-- Multi-fling (ported from the standalone "MULTI-FLING REMASTERED" script): pick
+-- any number of live players, choose a fling method and start / stop from here
+-- instead of that script's floating GUI. The player list is filled at runtime.
+flg1:AddCheckbox({ Name = "Touch To Fling", Flag = "mn_fling_touch" })
+flg1:AddSeparator()
+flg1:AddDropdown({ Name = "Target Players", Items = {}, Default = {}, Multi = true, Flag = "mn_fling_targets" })
+flg1:AddDropdown({ Name = "Fling Method", Default = "BodyVelocity", Flag = "mn_fling_method", Items = {
+    "BodyVelocity",
+} })
+flg1:AddButton({ Name = "Start Fling", Callback = function() if TSG.Actions.flingStart then TSG.Actions.flingStart() end end })
+flg1:AddButton({ Name = "Stop Fling", Callback = function() if TSG.Actions.flingStop then TSG.Actions.flingStop() end end })
+flg1:AddButton({ Name = "Select All", Callback = function() if TSG.Actions.flingSelectAll then TSG.Actions.flingSelectAll(true) end end })
+flg1:AddButton({ Name = "Deselect All", Callback = function() if TSG.Actions.flingSelectAll then TSG.Actions.flingSelectAll(false) end end })
+flg1:AddSeparator()
+flg1:AddCheckbox({ Name = "Dropkick", Flag = "mn_fling_dropkick" })
+flg1:AddDropdown({ Name = "Fling Animation", Items = { "Dropkick", "Dropkicking [TRENDY]", "Tenna Kick", "MMA Kick", "Slap", "Slap2", "Push", "Push2" }, Default = "Dropkick", Flag = "mn_fling_anim" })
 
 -- ==== Auras tab (ported from the URIEL script's AURAS menu) ====
 -- Source layout: AI AURA / RESOURCE FARM / ORE ESP / AUTO MINE / AUTO CHOP / FARMING.
@@ -9297,6 +9302,144 @@ end
 do
     local ok, err = pcall(TSG_InitMountFlyGui, Window, Library, Icons)
     if not ok then warn("[Neverlose] Mount Fly GUI init failed: " .. tostring(err)) end
+end
+
+-- ============================================================================
+-- PLAYER SEARCH -- the Main tab's "Search" section (sits right beside "Misc").
+-- A full-width board listing every player in the server with their avatar,
+-- studs and health, plus one-tap spectate / teleport / favourite actions.
+-- Reuses the mn_tp_side / mn_tp_dist flags shared with the Teleport menu.
+-- ============================================================================
+local function TSG_InitSearch(Window, Library, Icons)
+    local Players     = game:GetService("Players")
+    local HttpService = game:GetService("HttpService")
+    local LocalPlayer = Players.LocalPlayer
+
+    local function notify(text, title) pcall(function() Window:Notify(text, title) end) end
+
+    -- ---------- favourites (pinned players), persisted to disk if allowed ----------
+    local FAV_FILE = "URIEL_favourites.json"
+    local pinned = {}
+    do
+        local ok, data = pcall(function() return readfile(FAV_FILE) end)
+        if ok and type(data) == "string" and data ~= "" then
+            local ok2, tbl = pcall(function() return HttpService:JSONDecode(data) end)
+            if ok2 and type(tbl) == "table" then
+                for _, id in ipairs(tbl) do pinned[id] = true end
+            end
+        end
+    end
+    local function savePinned()
+        pcall(function()
+            local ids = {}
+            for id in pairs(pinned) do table.insert(ids, id) end
+            writefile(FAV_FILE, HttpService:JSONEncode(ids))
+        end)
+    end
+
+    -- ---------- stat helpers ----------
+    local function getStuds(plr)
+        local ls = plr:FindFirstChild("leaderstats")
+        if ls then
+            for _, name in ipairs({ "Studs", "Stud", "studs" }) do
+                local v = ls:FindFirstChild(name)
+                if v and v:IsA("ValueBase") then return v.Value end
+            end
+        end
+        return "-"
+    end
+    local function getHealth(plr)
+        local char = plr.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum then return hum.Health, hum.MaxHealth end
+        return 0, 0
+    end
+
+    -- ---------- spectate (camera locks onto the chosen player) ----------
+    local spectateTarget = nil
+    local function spectate(plr)
+        local cam = workspace.CurrentCamera
+        local char = plr.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not (cam and hum) then notify("Player not loaded yet.", "Spectate"); return end
+        spectateTarget = plr
+        cam.CameraSubject = hum
+        notify("Spectating " .. plr.Name .. ".", "Spectate")
+    end
+    TSG_Loop.connect(function()
+        if not spectateTarget then return end
+        if not spectateTarget.Parent then spectateTarget = nil; return end
+        local cam = workspace.CurrentCamera
+        local char = spectateTarget.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if cam and hum and cam.CameraSubject ~= hum then cam.CameraSubject = hum end
+    end)
+
+    -- ---------- teleport (spawn side / distance come from the Teleport flags) ----------
+    local function teleportTo(plr)
+        local char = plr.Character
+        local start = tick()
+        while tick() - start < 3 do
+            char = plr.Character
+            if char and char:FindFirstChild("HumanoidRootPart") then break end
+            task.wait(0.1)
+        end
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if not hrp then notify("Player not streamed in yet.", "Teleport"); return end
+        local side = Library.Flags.mn_tp_side or "Behind"
+        local dist = tonumber(Library.Flags.mn_tp_dist) or 30
+        local cf = hrp.CFrame
+        local dir
+        if side == "Front" then dir = cf.LookVector
+        elseif side == "Left" then dir = -cf.RightVector
+        elseif side == "Right" then dir = cf.RightVector
+        else dir = -cf.LookVector end
+        local pos = cf.Position + dir * dist
+        local c = LocalPlayer.Character
+        local root = c and c:FindFirstChild("HumanoidRootPart")
+        if root then
+            root.CFrame = CFrame.new(pos, pos - dir)
+            root.AssemblyLinearVelocity = Vector3.zero
+            notify("Teleported to " .. plr.Name .. ".", "Teleport")
+        end
+    end
+
+    -- ---------- build the "Search" section on the Main tab (beside "Misc") ----------
+    local SearchSub = MainTab:AddSubtab("Search")
+    SearchSub:AddPlayerSearch({
+        Title = "Player Search",
+        Placeholder = "Search players...",
+        GetPlayers = function()
+            local out = {}
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= LocalPlayer then
+                    out[#out + 1] = { Player = p, Name = p.Name, DisplayName = p.DisplayName, UserId = p.UserId }
+                end
+            end
+            return out
+        end,
+        GetStats = function(entry)
+            local p = entry.Player
+            if not (p and p.Parent) then return nil end
+            local h, m = getHealth(p)
+            return { Studs = getStuds(p), Health = h, MaxHealth = m }
+        end,
+        IsPinned = function(entry) return entry.UserId and pinned[entry.UserId] and true or false end,
+        OnFavourite = function(entry, isPinned)
+            if not entry.UserId then return end
+            if isPinned then pinned[entry.UserId] = true else pinned[entry.UserId] = nil end
+            savePinned()
+        end,
+        OnSpectate = function(entry) if entry.Player then spectate(entry.Player) end end,
+        OnTeleport = function(entry) if entry.Player then teleportTo(entry.Player) end end,
+    })
+
+    notify("Player Search ready.", "Neverlose")
+end
+
+do
+    local ok, err = pcall(TSG_InitSearch, Window, Library, Icons)
+    if not ok then warn("[Neverlose] Search init failed: " .. tostring(err)) end
 end
 
 return Library
