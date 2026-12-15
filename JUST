@@ -87,16 +87,13 @@ local mnSettings  = MainTab:AddSubtab("Settings")
 -- the live player count.
 mnSettings:AddHeader({ Height = 96, Lifeline = true })
 
--- ---------- SETTINGS: FPS / ping (left column) ----------
+-- ---------- SETTINGS: FPS / ping / session (left column) ----------
+-- One name-less panel holds all three live read-outs: the fps counter, the
+-- round-trip ping and how long the script has been running this session.
 local stg1 = mnSettings:AddGroup(nil, nil, "Left", 0)
 local fpsStat  = stg1:AddStat({ Name = "FPS",  Default = "0", Height = 54, ValueSize = 24 })
 local pingStat = stg1:AddStat({ Name = "PING", Default = "0", Suffix = " ms", Height = 54, ValueSize = 24 })
-
--- ---------- SETTINGS: session counter (left column, under FPS / ping) ----------
--- Name-less panel (like the FPS / ping one) holding a single live read-out of how
--- long the script has been running this session.
-local stg3 = mnSettings:AddGroup(nil, nil, "Left", 100)
-local sessionStat = stg3:AddStat({ Name = "Session", Default = "00:00:00", ValueSize = 30 })
+local sessionStat = stg1:AddStat({ Name = "Session", Default = "00:00:00", ValueSize = 30 })
 
 -- ---------- SETTINGS: Speed / Swim (right column) ----------
 -- Name-less panel: the Speed and Swim toggles are round crown buttons that rest
