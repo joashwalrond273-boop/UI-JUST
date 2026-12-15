@@ -82,18 +82,14 @@ local mnSettings  = MainTab:AddSubtab("Settings")
 -- The "Interactions" section (Spectate / Teleport / Attach / Fling) was moved off
 -- the Main tab; it is now built on the Players tab, right beside "Player".
 
--- ---------- SETTINGS: identity header (name-less, spans both columns) ----------
--- The ECG lifeline now lives inside the header, between the identity block and
--- the live player count.
-mnSettings:AddHeader({ Height = 96, Lifeline = true })
-
--- ---------- SETTINGS: FPS / ping / session (left column) ----------
--- One name-less panel holds all three live read-outs: the fps counter, the
--- round-trip ping and how long the script has been running this session.
-local stg1 = mnSettings:AddGroup(nil, nil, "Left", 0)
-local fpsStat  = stg1:AddStat({ Name = "FPS",  Default = "0", Height = 54, ValueSize = 24 })
-local pingStat = stg1:AddStat({ Name = "PING", Default = "0", Suffix = " ms", Height = 54, ValueSize = 24 })
-local sessionStat = stg1:AddStat({ Name = "Session", Default = "00:00:00", ValueSize = 30 })
+-- ---------- SETTINGS: identity header (profile picture + live read-outs) ----------
+-- The ECG lifeline lives inside the header (between the identity block and the
+-- live player count) and the FPS / ping / session read-outs are merged into the
+-- same panel via ShowStats, so the profile box owns the live stats.
+local settingsHeader = mnSettings:AddHeader({ Height = 96, Lifeline = true, ShowStats = true })
+local fpsStat     = settingsHeader.Stats.FPS
+local pingStat    = settingsHeader.Stats.Ping
+local sessionStat = settingsHeader.Stats.Session
 
 -- ---------- SETTINGS: Speed / Swim (right column) ----------
 -- Name-less panel: the Speed and Swim toggles are round crown buttons that rest
@@ -524,7 +520,7 @@ menuG:AddButton({ Name = "Unload", Callback = function() Window:Destroy() end })
 -- INTERFACE group, placed directly below MENU
 local ifaceG = UIGen:AddGroup("INTERFACE", Icons.code, "Left", 260)
 ifaceG:AddColorPicker({ Name = "Accent color", Default = Theme.Accent, Flag = "m_accent" })
-ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker", "Cyberpunk", "Firework" }, Default = "Crimson",
+ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker", "Cyberpunk", "Firework" }, Default = "Violet",
     Callback = function(v) Window:SetTheme(v) end, Flag = "m_theme" })
 ifaceG:AddDropdown({ Name = "Font", Items = FONT_LIST, Default = "Museo",
     Callback = function(v) Window:SetFont(v) end, Flag = "m_font" })
