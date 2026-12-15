@@ -87,16 +87,13 @@ local mnSettings  = MainTab:AddSubtab("Settings")
 -- the live player count.
 mnSettings:AddHeader({ Height = 96, Lifeline = true })
 
--- ---------- SETTINGS: FPS / ping (left column) ----------
+-- ---------- SETTINGS: FPS / ping / session (left column) ----------
+-- One name-less panel holds all three live read-outs: the fps counter, the
+-- round-trip ping and how long the script has been running this session.
 local stg1 = mnSettings:AddGroup(nil, nil, "Left", 0)
 local fpsStat  = stg1:AddStat({ Name = "FPS",  Default = "0", Height = 54, ValueSize = 24 })
 local pingStat = stg1:AddStat({ Name = "PING", Default = "0", Suffix = " ms", Height = 54, ValueSize = 24 })
-
--- ---------- SETTINGS: session counter (left column, under FPS / ping) ----------
--- Name-less panel (like the FPS / ping one) holding a single live read-out of how
--- long the script has been running this session.
-local stg3 = mnSettings:AddGroup(nil, nil, "Left", 100)
-local sessionStat = stg3:AddStat({ Name = "Session", Default = "00:00:00", ValueSize = 30 })
+local sessionStat = stg1:AddStat({ Name = "Session", Default = "00:00:00", ValueSize = 30 })
 
 -- ---------- SETTINGS: Speed / Swim (right column) ----------
 -- Name-less panel: the Speed and Swim toggles are round crown buttons that rest
@@ -377,6 +374,7 @@ local flg1 = PInteract:AddGroup("Fling", Icons.dagger, "Right", 180)
 -- any number of live players, choose a fling method and start / stop from here
 -- instead of that script's floating GUI. The player list is filled at runtime.
 flg1:AddCheckbox({ Name = "Touch To Fling", Flag = "mn_fling_touch" })
+flg1:AddSlider({ Name = "Fling Power", Min = 50, Max = 2000, Default = 100, Flag = "mn_fling_touch_power" })
 flg1:AddSeparator()
 flg1:AddDropdown({ Name = "Target Players", Items = {}, Default = {}, Multi = true, Flag = "mn_fling_targets" })
 flg1:AddDropdown({ Name = "Fling Method", Default = "BodyVelocity", Flag = "mn_fling_method", Items = {
@@ -526,7 +524,7 @@ menuG:AddButton({ Name = "Unload", Callback = function() Window:Destroy() end })
 -- INTERFACE group, placed directly below MENU
 local ifaceG = UIGen:AddGroup("INTERFACE", Icons.code, "Left", 260)
 ifaceG:AddColorPicker({ Name = "Accent color", Default = Theme.Accent, Flag = "m_accent" })
-ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker", "Cyberpunk", "Firework" }, Default = "Crimson",
+ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker", "Cyberpunk", "Firework" }, Default = "Violet",
     Callback = function(v) Window:SetTheme(v) end, Flag = "m_theme" })
 ifaceG:AddDropdown({ Name = "Font", Items = FONT_LIST, Default = "Museo",
     Callback = function(v) Window:SetFont(v) end, Flag = "m_font" })
@@ -4692,26 +4690,43 @@ local function TSG_InitMain(Window, Library, Icons)
     -- ========================================================================
     -- FLING -- touch fling, emote (dropkick) fling, anti fling
     -- ========================================================================
+    -- Touch fling: shoves our root velocity to a huge value for one physics step
+    -- so anything touching us is launched, then restores it so we don't shoot off
+    -- ourselves. The high value has to survive across a real physics step, so this
+    -- runs in its own yielded loop -- the shared heartbeat scheduler must not yield.
+    -- A token lets a quick off/on toggle kill the previous loop cleanly.
+    local touchFlingToken = 0
+    local function touchFlingLoop(token)
+        local movel = 0.1
+        while touchFlingToken == token and flag("mn_fling_touch") do
+            RunService.Heartbeat:Wait()
+            if touchFlingToken ~= token then break end
+            local root = getRootPart()
+            if root then
+                local power = flag("mn_fling_touch_power") or 100
+                local vel = root.Velocity
+                root.AssemblyLinearVelocity = vel * power + Vector3.new(0, power, 0)
+                RunService.RenderStepped:Wait()
+                if touchFlingToken ~= token then break end
+                root.AssemblyLinearVelocity = vel
+                RunService.Stepped:Wait()
+                if touchFlingToken ~= token then break end
+                root.AssemblyLinearVelocity = vel + Vector3.new(0, movel, 0)
+                movel = -movel
+            end
+        end
+        local root = getRootPart()
+        if root then
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end
+    end
+
     -- Touch fling is a toggle again, sitting above the Target Players dropdown.
     onChange("mn_fling_touch", function(v)
-        disconnect("TouchFling")
-        if not v then
-            local root = getRootPart()
-            if root then root.AssemblyLinearVelocity = Vector3.zero; root.AssemblyAngularVelocity = Vector3.zero end
-            return
-        end
-        local movel = 0.1
-        LoopConnect(function()
-            if not flag("mn_fling_touch") then return end
-            local root = getRootPart()
-            if not root then return end
-            local power = 500
-            local vel = root.Velocity
-            root.Velocity = vel * power + Vector3.new(0, power, 0)
-            root.Velocity = vel
-            root.Velocity = vel + Vector3.new(0, movel, 0)
-            movel = -movel
-        end)
+        touchFlingToken += 1
+        local token = touchFlingToken
+        if v then task.spawn(function() touchFlingLoop(token) end) end
     end)
 
     local FLING_ANIMS = {
@@ -4749,8 +4764,8 @@ local function TSG_InitMain(Window, Library, Icons)
                 if not (r and h) or h.Health <= 0 then break end
                 local dir = h.MoveDirection
                 flip = flip * -1
-                r.AssemblyLinearVelocity = Vector3.new(100000 * flip, 0, 100000 * flip)
-                r.AssemblyAngularVelocity = Vector3.new(100000 * flip, 100000 * flip, 100000 * flip)
+                r.AssemblyLinearVelocity = Vector3.new(1000 * flip, 0, 1000 * flip)
+                r.AssemblyAngularVelocity = Vector3.new(1000 * flip, 1000 * flip, 1000 * flip)
                 RunService.RenderStepped:Wait()
                 if dir.Magnitude > 0 then r.AssemblyLinearVelocity = Vector3.new(dir.X * 16, -2, dir.Z * 16)
                 else r.AssemblyLinearVelocity = Vector3.new(0, -2, 0) end
@@ -4920,8 +4935,8 @@ local function TSG_InitMain(Window, Library, Icons)
         local FPos = function(BasePart, Pos, Ang)
             RootPart.CFrame = CFrame.new(BasePart.Position) * Pos * Ang
             Character:SetPrimaryPartCFrame(CFrame.new(BasePart.Position) * Pos * Ang)
-            RootPart.Velocity = Vector3.new(9e9, 9e9, 9e9)
-            RootPart.RotVelocity = Vector3.new(9e9, 9e9, 9e9)
+            RootPart.Velocity = Vector3.new(1000, 1000, 1000)
+            RootPart.RotVelocity = Vector3.new(1000, 1000, 1000)
         end
 
         local function SFBasePart(BasePart)
