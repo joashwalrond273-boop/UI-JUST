@@ -1,4 +1,4 @@
-\--UI library designed and developed by Barlas discord: 5nqs
+--UI library designed and developed by Barlas discord: 5nqs
 -- The Neverlose UI framework lives in its own file now (NeverloseUI.lua) so this
 -- script stays small. Upload that file somewhere public and put its RAW url below,
 -- e.g. https://raw.githubusercontent.com/<user>/<repo>/main/NeverloseUI.lua
