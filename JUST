@@ -91,9 +91,9 @@ mnSettings:AddHeader({ Height = 96, Lifeline = true })
 -- One name-less panel holds all three live read-outs: the fps counter, the
 -- round-trip ping and how long the script has been running this session.
 local stg1 = mnSettings:AddGroup(nil, nil, "Left", 0)
-local fpsStat  = stg1:AddStat({ Name = "FPS",  Default = "0", Height = 54, ValueSize = 24 })
-local pingStat = stg1:AddStat({ Name = "PING", Default = "0", Suffix = " ms", Height = 54, ValueSize = 24 })
-local sessionStat = stg1:AddStat({ Name = "Session", Default = "00:00:00", ValueSize = 30 })
+local fpsStat  = stg1:AddStat({ Name = "FPS",  Default = "0", Height = 76, ValueSize = 26 })
+local pingStat = stg1:AddStat({ Name = "PING", Default = "0", Suffix = " ms", Height = 76, ValueSize = 26 })
+local sessionStat = stg1:AddStat({ Name = "Session", Default = "00:00:00", Height = 96, ValueSize = 32 })
 
 -- ---------- SETTINGS: Speed / Swim (right column) ----------
 -- Name-less panel: the Speed and Swim toggles are round crown buttons that rest
@@ -101,7 +101,7 @@ local sessionStat = stg1:AddStat({ Name = "Session", Default = "00:00:00", Value
 -- bubble that shares the menu pulse.
 local stg2 = mnSettings:AddGroup(nil, nil, "Right", 273)
 stg2:AddVerticalSliders({
-    Height = 150, Gap = 44,
+    Height = 210, Gap = 48,
     List = {
         { Name = "Speed", Width = 110, Min = 16, Max = 40, Default = 24, Decimals = 1, Flag = "mv_speed_value", Bubble = true,
           Toggle = { Name = "Speed", Flag = "mv_speed" } },
@@ -157,7 +157,6 @@ msc1:AddCheckbox({ Name = "Hit Sounds", Flag = "mn_misc_hitsound" })
 -- The URIEL source fills this list from the game's GameSounds/UISounds folders.
 msc1:AddDropdown({ Name = "Hit Sound", Items = { "None" }, Default = "None", Flag = "mn_misc_hitsound_sel" })
 msc1:AddButton({ Name = "Redeem Codes", Callback = function() if TSG.Actions.redeemCodes then TSG.Actions.redeemCodes() end end })
-msc1:AddSeparator()
 
 -- ---------- EMOTES ----------
 -- Copied from ReplicatedStorage.game.EmoteAnimations (name -> animation id).
@@ -197,10 +196,13 @@ local EMOTE_ANIMS = {
 local emoteNames = {}
 for i = 1, #EMOTE_ANIMS do emoteNames[i] = EMOTE_ANIMS[i][1] end
 
-msc1:AddDropdown({ Name = "Emote", Items = emoteNames, Default = "Wave", Flag = "mn_emote_sel" })
-msc1:AddButton({ Name = "Play Emote", Callback = function() if TSG.Actions.playEmote then TSG.Actions.playEmote() end end })
-msc1:AddButton({ Name = "Stop Emote", Callback = function() if TSG.Actions.stopEmote then TSG.Actions.stopEmote() end end })
-msc1:AddCheckbox({ Name = "Emote Menu", Flag = "mn_emote_menu" })
+-- Dedicated Animations panel: emotes live in their own named group (with an
+-- icon) so they read as a proper section instead of being buried in Misc.
+local animG = miscSection:AddGroup("Animations", Icons.feather, "Right", 180)
+animG:AddDropdown({ Name = "Emote", Items = emoteNames, Default = "Wave", Flag = "mn_emote_sel" })
+animG:AddButton({ Name = "Play Emote", Callback = function() if TSG.Actions.playEmote then TSG.Actions.playEmote() end end })
+animG:AddButton({ Name = "Stop Emote", Callback = function() if TSG.Actions.stopEmote then TSG.Actions.stopEmote() end end })
+animG:AddCheckbox({ Name = "Emote Menu", Flag = "mn_emote_menu" })
 
 -- ==== Movement tab (ported from the URIEL script's MOVEMENT menu) ====
 -- Source layout: SPEED / SWIM / ADVANCE FLY / SINK / ATLANTEAN SWAP / MOUNT AURA.
@@ -279,6 +281,7 @@ pu1:AddCheckbox({ Name = "Infinite Jump", Flag = "pl_infjump" })
 pu1:AddCheckbox({ Name = "Walk On Water", Flag = "pl_walkwater" })
 pu1:AddCheckbox({ Name = "Anti-AFK", Flag = "pl_antiafk" })
 pu1:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
+pu1:AddCheckbox({ Name = "Reset Character", Flag = "pl_reset_character" })
 
 local pu2 = PGen:AddGroup("Items & Movement", Icons.axe_battle, "Right", 115)
 pu2:AddCheckbox({ Name = "Auto Pickup", Flag = "pl_fastpickup" })
@@ -4722,11 +4725,30 @@ local function TSG_InitMain(Window, Library, Icons)
         end
     end
 
+    -- Anti-fling must stand down while a fling is being thrown, otherwise its
+    -- velocity clamp fights the fling itself. It is switched off the moment touch
+    -- fling or dropkick comes on, then restored to whatever the user had it set to
+    -- (on by default) once both are off again.
+    local antiFlingWanted = flag("mn_fling_anti") == true
+    local function syncAntiFling()
+        local el = element("mn_fling_anti")
+        if flag("mn_fling_touch") or flag("mn_fling_dropkick") then
+            if flag("mn_fling_anti") then
+                antiFlingWanted = true
+                if el then el:Set(false) else Library.Flags.mn_fling_anti = false end
+            end
+        elseif antiFlingWanted and not flag("mn_fling_anti") then
+            antiFlingWanted = false
+            if el then el:Set(true) else Library.Flags.mn_fling_anti = true end
+        end
+    end
+
     -- Touch fling is a toggle again, sitting above the Target Players dropdown.
     onChange("mn_fling_touch", function(v)
         touchFlingToken += 1
         local token = touchFlingToken
         if v then task.spawn(function() touchFlingLoop(token) end) end
+        syncAntiFling()
     end)
 
     local FLING_ANIMS = {
@@ -4831,6 +4853,7 @@ local function TSG_InitMain(Window, Library, Icons)
             local gui = pg and pg:FindFirstChild("TSGFlingButton")
             if gui then gui:Destroy() end
         end
+        syncAntiFling()
     end)
 
     onChange("mn_fling_anti", function(v)
@@ -4842,6 +4865,67 @@ local function TSG_InitMain(Window, Library, Icons)
             if not root then return end
             if root.AssemblyLinearVelocity.Magnitude > 300 then root.AssemblyLinearVelocity = Vector3.zero end
             if root.AssemblyAngularVelocity.Magnitude > 300 then root.AssemblyAngularVelocity = Vector3.zero end
+        end)
+    end)
+
+    -- ========================================================================
+    -- RESET CHARACTER -- "Reset Character" (Player tab -> Utility) paints a
+    -- draggable on-screen button; tapping it kills the local character so the
+    -- game respawns us. Styled as a pane of liquid glass to match the menu.
+    -- ========================================================================
+    onChange("pl_reset_character", function(v)
+        local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+        if not v then
+            local old = pg and pg:FindFirstChild("TSGResetButton")
+            if old then old:Destroy() end
+            return
+        end
+        if not pg or pg:FindFirstChild("TSGResetButton") then return end
+        local gui = Instance.new("ScreenGui")
+        gui.Name = "TSGResetButton"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
+        gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; gui.Parent = pg
+
+        local button = Instance.new("TextButton")
+        button.Name = "Reset"
+        button.Position = UDim2.new(0, 16, 0, 240); button.Size = UDim2.new(0, 92, 0, 30)
+        button.BackgroundColor3 = Theme.Button; button.BackgroundTransparency = 0.25
+        button.BorderSizePixel = 0; button.AutoButtonColor = false
+        button.Text = "RESET"; button.TextSize = 13; button.TextColor3 = Theme.Text
+        if typeof(Theme.FontBold) == "Font" then button.FontFace = Theme.FontBold else button.Font = Theme.FontBold end
+        button.Parent = gui
+        local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(0, 15); corner.Parent = button
+        -- Liquid-glass top light so the button matches the menu's glass controls.
+        local sheen = Instance.new("Frame")
+        sheen.Size = UDim2.new(1, 0, 0.5, 0); sheen.BackgroundColor3 = Color3.new(1, 1, 1)
+        sheen.BackgroundTransparency = 0.82; sheen.BorderSizePixel = 0; sheen.ZIndex = 0; sheen.Parent = button
+        local sheenCorner = Instance.new("UICorner"); sheenCorner.CornerRadius = UDim.new(0, 15); sheenCorner.Parent = sheen
+        local sheenGrad = Instance.new("UIGradient")
+        sheenGrad.Rotation = 90
+        sheenGrad.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
+        sheenGrad.Parent = sheen
+        local stroke = Instance.new("UIStroke")
+        stroke.Color = Theme.Border; stroke.Transparency = Theme.BorderTransparency
+        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; stroke.Thickness = 1; stroke.Parent = button
+
+        -- Draggable HUD: track the drag offset from the input so there is no
+        -- per-frame loop running (that would heat the device up).
+        local dragStart, startPos, dragMoved = nil, nil, false
+        button.InputBegan:Connect(function(input)
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            dragStart = input.Position; startPos = button.Position; dragMoved = false
+            input.Ended:Connect(function() dragStart = nil end)
+        end)
+        button.InputChanged:Connect(function(input)
+            if not dragStart then return end
+            if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            local delta = input.Position - dragStart
+            if math.abs(delta.X) > 3 or math.abs(delta.Y) > 3 then dragMoved = true end
+            button.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end)
+        button.MouseButton1Click:Connect(function()
+            -- A click that moved the button was a drag, not a reset request.
+            if dragMoved then return end
+            if flag("pl_reset_character") and Library.KillCharacter then Library.KillCharacter() end
         end)
     end)
 
