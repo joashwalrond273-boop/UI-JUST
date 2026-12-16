@@ -91,9 +91,9 @@ mnSettings:AddHeader({ Height = 96, Lifeline = true })
 -- One name-less panel holds all three live read-outs: the fps counter, the
 -- round-trip ping and how long the script has been running this session.
 local stg1 = mnSettings:AddGroup(nil, nil, "Left", 0)
-local fpsStat  = stg1:AddStat({ Name = "FPS",  Default = "0", Height = 76, ValueSize = 26 })
-local pingStat = stg1:AddStat({ Name = "PING", Default = "0", Suffix = " ms", Height = 76, ValueSize = 26 })
-local sessionStat = stg1:AddStat({ Name = "Session", Default = "00:00:00", Height = 96, ValueSize = 32 })
+local fpsStat  = stg1:AddStat({ Name = "FPS",  Default = "0", Height = 54, ValueSize = 24 })
+local pingStat = stg1:AddStat({ Name = "PING", Default = "0", Suffix = " ms", Height = 54, ValueSize = 24 })
+local sessionStat = stg1:AddStat({ Name = "Session", Default = "00:00:00", ValueSize = 30 })
 
 -- ---------- SETTINGS: Speed / Swim (right column) ----------
 -- Name-less panel: the Speed and Swim toggles are round crown buttons that rest
@@ -101,7 +101,7 @@ local sessionStat = stg1:AddStat({ Name = "Session", Default = "00:00:00", Heigh
 -- bubble that shares the menu pulse.
 local stg2 = mnSettings:AddGroup(nil, nil, "Right", 273)
 stg2:AddVerticalSliders({
-    Height = 210, Gap = 48,
+    Height = 150, Gap = 44,
     List = {
         { Name = "Speed", Width = 110, Min = 16, Max = 40, Default = 24, Decimals = 1, Flag = "mv_speed_value", Bubble = true,
           Toggle = { Name = "Speed", Flag = "mv_speed" } },
@@ -157,6 +157,7 @@ msc1:AddCheckbox({ Name = "Hit Sounds", Flag = "mn_misc_hitsound" })
 -- The URIEL source fills this list from the game's GameSounds/UISounds folders.
 msc1:AddDropdown({ Name = "Hit Sound", Items = { "None" }, Default = "None", Flag = "mn_misc_hitsound_sel" })
 msc1:AddButton({ Name = "Redeem Codes", Callback = function() if TSG.Actions.redeemCodes then TSG.Actions.redeemCodes() end end })
+msc1:AddSeparator()
 
 -- ---------- EMOTES ----------
 -- Copied from ReplicatedStorage.game.EmoteAnimations (name -> animation id).
@@ -196,13 +197,10 @@ local EMOTE_ANIMS = {
 local emoteNames = {}
 for i = 1, #EMOTE_ANIMS do emoteNames[i] = EMOTE_ANIMS[i][1] end
 
--- Dedicated Animations panel: emotes live in their own named group (with an
--- icon) so they read as a proper section instead of being buried in Misc.
-local animG = miscSection:AddGroup("Animations", Icons.feather, "Right", 180)
-animG:AddDropdown({ Name = "Emote", Items = emoteNames, Default = "Wave", Flag = "mn_emote_sel" })
-animG:AddButton({ Name = "Play Emote", Callback = function() if TSG.Actions.playEmote then TSG.Actions.playEmote() end end })
-animG:AddButton({ Name = "Stop Emote", Callback = function() if TSG.Actions.stopEmote then TSG.Actions.stopEmote() end end })
-animG:AddCheckbox({ Name = "Emote Menu", Flag = "mn_emote_menu" })
+msc1:AddDropdown({ Name = "Emote", Items = emoteNames, Default = "Wave", Flag = "mn_emote_sel" })
+msc1:AddButton({ Name = "Play Emote", Callback = function() if TSG.Actions.playEmote then TSG.Actions.playEmote() end end })
+msc1:AddButton({ Name = "Stop Emote", Callback = function() if TSG.Actions.stopEmote then TSG.Actions.stopEmote() end end })
+msc1:AddCheckbox({ Name = "Emote Menu", Flag = "mn_emote_menu" })
 
 -- ==== Movement tab (ported from the URIEL script's MOVEMENT menu) ====
 -- Source layout: SPEED / SWIM / ADVANCE FLY / SINK / ATLANTEAN SWAP / MOUNT AURA.
@@ -4727,19 +4725,22 @@ local function TSG_InitMain(Window, Library, Icons)
 
     -- Anti-fling must stand down while a fling is being thrown, otherwise its
     -- velocity clamp fights the fling itself. It is switched off the moment touch
-    -- fling or dropkick comes on, then restored to whatever the user had it set to
-    -- (on by default) once both are off again.
-    local antiFlingWanted = flag("mn_fling_anti") == true
+    -- fling or dropkick comes on, then restored once both are off again -- but
+    -- only if we were the ones who switched it off, so a manual toggle-off is
+    -- respected.
+    local antiFlingSuppressed = false
     local function syncAntiFling()
         local el = element("mn_fling_anti")
         if flag("mn_fling_touch") or flag("mn_fling_dropkick") then
             if flag("mn_fling_anti") then
-                antiFlingWanted = true
+                antiFlingSuppressed = true
                 if el then el:Set(false) else Library.Flags.mn_fling_anti = false end
             end
-        elseif antiFlingWanted and not flag("mn_fling_anti") then
-            antiFlingWanted = false
-            if el then el:Set(true) else Library.Flags.mn_fling_anti = true end
+        elseif antiFlingSuppressed then
+            antiFlingSuppressed = false
+            if not flag("mn_fling_anti") then
+                if el then el:Set(true) else Library.Flags.mn_fling_anti = true end
+            end
         end
     end
 
