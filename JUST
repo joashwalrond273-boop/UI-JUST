@@ -4888,8 +4888,9 @@ local function TSG_InitMain(Window, Library, Icons)
 
     -- ========================================================================
     -- RESET CHARACTER -- "Reset Character" (Player tab -> Utility) paints a
-    -- draggable on-screen button; tapping it kills the local character so the
-    -- game respawns us. Styled as a pane of liquid glass to match the menu.
+    -- draggable on-screen TOGGLE MENU: a mini liquid-glass panel with the feature
+    -- name, a status line and a toggle switch. Tapping the panel resets the
+    -- character (the game's own respawn); the switch turns the feature off.
     -- ========================================================================
     onChange("pl_reset_character", function(v)
         local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
@@ -4903,45 +4904,78 @@ local function TSG_InitMain(Window, Library, Icons)
         gui.Name = "TSGResetButton"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
         gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; gui.Parent = pg
 
-        local button = Instance.new("TextButton")
-        button.Name = "Reset"
-        button.Position = UDim2.new(0, 16, 0, 240); button.Size = UDim2.new(0, 92, 0, 30)
-        button.BackgroundColor3 = Theme.Button; button.BackgroundTransparency = 0.25
-        button.BorderSizePixel = 0; button.AutoButtonColor = false
-        button.Text = "RESET"; button.TextSize = 13; button.TextColor3 = Theme.Text
-        if typeof(Theme.FontBold) == "Font" then button.FontFace = Theme.FontBold else button.Font = Theme.FontBold end
-        button.Parent = gui
-        local corner = Instance.new("UICorner"); corner.CornerRadius = UDim.new(0, 15); corner.Parent = button
-        -- Liquid-glass top light so the button matches the menu's glass controls.
+        -- Panel styled like the menu's toggle rows.
+        local card = Instance.new("TextButton")
+        card.Name = "Card"; card.Text = ""; card.AutoButtonColor = false
+        card.Position = UDim2.new(0, 16, 0, 240); card.Size = UDim2.new(0, 190, 0, 48)
+        card.BackgroundColor3 = Theme.Button; card.BackgroundTransparency = 0.25
+        card.BorderSizePixel = 0; card.Parent = gui
+        local cardCorner = Instance.new("UICorner"); cardCorner.CornerRadius = UDim.new(0, 14); cardCorner.Parent = card
+        -- Liquid-glass top light + hairline rim, matching the menu controls.
         local sheen = Instance.new("Frame")
         sheen.Size = UDim2.new(1, 0, 0.5, 0); sheen.BackgroundColor3 = Color3.new(1, 1, 1)
-        sheen.BackgroundTransparency = 0.82; sheen.BorderSizePixel = 0; sheen.ZIndex = 0; sheen.Parent = button
-        local sheenCorner = Instance.new("UICorner"); sheenCorner.CornerRadius = UDim.new(0, 15); sheenCorner.Parent = sheen
-        local sheenGrad = Instance.new("UIGradient")
-        sheenGrad.Rotation = 90
+        sheen.BackgroundTransparency = 0.82; sheen.BorderSizePixel = 0; sheen.ZIndex = 0; sheen.Parent = card
+        local sheenCorner = Instance.new("UICorner"); sheenCorner.CornerRadius = UDim.new(0, 14); sheenCorner.Parent = sheen
+        local sheenGrad = Instance.new("UIGradient"); sheenGrad.Rotation = 90
         sheenGrad.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
         sheenGrad.Parent = sheen
-        local stroke = Instance.new("UIStroke")
-        stroke.Color = Theme.Border; stroke.Transparency = Theme.BorderTransparency
-        stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; stroke.Thickness = 1; stroke.Parent = button
+        local cardStroke = Instance.new("UIStroke")
+        cardStroke.Color = Theme.Border; cardStroke.Transparency = Theme.BorderTransparency
+        cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; cardStroke.Thickness = 1; cardStroke.Parent = card
+
+        local function styleLabel(lbl, bold)
+            lbl.BackgroundTransparency = 1
+            local f = bold and Theme.FontBold or Theme.Font
+            if typeof(f) == "Font" then lbl.FontFace = f else lbl.Font = f end
+        end
+
+        local title = Instance.new("TextLabel")
+        title.Name = "Title"; title.Text = "RESET CHARACTER"; title.TextColor3 = Theme.Text
+        title.TextSize = 13; title.TextXAlignment = Enum.TextXAlignment.Left
+        title.Position = UDim2.new(0, 14, 0, 7); title.Size = UDim2.new(1, -66, 0, 15); title.ZIndex = 2
+        styleLabel(title, true); title.Parent = card
+
+        local sub = Instance.new("TextLabel")
+        sub.Name = "Sub"; sub.Text = "Tap to respawn"; sub.TextColor3 = Theme.TextDisabled
+        sub.TextSize = 11; sub.TextXAlignment = Enum.TextXAlignment.Left
+        sub.Position = UDim2.new(0, 14, 0, 24); sub.Size = UDim2.new(1, -66, 0, 13); sub.ZIndex = 2
+        styleLabel(sub, false); sub.Parent = card
+
+        -- Toggle switch (on) -- tap it to switch the feature off.
+        local sw = Instance.new("TextButton")
+        sw.Name = "Switch"; sw.Text = ""; sw.AutoButtonColor = false
+        sw.Size = UDim2.new(0, 38, 0, 20); sw.Position = UDim2.new(1, -50, 0.5, -10)
+        sw.BackgroundColor3 = Theme.Accent; sw.BorderSizePixel = 0; sw.ZIndex = 3; sw.Parent = card
+        local swCorner = Instance.new("UICorner"); swCorner.CornerRadius = UDim.new(0, 10); swCorner.Parent = sw
+        local swStroke = Instance.new("UIStroke")
+        swStroke.Color = Theme.Accent; swStroke.Transparency = 0.5
+        swStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; swStroke.Thickness = 1; swStroke.Parent = sw
+        local knob = Instance.new("Frame")
+        knob.Size = UDim2.new(0, 16, 0, 16); knob.AnchorPoint = Vector2.new(0.5, 0.5)
+        knob.Position = UDim2.new(0, 28, 0.5, 0); knob.BackgroundColor3 = Theme.Text
+        knob.BorderSizePixel = 0; knob.ZIndex = 4; knob.Parent = sw
+        local knobCorner = Instance.new("UICorner"); knobCorner.CornerRadius = UDim.new(0, 8); knobCorner.Parent = knob
+        sw.MouseButton1Click:Connect(function()
+            local el = element("pl_reset_character"); if el and el.Set then el:Set(false) end
+        end)
 
         -- Draggable HUD: track the drag offset from the input so there is no
         -- per-frame loop running (that would heat the device up).
         local dragStart, startPos, dragMoved = nil, nil, false
-        button.InputBegan:Connect(function(input)
+        card.InputBegan:Connect(function(input)
             if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-            dragStart = input.Position; startPos = button.Position; dragMoved = false
+            dragStart = input.Position; startPos = card.Position; dragMoved = false
             input.Ended:Connect(function() dragStart = nil end)
         end)
-        button.InputChanged:Connect(function(input)
+        card.InputChanged:Connect(function(input)
             if not dragStart then return end
             if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
             local delta = input.Position - dragStart
             if math.abs(delta.X) > 3 or math.abs(delta.Y) > 3 then dragMoved = true end
-            button.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            card.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end)
-        button.MouseButton1Click:Connect(function()
-            -- A click that moved the button was a drag, not a reset request.
+        card.MouseButton1Click:Connect(function()
+            -- A click that moved the card was a drag, not a reset request.
             if dragMoved then return end
             if not flag("pl_reset_character") then return end
             -- Reset through the game's own remote (the same call the in-game reset
@@ -6002,8 +6036,8 @@ local function TSG_InitPlayers(Window, Library, Icons)
         disconnect("SmartResetHealth")
         disconnect("SmartResetSpawn")
 
-        -- On-screen HUD: a draggable liquid-glass card that shows Smart Reset is
-        -- armed; tap the X on the card to switch it off without opening the menu.
+        -- On-screen HUD: a draggable liquid-glass TOGGLE MENU that shows Smart
+        -- Reset is armed; tap the switch to turn it off without opening the menu.
         local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
         local old = pg and pg:FindFirstChild("TSGSmartResetHud")
         if old then old:Destroy() end
@@ -6016,7 +6050,7 @@ local function TSG_InitPlayers(Window, Library, Icons)
 
             local card = Instance.new("TextButton")
             card.Name = "Card"; card.Text = ""; card.AutoButtonColor = false
-            card.Position = UDim2.new(0, 16, 0, 282); card.Size = UDim2.new(0, 182, 0, 48)
+            card.Position = UDim2.new(0, 16, 0, 282); card.Size = UDim2.new(0, 190, 0, 48)
             card.BackgroundColor3 = Theme.Button; card.BackgroundTransparency = 0.25
             card.BorderSizePixel = 0; card.Parent = gui
             local cardCorner = Instance.new("UICorner"); cardCorner.CornerRadius = UDim.new(0, 14); cardCorner.Parent = card
@@ -6033,11 +6067,6 @@ local function TSG_InitPlayers(Window, Library, Icons)
             cardStroke.Color = Theme.Border; cardStroke.Transparency = Theme.BorderTransparency
             cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; cardStroke.Thickness = 1; cardStroke.Parent = card
 
-            local dot = Instance.new("Frame")
-            dot.Size = UDim2.new(0, 10, 0, 10); dot.Position = UDim2.new(0, 14, 0, 18)
-            dot.BackgroundColor3 = Theme.Accent; dot.BorderSizePixel = 0; dot.ZIndex = 2; dot.Parent = card
-            local dotCorner = Instance.new("UICorner"); dotCorner.CornerRadius = UDim.new(1, 0); dotCorner.Parent = dot
-
             local function style(lbl, bold)
                 lbl.BackgroundTransparency = 1
                 local f = bold and Theme.FontBold or Theme.Font
@@ -6047,25 +6076,31 @@ local function TSG_InitPlayers(Window, Library, Icons)
             local title = Instance.new("TextLabel")
             title.Name = "Title"; title.Text = "SMART RESET"; title.TextColor3 = Theme.Text
             title.TextSize = 13; title.TextXAlignment = Enum.TextXAlignment.Left
-            title.Position = UDim2.new(0, 32, 0, 7); title.Size = UDim2.new(1, -46, 0, 15); title.ZIndex = 2
+            title.Position = UDim2.new(0, 14, 0, 7); title.Size = UDim2.new(1, -66, 0, 15); title.ZIndex = 2
             style(title, true); title.Parent = card
 
             local sub = Instance.new("TextLabel")
-            sub.Name = "Sub"; sub.Text = "Armed - hit = instant reset"; sub.TextColor3 = Theme.TextDisabled
+            sub.Name = "Sub"; sub.Text = "Armed - instant reset"; sub.TextColor3 = Theme.TextDisabled
             sub.TextSize = 11; sub.TextXAlignment = Enum.TextXAlignment.Left
-            sub.Position = UDim2.new(0, 32, 0, 24); sub.Size = UDim2.new(1, -46, 0, 13); sub.ZIndex = 2
+            sub.Position = UDim2.new(0, 14, 0, 24); sub.Size = UDim2.new(1, -66, 0, 13); sub.ZIndex = 2
             style(sub, false); sub.Parent = card
 
-            local close = Instance.new("TextButton")
-            close.Name = "Close"; close.Text = "X"; close.AutoButtonColor = false
-            close.Size = UDim2.new(0, 18, 0, 18); close.Position = UDim2.new(1, -24, 0, 6)
-            close.BorderSizePixel = 0; close.TextColor3 = Theme.Text; close.TextSize = 11; close.ZIndex = 3
-            style(close, true)
-            close.BackgroundColor3 = Theme.FrameActive; close.BackgroundTransparency = 0.4
-            close.Parent = card
-            local closeCorner = Instance.new("UICorner"); closeCorner.CornerRadius = UDim.new(1, 0); closeCorner.Parent = close
-            close.MouseButton1Click:Connect(function()
-                local el = element("pl_imm_smartreset"); if el then el:Set(false) end
+            -- Toggle switch (on) -- tap it to switch Smart Reset off.
+            local sw = Instance.new("TextButton")
+            sw.Name = "Switch"; sw.Text = ""; sw.AutoButtonColor = false
+            sw.Size = UDim2.new(0, 38, 0, 20); sw.Position = UDim2.new(1, -50, 0.5, -10)
+            sw.BackgroundColor3 = Theme.Accent; sw.BorderSizePixel = 0; sw.ZIndex = 3; sw.Parent = card
+            local swCorner = Instance.new("UICorner"); swCorner.CornerRadius = UDim.new(0, 10); swCorner.Parent = sw
+            local swStroke = Instance.new("UIStroke")
+            swStroke.Color = Theme.Accent; swStroke.Transparency = 0.5
+            swStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; swStroke.Thickness = 1; swStroke.Parent = sw
+            local knob = Instance.new("Frame")
+            knob.Size = UDim2.new(0, 16, 0, 16); knob.AnchorPoint = Vector2.new(0.5, 0.5)
+            knob.Position = UDim2.new(0, 28, 0.5, 0); knob.BackgroundColor3 = Theme.Text
+            knob.BorderSizePixel = 0; knob.ZIndex = 4; knob.Parent = sw
+            local knobCorner = Instance.new("UICorner"); knobCorner.CornerRadius = UDim.new(0, 8); knobCorner.Parent = knob
+            sw.MouseButton1Click:Connect(function()
+                local el = element("pl_imm_smartreset"); if el and el.Set then el:Set(false) end
             end)
 
             -- Draggable HUD: track the drag offset from the input so no per-frame
