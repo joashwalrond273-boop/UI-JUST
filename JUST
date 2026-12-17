@@ -6001,7 +6001,89 @@ local function TSG_InitPlayers(Window, Library, Icons)
     onChange("pl_imm_smartreset", function(v)
         disconnect("SmartResetHealth")
         disconnect("SmartResetSpawn")
+
+        -- On-screen HUD: a draggable liquid-glass card that shows Smart Reset is
+        -- armed; tap the X on the card to switch it off without opening the menu.
+        local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+        local old = pg and pg:FindFirstChild("TSGSmartResetHud")
+        if old then old:Destroy() end
         if not v then return end
+
+        if pg then
+            local gui = Instance.new("ScreenGui")
+            gui.Name = "TSGSmartResetHud"; gui.ResetOnSpawn = false; gui.IgnoreGuiInset = true
+            gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling; gui.Parent = pg
+
+            local card = Instance.new("TextButton")
+            card.Name = "Card"; card.Text = ""; card.AutoButtonColor = false
+            card.Position = UDim2.new(0, 16, 0, 282); card.Size = UDim2.new(0, 182, 0, 48)
+            card.BackgroundColor3 = Theme.Button; card.BackgroundTransparency = 0.25
+            card.BorderSizePixel = 0; card.Parent = gui
+            local cardCorner = Instance.new("UICorner"); cardCorner.CornerRadius = UDim.new(0, 14); cardCorner.Parent = card
+
+            -- Liquid-glass top light + hairline rim, matching the menu controls.
+            local sheen = Instance.new("Frame")
+            sheen.Size = UDim2.new(1, 0, 0.5, 0); sheen.BackgroundColor3 = Color3.new(1, 1, 1)
+            sheen.BackgroundTransparency = 0.82; sheen.BorderSizePixel = 0; sheen.ZIndex = 0; sheen.Parent = card
+            local sheenCorner = Instance.new("UICorner"); sheenCorner.CornerRadius = UDim.new(0, 14); sheenCorner.Parent = sheen
+            local sheenGrad = Instance.new("UIGradient"); sheenGrad.Rotation = 90
+            sheenGrad.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
+            sheenGrad.Parent = sheen
+            local cardStroke = Instance.new("UIStroke")
+            cardStroke.Color = Theme.Border; cardStroke.Transparency = Theme.BorderTransparency
+            cardStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; cardStroke.Thickness = 1; cardStroke.Parent = card
+
+            local dot = Instance.new("Frame")
+            dot.Size = UDim2.new(0, 10, 0, 10); dot.Position = UDim2.new(0, 14, 0, 18)
+            dot.BackgroundColor3 = Theme.Accent; dot.BorderSizePixel = 0; dot.ZIndex = 2; dot.Parent = card
+            local dotCorner = Instance.new("UICorner"); dotCorner.CornerRadius = UDim.new(1, 0); dotCorner.Parent = dot
+
+            local function style(lbl, bold)
+                lbl.BackgroundTransparency = 1
+                local f = bold and Theme.FontBold or Theme.Font
+                if typeof(f) == "Font" then lbl.FontFace = f else lbl.Font = f end
+            end
+
+            local title = Instance.new("TextLabel")
+            title.Name = "Title"; title.Text = "SMART RESET"; title.TextColor3 = Theme.Text
+            title.TextSize = 13; title.TextXAlignment = Enum.TextXAlignment.Left
+            title.Position = UDim2.new(0, 32, 0, 7); title.Size = UDim2.new(1, -46, 0, 15); title.ZIndex = 2
+            style(title, true); title.Parent = card
+
+            local sub = Instance.new("TextLabel")
+            sub.Name = "Sub"; sub.Text = "Armed - hit = instant reset"; sub.TextColor3 = Theme.TextDisabled
+            sub.TextSize = 11; sub.TextXAlignment = Enum.TextXAlignment.Left
+            sub.Position = UDim2.new(0, 32, 0, 24); sub.Size = UDim2.new(1, -46, 0, 13); sub.ZIndex = 2
+            style(sub, false); sub.Parent = card
+
+            local close = Instance.new("TextButton")
+            close.Name = "Close"; close.Text = "X"; close.AutoButtonColor = false
+            close.Size = UDim2.new(0, 18, 0, 18); close.Position = UDim2.new(1, -24, 0, 6)
+            close.BorderSizePixel = 0; close.TextColor3 = Theme.Text; close.TextSize = 11; close.ZIndex = 3
+            style(close, true)
+            close.BackgroundColor3 = Theme.FrameActive; close.BackgroundTransparency = 0.4
+            close.Parent = card
+            local closeCorner = Instance.new("UICorner"); closeCorner.CornerRadius = UDim.new(1, 0); closeCorner.Parent = close
+            close.MouseButton1Click:Connect(function()
+                local el = element("pl_imm_smartreset"); if el then el:Set(false) end
+            end)
+
+            -- Draggable HUD: track the drag offset from the input so no per-frame
+            -- loop runs (that would heat the device up).
+            local dragStart, startPos
+            card.InputBegan:Connect(function(input)
+                if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                dragStart = input.Position; startPos = card.Position
+                input.Ended:Connect(function() dragStart = nil end)
+            end)
+            card.InputChanged:Connect(function(input)
+                if not dragStart then return end
+                if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                local delta = input.Position - dragStart
+                card.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            end)
+        end
+
         local char = LocalPlayer.Character
         if char then bindSmartReset(char) end
         track("SmartResetSpawn", LocalPlayer.CharacterAdded:Connect(bindSmartReset))
