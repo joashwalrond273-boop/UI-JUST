@@ -340,6 +340,7 @@ pi1:AddCheckbox({ Name = "Anti Fire / Lava", Flag = "pl_imm_lava" })
 pi1:AddCheckbox({ Name = "Auto Air Bubbles", Flag = "pl_imm_bubbles" })
 pi1:AddCheckbox({ Name = "Anti Fling", Flag = "mn_fling_anti" })
 pi1:AddCheckbox({ Name = "Desync", Flag = "pl_imm_desync" })
+pi1:AddCheckbox({ Name = "Smart Reset", Flag = "pl_imm_smartreset" })
 
 local pi2 = PGen:AddGroup("Void & Vanish", Icons.baby, "Right", 185)
 pi2:AddCheckbox({ Name = "Quick Vanish", Flag = "pl_imm_vanish" })
@@ -5183,7 +5184,7 @@ end
 -- PLAYERS BACKEND -- ported from URIEL's Player tab: utility toggles (stamina /
 -- jump / backpack / walk-on-water / anti-afk), auto pickup + vacuum, auto jump,
 -- auto heal, and the immunity group (boss / fall / bear trap / lava / bubbles /
--- quick vanish / boss notifier / anti-void / desync).
+-- quick vanish / boss notifier / anti-void / desync / smart reset).
 -- ============================================================================
 local function TSG_InitPlayers(Window, Library, Icons)
     local Players           = game:GetService("Players")
@@ -5958,6 +5959,52 @@ local function TSG_InitPlayers(Window, Library, Icons)
             setSleeping(root, true)
             setSleeping(root, true)
         end))
+    end)
+
+    -- Smart Reset: the instant a player lands a hit on us, respawn through the
+    -- game's own character.reset remote (the same call the in-game reset button
+    -- uses) -- no health threshold and no delay. The nearby-player gate keeps
+    -- boss / animal / fall damage from triggering a reset.
+    local lastSmartReset = 0
+    local function playerWithin(range)
+        local myRoot = getRootPart()
+        if not myRoot then return false end
+        local myPos = myRoot.Position
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr ~= LocalPlayer then
+                local ch = plr.Character
+                local root = ch and ch:FindFirstChild("HumanoidRootPart")
+                if root and (root.Position - myPos).Magnitude <= range then return true end
+            end
+        end
+        return false
+    end
+    local function fireSmartReset()
+        local now = os.clock()
+        if now - lastSmartReset < 0.35 then return end
+        lastSmartReset = now
+        local remote = resolvePath(ReplicatedStorage, "remoteInterface", "character", "reset")
+        if remote then pcall(function() remote:InvokeServer() end) end
+    end
+    local function bindSmartReset(char)
+        local hum = char and char:WaitForChild("Humanoid", 5)
+        if not hum then return end
+        local last = hum.Health
+        track("SmartResetHealth", hum:GetPropertyChangedSignal("Health"):Connect(function()
+            local now = hum.Health
+            if flag("pl_imm_smartreset") and now < last and now > 0 and playerWithin(16) then
+                fireSmartReset()
+            end
+            last = now
+        end))
+    end
+    onChange("pl_imm_smartreset", function(v)
+        disconnect("SmartResetHealth")
+        disconnect("SmartResetSpawn")
+        if not v then return end
+        local char = LocalPlayer.Character
+        if char then bindSmartReset(char) end
+        track("SmartResetSpawn", LocalPlayer.CharacterAdded:Connect(bindSmartReset))
     end)
 
     notify("Players backend loaded.", "Neverlose")
