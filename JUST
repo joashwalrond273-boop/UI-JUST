@@ -6014,16 +6014,16 @@ local function TSG_InitPlayers(Window, Library, Icons)
 
             local card = Instance.new("TextButton")
             card.Name = "Card"; card.Text = ""; card.AutoButtonColor = false
-            card.Position = UDim2.new(0, 16, 0, 282); card.Size = UDim2.new(0, 160, 0, 36)
+            card.Position = UDim2.new(0, 16, 0, 282); card.Size = UDim2.new(0, 132, 0, 30)
             card.BackgroundColor3 = Theme.Button; card.BackgroundTransparency = 0.25
             card.BorderSizePixel = 0; card.Parent = gui
-            local cardCorner = Instance.new("UICorner"); cardCorner.CornerRadius = UDim.new(0, 12); cardCorner.Parent = card
+            local cardCorner = Instance.new("UICorner"); cardCorner.CornerRadius = UDim.new(0, 10); cardCorner.Parent = card
 
             -- Liquid-glass top light + hairline rim, matching the menu controls.
             local sheen = Instance.new("Frame")
             sheen.Size = UDim2.new(1, 0, 0.5, 0); sheen.BackgroundColor3 = Color3.new(1, 1, 1)
             sheen.BackgroundTransparency = 0.82; sheen.BorderSizePixel = 0; sheen.ZIndex = 0; sheen.Parent = card
-            local sheenCorner = Instance.new("UICorner"); sheenCorner.CornerRadius = UDim.new(0, 12); sheenCorner.Parent = sheen
+            local sheenCorner = Instance.new("UICorner"); sheenCorner.CornerRadius = UDim.new(0, 10); sheenCorner.Parent = sheen
             local sheenGrad = Instance.new("UIGradient"); sheenGrad.Rotation = 90
             sheenGrad.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
             sheenGrad.Parent = sheen
@@ -6039,39 +6039,39 @@ local function TSG_InitPlayers(Window, Library, Icons)
 
             local title = Instance.new("TextLabel")
             title.Name = "Title"; title.Text = "SMART RESET"; title.TextColor3 = Theme.Text
-            title.TextSize = 12; title.TextXAlignment = Enum.TextXAlignment.Left
-            title.Position = UDim2.new(0, 10, 0, 4); title.Size = UDim2.new(1, -60, 0, 12); title.ZIndex = 2
+            title.TextSize = 11; title.TextXAlignment = Enum.TextXAlignment.Left
+            title.Position = UDim2.new(0, 8, 0, 3); title.Size = UDim2.new(1, -48, 0, 11); title.ZIndex = 2
             style(title, true); title.Parent = card
 
             local sub = Instance.new("TextLabel")
             sub.Name = "Sub"; sub.Text = "Instant reset on hit"; sub.TextColor3 = Theme.TextDisabled
-            sub.TextSize = 9; sub.TextXAlignment = Enum.TextXAlignment.Left
-            sub.Position = UDim2.new(0, 10, 0, 18); sub.Size = UDim2.new(1, -60, 0, 10); sub.ZIndex = 2
+            sub.TextSize = 8; sub.TextXAlignment = Enum.TextXAlignment.Left
+            sub.Position = UDim2.new(0, 8, 0, 15); sub.Size = UDim2.new(1, -48, 0, 9); sub.ZIndex = 2
             style(sub, false); sub.Parent = card
 
             -- Toggle switch -- flips Smart Reset on/off while the panel stays open.
             local sw = Instance.new("TextButton")
             sw.Name = "Switch"; sw.Text = ""; sw.AutoButtonColor = false
-            sw.Size = UDim2.new(0, 28, 0, 15); sw.Position = UDim2.new(1, -48, 0.5, -7.5)
+            sw.Size = UDim2.new(0, 24, 0, 13); sw.Position = UDim2.new(1, -40, 0.5, -6.5)
             sw.BackgroundColor3 = Theme.Accent; sw.BorderSizePixel = 0; sw.ZIndex = 3; sw.Parent = card
-            local swCorner = Instance.new("UICorner"); swCorner.CornerRadius = UDim.new(0, 8); swCorner.Parent = sw
+            local swCorner = Instance.new("UICorner"); swCorner.CornerRadius = UDim.new(0, 7); swCorner.Parent = sw
             local swStroke = Instance.new("UIStroke")
             swStroke.Color = Theme.Accent; swStroke.Transparency = 0.5
             swStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; swStroke.Thickness = 1; swStroke.Parent = sw
             local knob = Instance.new("Frame")
-            knob.Size = UDim2.new(0, 12, 0, 12); knob.AnchorPoint = Vector2.new(0.5, 0.5)
-            knob.Position = UDim2.new(0, 21, 0.5, 0); knob.BackgroundColor3 = Theme.Text
+            knob.Size = UDim2.new(0, 10, 0, 10); knob.AnchorPoint = Vector2.new(0.5, 0.5)
+            knob.Position = UDim2.new(0, 18, 0.5, 0); knob.BackgroundColor3 = Theme.Text
             knob.BorderSizePixel = 0; knob.ZIndex = 4; knob.Parent = sw
-            local knobCorner = Instance.new("UICorner"); knobCorner.CornerRadius = UDim.new(0, 6); knobCorner.Parent = knob
+            local knobCorner = Instance.new("UICorner"); knobCorner.CornerRadius = UDim.new(0, 5); knobCorner.Parent = knob
 
             SmartResetSync = function(on)
                 if on then
                     sw.BackgroundColor3 = Theme.Accent
-                    knob.Position = UDim2.new(0, 21, 0.5, 0); knob.BackgroundColor3 = Theme.Text
+                    knob.Position = UDim2.new(0, 18, 0.5, 0); knob.BackgroundColor3 = Theme.Text
                     swStroke.Color = Theme.Accent; swStroke.Transparency = 0.5
                 else
                     sw.BackgroundColor3 = Theme.FrameInactive
-                    knob.Position = UDim2.new(0, 7, 0.5, 0); knob.BackgroundColor3 = Theme.FrameActive
+                    knob.Position = UDim2.new(0, 6, 0.5, 0); knob.BackgroundColor3 = Theme.FrameActive
                     swStroke.Color = Theme.Border; swStroke.Transparency = Theme.BorderTransparency
                 end
             end
@@ -6087,8 +6087,8 @@ local function TSG_InitPlayers(Window, Library, Icons)
             -- feature off so nothing keeps firing in the background).
             local close = Instance.new("TextButton")
             close.Name = "Close"; close.Text = "X"; close.AutoButtonColor = false
-            close.Size = UDim2.new(0, 14, 0, 14); close.Position = UDim2.new(1, -18, 0, 3)
-            close.BorderSizePixel = 0; close.TextColor3 = Theme.Text; close.TextSize = 10; close.ZIndex = 4
+            close.Size = UDim2.new(0, 12, 0, 12); close.Position = UDim2.new(1, -15, 0, 2)
+            close.BorderSizePixel = 0; close.TextColor3 = Theme.Text; close.TextSize = 9; close.ZIndex = 4
             style(close, true)
             close.BackgroundColor3 = Theme.FrameActive; close.BackgroundTransparency = 0.4
             close.Parent = card
