@@ -4926,7 +4926,11 @@ local function TSG_InitMain(Window, Library, Icons)
         button.MouseButton1Click:Connect(function()
             -- A click that moved the button was a drag, not a reset request.
             if dragMoved then return end
-            if flag("pl_reset_character") and Library.KillCharacter then Library.KillCharacter() end
+            if not flag("pl_reset_character") then return end
+            -- Reset through the game's own remote (the same call the in-game reset
+            -- button uses) instead of killing the character locally.
+            local Event = game:GetService("ReplicatedStorage").remoteInterface.character.reset
+            Event:InvokeServer()
         end)
     end)
 
