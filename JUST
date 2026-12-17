@@ -339,6 +339,7 @@ pi1:AddCheckbox({ Name = "No Bear Trap DMG", Flag = "pl_imm_bear" })
 pi1:AddCheckbox({ Name = "Anti Fire / Lava", Flag = "pl_imm_lava" })
 pi1:AddCheckbox({ Name = "Auto Air Bubbles", Flag = "pl_imm_bubbles" })
 pi1:AddCheckbox({ Name = "Anti Fling", Flag = "mn_fling_anti" })
+pi1:AddCheckbox({ Name = "Desync", Flag = "pl_imm_desync" })
 
 local pi2 = PGen:AddGroup("Void & Vanish", Icons.baby, "Right", 185)
 pi2:AddCheckbox({ Name = "Quick Vanish", Flag = "pl_imm_vanish" })
@@ -2856,10 +2857,8 @@ local function TSG_InitCombat(Window, Library, Icons)
         end
     end
 
+    -- Shield refire is now a fixed 2s constant (the custom-refire controls were removed).
     local function getShieldRefireTime()
-        if Library.Flags.cb_sh_customrefire then
-            return Library.Flags.sl_sh_damagerefire or 2
-        end
         return 2
     end
 
@@ -3234,8 +3233,6 @@ local function TSG_InitCombat(Window, Library, Icons)
             track("ShieldAutoParry_Loop", LoopConnect(updateAutoParry))
         end,
     })
-    shG:AddCheckbox({ Name = "REFIRE CHANGER", Flag = "cb_sh_customrefire", Notify = false })
-    shG:AddSlider({ Name = "Shield Refire", Min = 0.1, Max = 60, Default = 2, Decimals = 2, Flag = "sl_sh_damagerefire" })
     shG:AddSlider({ Name = "Parry Distance", Min = 5, Max = 30, Default = 12, Decimals = 0, Flag = "sl_sh_parrystuds" })
     shG:AddSlider({ Name = "Block Lead", Min = 0, Max = 0.5, Default = 0, Decimals = 2, Flag = "sl_sh_parrylead" })
     shG:AddSlider({ Name = "Block Hold", Min = 0.1, Max = 1.5, Default = 0.35, Decimals = 2, Flag = "sl_sh_parryhold" })
@@ -5186,7 +5183,7 @@ end
 -- PLAYERS BACKEND -- ported from URIEL's Player tab: utility toggles (stamina /
 -- jump / backpack / walk-on-water / anti-afk), auto pickup + vacuum, auto jump,
 -- auto heal, and the immunity group (boss / fall / bear trap / lava / bubbles /
--- quick vanish / boss notifier / anti-void).
+-- quick vanish / boss notifier / anti-void / desync).
 -- ============================================================================
 local function TSG_InitPlayers(Window, Library, Icons)
     local Players           = game:GetService("Players")
@@ -5923,6 +5920,43 @@ local function TSG_InitPlayers(Window, Library, Icons)
                 end
                 notify("Recovered you from the void!", "Anti-Void")
             end
+        end))
+    end)
+
+    -- Desync: rapidly flipping NetworkIsSleeping on the root part makes the engine
+    -- stop replicating our position, so the server and every other client keep
+    -- seeing our character frozen at its last synced spot (swings aimed at that
+    -- stale hitbox miss) while our own client keeps moving freely. The engine
+    -- recomputes the flag each step, so the interspersed `false` writes keep us
+    -- walkable instead of locking the character solid.
+    local function setSleeping(root, state)
+        pcall(sethiddenproperty, root, "NetworkIsSleeping", state)
+    end
+    onChange("pl_imm_desync", function(v)
+        disconnect("Desync")
+        if not v then
+            local root = getRootPart()
+            if root then setSleeping(root, false) end
+            return
+        end
+        if type(sethiddenproperty) ~= "function" then
+            notify("Desync needs an executor that supports sethiddenproperty.", "Desync")
+            local el = element("pl_imm_desync"); if el and el.Set then el:Set(false) end
+            return
+        end
+        track("Desync", LoopConnect(function()
+            if not flag("pl_imm_desync") then return end
+            local root = getRootPart()
+            if not root then return end
+            -- Burst the flag a handful of times (ending "asleep" so replication
+            -- stays broken); the `false` writes in the middle keep us walkable.
+            setSleeping(root, true)
+            setSleeping(root, false)
+            setSleeping(root, true)
+            setSleeping(root, false)
+            setSleeping(root, false)
+            setSleeping(root, true)
+            setSleeping(root, true)
         end))
     end)
 
