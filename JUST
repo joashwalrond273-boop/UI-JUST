@@ -4857,16 +4857,35 @@ local function TSG_InitMain(Window, Library, Icons)
         syncAntiFling()
     end)
 
+    -- A fling is applied as a single-frame velocity spike (see touchFlingLoop:
+    -- "vel * power" in one step), so we only neutralise spikes. Normal combat
+    -- impulses, dashes and movement ramp up smoothly, so they are left alone --
+    -- this is what used to be cancelled and was killing hit registration.
+    local ANTI_FLING_MIN_SPEED = 300
+    local ANTI_FLING_SPIKE = 1000
     onChange("mn_fling_anti", function(v)
         disconnect("AntiFling")
         if not v then return end
-        LoopConnect(function()
+        local lastVel
+        -- The result MUST be tracked: syncAntiFling() re-enables this toggle after
+        -- every fling, and an untracked LoopConnect would stack a new per-frame
+        -- callback each time, making the session progressively laggier.
+        track("AntiFling", LoopConnect(function()
             if not flag("mn_fling_anti") then return end
             local root = getRootPart()
-            if not root then return end
-            if root.AssemblyLinearVelocity.Magnitude > 300 then root.AssemblyLinearVelocity = Vector3.zero end
-            if root.AssemblyAngularVelocity.Magnitude > 300 then root.AssemblyAngularVelocity = Vector3.zero end
-        end)
+            if not root then lastVel = nil; return end
+            local vel = root.AssemblyLinearVelocity
+            local isSpike = vel.Magnitude > ANTI_FLING_MIN_SPEED
+                and lastVel ~= nil
+                and (vel - lastVel).Magnitude > ANTI_FLING_SPIKE
+            if isSpike then
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+                lastVel = Vector3.zero
+            else
+                lastVel = vel
+            end
+        end))
     end)
 
     -- ========================================================================
