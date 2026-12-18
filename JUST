@@ -362,7 +362,6 @@ pi1:AddCheckbox({ Name = "No Bear Trap DMG", Flag = "pl_imm_bear" })
 pi1:AddCheckbox({ Name = "Anti Fire / Lava", Flag = "pl_imm_lava" })
 pi1:AddCheckbox({ Name = "Auto Air Bubbles", Flag = "pl_imm_bubbles" })
 pi1:AddCheckbox({ Name = "Anti Fling", Flag = "mn_fling_anti" })
-pi1:AddCheckbox({ Name = "Desync", Flag = "mv_invistest" })
 
 local pi2 = PGen:AddGroup("Quick Vanish", Icons.baby, "Right", 185)
 pi2:AddCheckbox({ Name = "Quick Vanish", Flag = "pl_imm_vanish" })
@@ -5268,7 +5267,7 @@ end
 -- PLAYERS BACKEND -- ported from URIEL's Player tab: utility toggles (stamina /
 -- jump / backpack / walk-on-water / anti-afk), auto pickup + vacuum, auto jump,
 -- auto heal, and the immunity group (boss / fall / bear trap / lava / bubbles /
--- quick vanish / boss notifier / anti-void / desync / smart reset).
+-- quick vanish / boss notifier / anti-void / smart reset / reset on hit).
 -- ============================================================================
 local function TSG_InitPlayers(Window, Library, Icons)
     local Players           = game:GetService("Players")
@@ -5985,247 +5984,6 @@ local function TSG_InitPlayers(Window, Library, Icons)
         end))
     end)
 
-    -- Desync (exact port of DESYNC.txt's ToggleMode): clone the character into a
-    -- local "God_Clone", anchor the real body, point the camera at the clone and
-    -- drive it exactly like the reference (noclip / shift-lock / speed / walk-vs-fly
-    -- branches, official animation tracks). Turning the toggle off destroys the
-    -- clone and teleports the real body onto it.
-    local DESYNC_ANIM_IDS = {
-        Idle  = "rbxassetid://507766388",
-        Walk  = "rbxassetid://507777826",
-        Run   = "rbxassetid://507767714",
-        Jump  = "rbxassetid://507765000",
-        Fall  = "rbxassetid://507767968",
-        Climb = "rbxassetid://507765644",
-        Swim  = "rbxassetid://507784064",
-    }
-
-    -- DESYNC.txt's option flags, kept at their reference defaults.
-    local desyncTeleportOnClose = true   -- TP
-    local desyncHideRealBody    = false  -- HIDE
-    local desyncNoclip          = false  -- WALL
-    local desyncFly             = false  -- FLY
-    local desyncShiftLock       = false  -- LOCK
-    local desyncSpeed           = 16     -- SpeedBox
-    local desyncJump            = 50     -- JumpBox
-
-    local desyncState = nil
-
-    local function desyncDisable()
-        local st = desyncState
-        if not st then return end
-        desyncState = nil
-        for _, conn in pairs(st.conns) do pcall(function() conn:Disconnect() end) end
-        table.clear(st.conns)
-        for _, track in pairs(st.tracks) do
-            if track and track.IsPlaying then pcall(function() track:Stop(0.1) end) end
-        end
-
-        local FakeChar, RealChar = st.fake, st.real
-        if FakeChar then
-            local lastCF = FakeChar:GetPrimaryPartCFrame()
-            FakeChar:Destroy()
-
-            if RealChar and RealChar:FindFirstChild("HumanoidRootPart") then
-                RealChar.HumanoidRootPart.Anchored = false
-                if desyncTeleportOnClose then
-                    RealChar.HumanoidRootPart.CFrame = lastCF
-                elseif st.originalCF then
-                    RealChar.HumanoidRootPart.CFrame = st.originalCF
-                end
-                LocalPlayer.Character = RealChar
-                local cam = workspace.CurrentCamera
-                local hum = RealChar:FindFirstChildOfClass("Humanoid")
-                if cam and hum then cam.CameraSubject = hum end
-            end
-        end
-    end
-
-    local function desyncEnable()
-        if desyncState then return end
-        local RealChar = getCharacter()
-        if not RealChar or not RealChar:FindFirstChild("HumanoidRootPart") then return end
-
-        local originalCF = RealChar.HumanoidRootPart.CFrame
-        RealChar.Archivable = true
-        local FakeChar = RealChar:Clone()
-        FakeChar.Name = "God_Clone"
-        FakeChar.Parent = workspace
-
-        if desyncHideRealBody then
-            RealChar.HumanoidRootPart.CFrame = originalCF + Vector3.new(0, 5000, 0)
-        end
-        RealChar.HumanoidRootPart.Anchored = true
-
-        local fakeHum = FakeChar:FindFirstChild("Humanoid")
-        local fakeRoot = FakeChar:FindFirstChild("HumanoidRootPart")
-
-        for _, v in pairs(FakeChar:GetDescendants()) do
-            if v:IsA("LocalScript") or v:IsA("Script") then v:Destroy() end
-            if v:IsA("BasePart") then
-                v.Anchored = false
-                v.CanCollide = (v.Name == "HumanoidRootPart")
-                if v.Name == "HumanoidRootPart" then v.Transparency = 1 end
-            end
-        end
-
-        local tracks = {}
-        local function LoadAnim(hum, id)
-            local a = Instance.new("Animation")
-            a.AnimationId = id
-            return hum:LoadAnimation(a)
-        end
-        tracks.Idle = LoadAnim(fakeHum, DESYNC_ANIM_IDS.Idle)
-        tracks.Walk = LoadAnim(fakeHum, DESYNC_ANIM_IDS.Walk)
-        tracks.Run  = LoadAnim(fakeHum, DESYNC_ANIM_IDS.Run)
-        tracks.Jump = LoadAnim(fakeHum, DESYNC_ANIM_IDS.Jump)
-        tracks.Fall = LoadAnim(fakeHum, DESYNC_ANIM_IDS.Fall)
-
-        local function StopAll()
-            for _, track in pairs(tracks) do
-                if track and track.IsPlaying then track:Stop(0.1) end
-            end
-        end
-
-        local cam = workspace.CurrentCamera
-        local Controls = nil
-        pcall(function()
-            local PlayerModule = require(LocalPlayer:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule"))
-            Controls = PlayerModule:GetControls()
-        end)
-
-        local st = { real = RealChar, fake = FakeChar, fakeHum = fakeHum, fakeRoot = fakeRoot,
-                     tracks = tracks, conns = {}, originalCF = originalCF }
-        desyncState = st
-
-        cam.CameraSubject = fakeHum
-        if tracks.Idle then tracks.Idle:Play() end
-
-        table.insert(st.conns, fakeHum.StateChanged:Connect(function(_, newState)
-            if desyncFly then return end
-            if newState == Enum.HumanoidStateType.Jumping then
-                StopAll()
-                if tracks.Jump then tracks.Jump:Play() end
-            elseif newState == Enum.HumanoidStateType.Freefall then
-                StopAll()
-                if tracks.Fall then tracks.Fall:Play() end
-            elseif newState == Enum.HumanoidStateType.Landed then
-                StopAll()
-                if tracks.Idle then tracks.Idle:Play() end
-            end
-        end))
-
-        -- Core RenderStepped: noclip + shift-lock + walk / fly.
-        table.insert(st.conns, RunService.RenderStepped:Connect(function()
-            if desyncState ~= st or not fakeHum or not fakeRoot then return end
-
-            if desyncNoclip then
-                for _, v in pairs(FakeChar:GetDescendants()) do
-                    if v:IsA("BasePart") then v.CanCollide = false end
-                end
-            end
-
-            if desyncShiftLock then
-                local camLook = cam.CFrame.LookVector
-                local lookAtPos = fakeRoot.Position + Vector3.new(camLook.X, 0, camLook.Z)
-                fakeRoot.CFrame = CFrame.lookAt(fakeRoot.Position, lookAtPos)
-            end
-
-            local currentSpeed = desyncSpeed
-            fakeHum.WalkSpeed = currentSpeed
-
-            local inputVector = Vector3.new(0, 0, 0)
-            if Controls then
-                inputVector = Controls:GetMoveVector()
-            else
-                if UserInputService:IsKeyDown(Enum.KeyCode.W) then inputVector = inputVector + Vector3.new(0, 0, -1) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.S) then inputVector = inputVector + Vector3.new(0, 0, 1) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.A) then inputVector = inputVector + Vector3.new(-1, 0, 0) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.D) then inputVector = inputVector + Vector3.new(1, 0, 0) end
-            end
-
-            local camCF = cam.CFrame
-
-            if desyncFly then
-                fakeHum.PlatformStand = true
-                local move3D = (camCF.RightVector * inputVector.X) + (camCF.LookVector * -inputVector.Z)
-                local bv = fakeRoot:FindFirstChild("FlyVelocity")
-                if not bv then
-                    bv = Instance.new("BodyVelocity")
-                    bv.Name = "FlyVelocity"
-                    bv.MaxForce = Vector3.new(100000, 100000, 100000)
-                    bv.Parent = fakeRoot
-                end
-                if move3D.Magnitude > 0 then
-                    bv.Velocity = move3D.Unit * currentSpeed
-                    if tracks.Fall and not tracks.Fall.IsPlaying then
-                        StopAll()
-                        tracks.Fall:Play(0.1)
-                    end
-                else
-                    bv.Velocity = Vector3.new(0, 0, 0)
-                    if tracks.Idle and not tracks.Idle.IsPlaying then
-                        StopAll()
-                        tracks.Idle:Play(0.1)
-                    end
-                end
-            else
-                fakeHum.PlatformStand = false
-                local bv = fakeRoot:FindFirstChild("FlyVelocity")
-                if bv then bv:Destroy() end
-
-                local finalDir = (camCF.RightVector * inputVector.X) + (camCF.LookVector * -inputVector.Z)
-                finalDir = Vector3.new(finalDir.X, 0, finalDir.Z)
-
-                local currentState = fakeHum:GetState()
-                local isGrounded = (currentState == Enum.HumanoidStateType.Running or currentState == Enum.HumanoidStateType.RunningNoPhysics)
-
-                if finalDir.Magnitude > 0 then
-                    fakeHum:Move(finalDir.Unit, false)
-                    if isGrounded then
-                        if tracks.Run and not tracks.Run.IsPlaying then
-                            StopAll()
-                            tracks.Run:Play(0.1)
-                        end
-                    end
-                else
-                    fakeHum:Move(Vector3.new(0, 0, 0), false)
-                    if isGrounded then
-                        if tracks.Idle and not tracks.Idle.IsPlaying then
-                            StopAll()
-                            tracks.Idle:Play(0.1)
-                        end
-                    end
-                end
-            end
-        end))
-
-        table.insert(st.conns, UserInputService.JumpRequest:Connect(function()
-            if desyncState == st and fakeHum and not desyncFly
-                and fakeHum:GetState() ~= Enum.HumanoidStateType.Freefall then
-                fakeHum.UseJumpPower = true
-                fakeHum.JumpPower = desyncJump
-                fakeHum.Jump = true
-            end
-        end))
-    end
-
-    onChange("mv_invistest", function(v)
-        disconnect("DesyncSpawn")
-        if not v then desyncDisable(); return end
-        if not getCharacter() then
-            notify("Desync needs a live character.", "Desync")
-            local el = element("mv_invistest"); if el and el.Set then el:Set(false) end
-            return
-        end
-        desyncEnable()
-        -- If we respawn while active the clone would be orphaned, so drop the toggle.
-        track("DesyncSpawn", LocalPlayer.CharacterAdded:Connect(function()
-            desyncDisable()
-            local el = element("mv_invistest"); if el and el.Set then el:Set(false) end
-        end))
-    end)
-
     -- Reset-on-hit backends --------------------------------------------------
     -- Shared detection: the instant a *real player* lands a hit on us we respawn
     -- through the game's own character.reset remote (the same call the in-game
@@ -6239,9 +5997,10 @@ local function TSG_InitPlayers(Window, Library, Icons)
     --     the on-screen Reset Character panel).
     --   * "Reset On Hit" (pl_hit_reset)     : reset only when the player picked in
     --     the menu (Player -> Utility -> Hit Target) is the one hitting us. Team
-    --     is ignored on purpose. The
-    --     attacker is not replicated to us, so the chosen player simply has to be
-    --     within range the moment our health drops.
+    --     is ignored on purpose, so teammates count as well. The attacker is not
+    --     replicated to us, so the chosen player simply has to be within range the
+    --     moment our health drops -- and, unlike Smart Reset, this path skips the
+    --     AI / trap filter so a friendly hit is never mistaken for NPC damage.
     local lastSmartReset = 0
     local lastTargetedReset = 0
     local lastNonPlayerHit = 0
@@ -6294,14 +6053,13 @@ local function TSG_InitPlayers(Window, Library, Icons)
         local last = hum.Health
         track("ResetOnHitHealth", hum:GetPropertyChangedSignal("Health"):Connect(function()
             local now = hum.Health
-            -- Fire only when the health drop did not come through the AI / trap
-            -- damage paths, i.e. it was a player hit. The 0.4s window covers the
-            -- gap between the damage remote firing and the health updating.
-            if now < last and now > 0 and (os.clock() - lastNonPlayerHit) > 0.4 then
-                if flag("pl_imm_smartreset") then
-                    local t = os.clock()
-                    if t - lastSmartReset >= 0.35 then lastSmartReset = t; fireReset() end
-                end
+            if now < last and now > 0 then
+                -- Targeted reset: the chosen player is right next to us and our
+                -- health just dropped, so the hit is attributed to them and we
+                -- reset. Team is ignored on purpose, so a teammate counts too, and
+                -- the AI / trap filter is deliberately NOT applied here -- a
+                -- friendly hit can arrive on the same replicated path as AI
+                -- damage, and filtering it would swallow the very hits we want.
                 if flag("pl_hit_reset") then
                     local target = getSelectedHitTarget()
                     local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
@@ -6311,6 +6069,13 @@ local function TSG_InitPlayers(Window, Library, Icons)
                         local t = os.clock()
                         if t - lastTargetedReset >= 0.35 then lastTargetedReset = t; fireReset() end
                     end
+                end
+                -- Smart Reset: any player hit. Boss / trap damage is skipped (the
+                -- 0.4s window covers the gap between the damage remote firing and
+                -- the health updating), so an NPC swing never respawns us.
+                if flag("pl_imm_smartreset") and (os.clock() - lastNonPlayerHit) > 0.4 then
+                    local t = os.clock()
+                    if t - lastSmartReset >= 0.35 then lastSmartReset = t; fireReset() end
                 end
             end
             last = now
@@ -7974,7 +7739,6 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     end
 
     local TITLE_FONT = font("rbxassetid://12187365364", Enum.FontWeight.Regular)
-    local COUNT_FONT = font("rbxassetid://12187365364", Enum.FontWeight.Bold)
 
     -- ---------- ScreenGui ----------
     local screenGui = ref("ScreenGui", {
@@ -7990,7 +7754,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     local main = ref("Frame", {
         Name = "main", Active = true, BorderSizePixel = 0,
         BackgroundColor3 = Theme.WindowBg,
-        AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 306, 0, 149),
+        AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 210, 0, 120),
         Position = UDim2.new(0.5, 0, 0.5, 0), BorderColor3 = Color3.fromRGB(0, 0, 0),
         Parent = screenGui,
     })
@@ -8022,111 +7786,77 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         Name = "title", BorderSizePixel = 0, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
         FontFace = TITLE_FONT,
         TextColor3 = Theme.Accent, BackgroundTransparency = 1,
-        Size = UDim2.new(0, 200, 0, 20), BorderColor3 = Color3.fromRGB(0, 0, 0),
-        Text = "URIEL Fly", Position = UDim2.new(0.04902, 0, 0.08725, 0), Parent = main,
+        Size = UDim2.new(0, 150, 0, 20), BorderColor3 = Color3.fromRGB(0, 0, 0),
+        Text = "URIEL Fly", Position = UDim2.fromOffset(12, 12), Parent = main,
     })
-
-    local speedLabel = ref("TextLabel", {
-        Name = "hello", BorderSizePixel = 0, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
-        FontFace = TITLE_FONT,
-        TextColor3 = Theme.TextDisabled, BackgroundTransparency = 1,
-        Size = UDim2.new(0, 200, 0, 17), BorderColor3 = Color3.fromRGB(0, 0, 0),
-        Text = "Fly speed", Position = UDim2.new(0.04902, 0, 0.26846, 0), Parent = main,
-    })
-
-    local sliderFrame = ref("Frame", {
-        Name = "flyspeedslider", Active = true, BorderSizePixel = 0,
-        BackgroundColor3 = Theme.FrameInactive, AnchorPoint = Vector2.new(0.5, 0),
-        Size = UDim2.new(0, 278, 0, 10), Position = UDim2.new(0.5, 0, 0.42953, 0),
-        BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = main,
-    })
-    corner(sliderFrame, 0, true)
-    local fillBar = ref("Frame", {
-        Name = "fill", ZIndex = 2, BorderSizePixel = 0, BackgroundColor3 = Theme.Accent,
-        Size = UDim2.new(0, 30, 1, 0), BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = sliderFrame,
-    })
-    corner(fillBar, 0, true)
-    local sliderKnob = ref("Frame", {
-        Name = "slider", ZIndex = 3, BorderSizePixel = 0, BackgroundColor3 = Theme.Text,
-        Size = UDim2.new(0, 30, 0, 15), Position = UDim2.new(0, 0, 0.5, -7),
-        BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = sliderFrame,
-    })
-    corner(sliderKnob, 0)
 
     local toggleLabel = ref("TextLabel", {
-        Name = "togglelabel", BorderSizePixel = 0, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
+        Name = "togglelabel", BorderSizePixel = 0, TextSize = 15, TextXAlignment = Enum.TextXAlignment.Left,
         FontFace = TITLE_FONT,
         TextColor3 = Theme.TextDisabled, BackgroundTransparency = 1,
-        Size = UDim2.new(0, 200, 0, 17), BorderColor3 = Color3.fromRGB(0, 0, 0),
-        Text = "Toggle fly", Position = UDim2.new(0.04902, 0, 0.55034, 0), Parent = main,
+        Size = UDim2.new(0, 150, 0, 20), BorderColor3 = Color3.fromRGB(0, 0, 0),
+        Text = "Toggle fly", Position = UDim2.fromOffset(12, 44), Parent = main,
     })
 
     local toggleFrame = ref("Frame", {
         Name = "toggleflytoggle", Active = true, BorderSizePixel = 0,
-        BackgroundColor3 = Theme.FrameInactive, Size = UDim2.new(0, 40, 0, 20),
-        Position = UDim2.new(0.82353, 0, 0.53691, 0), BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = main,
+        BackgroundColor3 = Theme.FrameInactive, Size = UDim2.new(0, 56, 0, 28),
+        Position = UDim2.new(1, -68, 0, 40), BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = main,
     })
     corner(toggleFrame, 0, true)
     local toggleKnob = ref("Frame", {
         Name = "knob", ZIndex = 3, BorderSizePixel = 0, BackgroundColor3 = Theme.Text,
-        Size = UDim2.new(0, 20, 0, 20), BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = toggleFrame,
+        Size = UDim2.new(0, 28, 0, 28), BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = toggleFrame,
     })
     corner(toggleKnob, 0, true)
 
     -- ---------- Up button ----------
     local upBtn = ref("Frame", {
         Name = "up", Active = true, BorderSizePixel = 0, BackgroundColor3 = Theme.Button,
-        Size = UDim2.new(0, 61, 0, 26), Position = UDim2.new(0.04575, 0, 0.71812, 0),
+        Size = UDim2.new(0, 88, 0, 36), Position = UDim2.fromOffset(12, 74),
         BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = main,
     })
     corner(upBtn, 10)
     ref("ImageLabel", {
         Name = "icon", BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-        Image = "rbxassetid://10709768939", Size = UDim2.new(0, 15, 0, 15),
+        Image = "rbxassetid://10709768939", Size = UDim2.new(0, 18, 0, 18),
         BorderColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 1,
-        Position = UDim2.new(0, 7, 0.19231, 0), Parent = upBtn,
+        Position = UDim2.new(0, 10, 0.5, -9), Parent = upBtn,
     })
     local upLbl = ref("TextLabel", {
-        Name = "label", BorderSizePixel = 0, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
+        Name = "label", BorderSizePixel = 0, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
         FontFace = TITLE_FONT,
         TextColor3 = Theme.Text, BackgroundTransparency = 1,
-        Size = UDim2.new(0, 70, 0, 26), BorderColor3 = Color3.fromRGB(0, 0, 0),
-        Text = "Up", Position = UDim2.new(0, 30, 0, 0), Parent = upBtn,
+        Size = UDim2.new(1, -46, 1, 0), BorderColor3 = Color3.fromRGB(0, 0, 0),
+        Text = "Up", Position = UDim2.new(0, 34, 0, 0), Parent = upBtn,
     })
     ref("UIScale", { Parent = upBtn })
 
     -- ---------- Down button ----------
     local downBtn = ref("Frame", {
         Name = "down", Active = true, BorderSizePixel = 0, BackgroundColor3 = Theme.Button,
-        Size = UDim2.new(0, 74, 0, 26), Position = UDim2.new(0.27451, 0, 0.71812, 0),
+        Size = UDim2.new(0, 88, 0, 36), Position = UDim2.fromOffset(110, 74),
         BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = main,
     })
     corner(downBtn, 10)
     ref("ImageLabel", {
         Name = "icon", BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-        Image = "rbxassetid://10709767827", Size = UDim2.new(0, 15, 0, 15),
+        Image = "rbxassetid://10709767827", Size = UDim2.new(0, 18, 0, 18),
         BorderColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 1,
-        Position = UDim2.new(0, 7, 0.19231, 0), Parent = downBtn,
+        Position = UDim2.new(0, 10, 0.5, -9), Parent = downBtn,
     })
     local downLbl = ref("TextLabel", {
-        Name = "label", BorderSizePixel = 0, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
+        Name = "label", BorderSizePixel = 0, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
         FontFace = TITLE_FONT,
         TextColor3 = Theme.Text, BackgroundTransparency = 1,
-        Size = UDim2.new(0, 70, 0, 26), BorderColor3 = Color3.fromRGB(0, 0, 0),
-        Text = "Down", Position = UDim2.new(0, 30, 0, 0), Parent = downBtn,
+        Size = UDim2.new(1, -46, 1, 0), BorderColor3 = Color3.fromRGB(0, 0, 0),
+        Text = "Down", Position = UDim2.new(0, 34, 0, 0), Parent = downBtn,
     })
     ref("UIScale", { Parent = downBtn })
 
-    local speedInput = ref("TextBox", {
-        Name = "flyspeedcount", TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 2, TextSize = 14,
-        TextColor3 = Theme.Accent, BackgroundTransparency = 1,
-        FontFace = COUNT_FONT, ClearTextOnFocus = false, Size = UDim2.new(0, 90, 0, 17),
-        Position = UDim2.new(0.66013, 0, 0.26846, 0), Text = "1", Parent = main,
-    })
-
     local closeBtn = ref("Frame", {
         Name = "closebtn", Active = true, BorderSizePixel = 0, BackgroundColor3 = Theme.Button,
-        Size = UDim2.new(0, 20, 0, 20), Position = UDim2.new(0, 276, 0.08725, 0),
+        Size = UDim2.new(0, 20, 0, 20), Position = UDim2.new(1, -32, 0, 12),
         BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = main,
     })
     corner(closeBtn, 6)
@@ -8138,17 +7868,13 @@ local function TSG_InitFlyGui(Window, Library, Icons)
 
     -- ================= logic (ported from flygui.txt's "fly" script) =================
     local uiScaleObj = main:FindFirstChildOfClass("UIScale")
-    local function getGuiScale()
-        if uiScaleObj and uiScaleObj.Scale > 0 then return uiScaleObj.Scale end
-        return 1
-    end
 
     local isFlying = false
+    -- Fly speed is fixed at 1 (the slider was removed).
     local currentSpeed = 1
-    local minSpeed, maxSpeed = 1, 10
     local baseStudsPerSec = 45
 
-    local isDraggingWindow, isDraggingSlider = false, false
+    local isDraggingWindow = false
     local isUpPressed, isDownPressed = false, false
     local dragStart = Vector3.zero
     local frameStartPos = UDim2.new()
@@ -8174,88 +7900,6 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         local absY = (pos.Y.Scale * vp.Y) + pos.Y.Offset
         return UDim2.new(0, math.clamp(absX, minX, maxX), 0, math.clamp(absY, minY, maxY))
     end
-
-    local function updateSliderVisual(speedVal, animate)
-        local s = getGuiScale()
-        local trackWidth = sliderFrame.AbsoluteSize.X / s
-        local knobWidth = sliderKnob.AbsoluteSize.X / s
-        local knobHeight = sliderKnob.AbsoluteSize.Y / s
-        if trackWidth <= 0 then trackWidth = 278 end
-        if knobWidth <= 0 then knobWidth = 30 end
-        if knobHeight <= 0 then knobHeight = 15 end
-        local travel = trackWidth - knobWidth
-        local alpha = math.clamp((speedVal - minSpeed) / (maxSpeed - minSpeed), 0, 1)
-        local targetX = alpha * travel
-        local targetFillWidth = math.clamp(targetX + knobWidth, 10, trackWidth)
-        local displaySpeed = math.round(speedVal * 10) / 10
-        if displaySpeed == math.round(displaySpeed) then
-            speedInput.Text = tostring(math.round(displaySpeed))
-        else
-            speedInput.Text = string.format("%.1f", displaySpeed)
-        end
-        if animate then
-            local tInfo = TweenInfo.new(0.2, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
-            TweenService:Create(sliderKnob, tInfo, { Position = UDim2.new(0, targetX, 0.5, -knobHeight * 0.5) }):Play()
-            TweenService:Create(fillBar, tInfo, { Size = UDim2.new(0, targetFillWidth, 1, 0) }):Play()
-        else
-            sliderKnob.Position = UDim2.new(0, targetX, 0.5, -knobHeight * 0.5)
-            fillBar.Size = UDim2.new(0, targetFillWidth, 1, 0)
-        end
-    end
-
-    local function handleSliderInput(mouseX)
-        local s = getGuiScale()
-        local trackPos = sliderFrame.AbsolutePosition.X
-        local trackWidth = sliderFrame.AbsoluteSize.X
-        local knobWidth = sliderKnob.AbsoluteSize.X
-        local knobHeight = sliderKnob.AbsoluteSize.Y
-        local travel = trackWidth - knobWidth
-        if travel <= 0 then return end
-        local relX = mouseX - trackPos - (knobWidth * 0.5)
-        local alpha = math.clamp(relX / travel, 0, 1)
-        currentSpeed = math.round(minSpeed + alpha * (maxSpeed - minSpeed))
-        local localTravel = travel / s
-        local localKnobWidth = knobWidth / s
-        local targetX = alpha * localTravel
-        sliderKnob.Position = UDim2.new(0, targetX, 0.5, -(knobHeight / s) * 0.5)
-        fillBar.Size = UDim2.new(0, math.clamp(targetX + localKnobWidth, 10, trackWidth / s), 1, 0)
-        speedInput.Text = tostring(currentSpeed)
-    end
-
-    sliderFrame.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            isDraggingSlider = true
-            handleSliderInput(input.Position.X)
-        end
-    end)
-    sliderKnob.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            isDraggingSlider = true
-            handleSliderInput(input.Position.X)
-        end
-    end)
-    sliderKnob.MouseEnter:Connect(function()
-        if not isDraggingSlider then
-            TweenService:Create(sliderKnob, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                { BackgroundColor3 = COLOR_KNOB }):Play()
-        end
-    end)
-    sliderKnob.MouseLeave:Connect(function()
-        if not isDraggingSlider then
-            TweenService:Create(sliderKnob, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                { BackgroundColor3 = COLOR_KNOB }):Play()
-        end
-    end)
-    speedInput.FocusLost:Connect(function()
-        local num = tonumber(speedInput.Text)
-        if num and num > 0 then
-            currentSpeed = math.clamp(num, 1, 100)
-            updateSliderVisual(math.clamp(currentSpeed, minSpeed, maxSpeed), true)
-            speedInput.Text = tostring(currentSpeed)
-        else
-            updateSliderVisual(currentSpeed, true)
-        end
-    end)
 
     closeBtn.MouseEnter:Connect(function()
         TweenService:Create(closeBtn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
@@ -8314,22 +7958,22 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         if isFlying then
             TweenService:Create(toggleFrame, tInfo, { BackgroundColor3 = COLOR_TOGGLE_ON }):Play()
             TweenService:Create(toggleKnob, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                { Position = UDim2.new(1, -22, 0, 0), Size = UDim2.new(0, 22, 0, 20) }):Play()
+                { Position = UDim2.new(1, -30, 0, 0), Size = UDim2.new(0, 30, 0, 28) }):Play()
             task.delay(0.12, function()
                 if isFlying then
                     TweenService:Create(toggleKnob, TweenInfo.new(0.13, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-                        { Position = UDim2.new(1, -20, 0, 0), Size = UDim2.new(0, 20, 0, 20) }):Play()
+                        { Position = UDim2.new(1, -28, 0, 0), Size = UDim2.new(0, 28, 0, 28) }):Play()
                 end
             end)
             startFlight()
         else
             TweenService:Create(toggleFrame, tInfo, { BackgroundColor3 = COLOR_TOGGLE_OFF }):Play()
             TweenService:Create(toggleKnob, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                { Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(0, 22, 0, 20) }):Play()
+                { Position = UDim2.new(0, 2, 0, 0), Size = UDim2.new(0, 30, 0, 28) }):Play()
             task.delay(0.12, function()
                 if not isFlying then
                     TweenService:Create(toggleKnob, TweenInfo.new(0.13, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-                        { Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(0, 20, 0, 20) }):Play()
+                        { Position = UDim2.new(0, 0, 0, 0), Size = UDim2.new(0, 28, 0, 28) }):Play()
                 end
             end)
             stopFlight()
@@ -8378,9 +8022,9 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     main.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             local pos = input.Position
-            if isMouseOver(sliderFrame, pos) or isMouseOver(toggleFrame, pos) or
+            if isMouseOver(toggleFrame, pos) or
                isMouseOver(upBtn, pos) or isMouseOver(downBtn, pos) or
-               isMouseOver(speedInput, pos) or isMouseOver(closeBtn, pos) then
+               isMouseOver(closeBtn, pos) then
                 return
             end
             isDraggingWindow = true
@@ -8396,8 +8040,6 @@ local function TSG_InitFlyGui(Window, Library, Icons)
                 local target = UDim2.new(frameStartPos.X.Scale, frameStartPos.X.Offset + delta.X,
                     frameStartPos.Y.Scale, frameStartPos.Y.Offset + delta.Y)
                 TweenService:Create(main, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = target }):Play()
-            elseif isDraggingSlider then
-                handleSliderInput(input.Position.X)
             end
         end
     end)
@@ -8407,10 +8049,6 @@ local function TSG_InitFlyGui(Window, Library, Icons)
             if isDraggingWindow then
                 isDraggingWindow = false
                 TweenService:Create(main, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = clampWindowToScreen(main.Position) }):Play()
-            end
-            if isDraggingSlider then
-                isDraggingSlider = false
-                updateSliderVisual(currentSpeed, true)
             end
         end
     end)
@@ -8477,9 +8115,9 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     if LocalPlayer.Character then onCharacterAdded(LocalPlayer.Character) end
     LocalPlayer.CharacterAdded:Connect(onCharacterAdded)
 
-    updateSliderVisual(currentSpeed, false)
     toggleFrame.BackgroundColor3 = COLOR_TOGGLE_OFF
     toggleKnob.Position = UDim2.new(0, 0, 0, 0)
+    toggleKnob.Size = UDim2.new(0, 28, 0, 28)
 
     -- ---------- theme application (re-runs whenever the palette changes) ----------
     local function applyTheme()
@@ -8495,14 +8133,9 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         topBar.BackgroundColor3 = Theme.Accent
         topGrad.Color = ColorSequence.new(Theme.Accent)
         title.TextColor3 = Theme.Accent
-        speedLabel.TextColor3 = Theme.TextDisabled
         toggleLabel.TextColor3 = Theme.TextDisabled
-        sliderFrame.BackgroundColor3 = Theme.FrameInactive
-        fillBar.BackgroundColor3 = Theme.Accent
-        sliderKnob.BackgroundColor3 = Theme.Text
         toggleKnob.BackgroundColor3 = Theme.Text
         toggleFrame.BackgroundColor3 = isFlying and Theme.Accent or Theme.FrameInactive
-        speedInput.TextColor3 = Theme.Accent
         upBtn.BackgroundColor3 = Theme.Button
         downBtn.BackgroundColor3 = Theme.Button
         upLbl.TextColor3 = Theme.Text
