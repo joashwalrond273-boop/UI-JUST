@@ -277,6 +277,32 @@ pu1:AddCheckbox({ Name = "Walk On Water", Flag = "pl_walkwater" })
 pu1:AddCheckbox({ Name = "Anti-AFK", Flag = "pl_antiafk" })
 pu1:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
 pu1:AddCheckbox({ Name = "Reset Character", Flag = "pl_reset_character" })
+-- Reset On Hit lives here, right under Reset Character: pick a player from the
+-- drop list and the character resets whenever that player lands a hit on us
+-- (any weapon, friend or foe). The list itself is refreshed on PlayerAdded /
+-- PlayerRemoving by the Players backend.
+pu1:AddCheckbox({ Name = "Reset On Hit", Flag = "pl_hit_reset" })
+pu1:AddDropdown({
+    Name = "Hit Target",
+    Items = (function()
+        local t = {}
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer then table.insert(t, p.Name) end
+        end
+        table.sort(t)
+        return t
+    end)(),
+    Default = "",
+    Flag = "pl_hit_target",
+    Callback = function(v)
+        local uid
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p.Name == v then uid = p.UserId; break end
+        end
+        Library.Flags["pl_hit_target_uid"] = uid
+        Library.Flags["pl_hit_target_name"] = uid and v or nil
+    end,
+})
 
 local pu2 = PGen:AddGroup("Items & Movement", Icons.axe_battle, "Right", 115)
 pu2:AddCheckbox({ Name = "Auto Pickup", Flag = "pl_fastpickup" })
@@ -4891,10 +4917,10 @@ local function TSG_InitMain(Window, Library, Icons)
         if not v then
             local old = pg and pg:FindFirstChild("TSGResetButton")
             if old then old:Destroy() end
-            -- Smart Reset and Reset On Hit only control lives on this panel, so
-            -- closing the panel also turns them off (nothing fires in the background).
+            -- Smart Reset is the only switch that lives on this panel, so closing
+            -- the panel turns it off. Reset On Hit is a menu toggle now and keeps
+            -- running independently.
             Library.Flags["pl_imm_smartreset"] = false
-            Library.Flags["pl_hit_reset"] = false
             return
         end
         if not pg or pg:FindFirstChild("TSGResetButton") then return end
@@ -4992,188 +5018,20 @@ local function TSG_InitMain(Window, Library, Icons)
             syncSwitch(nv)
         end)
 
-        -- ====================================================================
-        -- RESET ON HIT -- its own floating card, parked directly under the
-        -- Reset Character panel. It is deliberately NOT part of the reset
-        -- menu: it holds only the player drop list and the reset-on-hit
-        -- toggle.
-        -- ====================================================================
-        local hitCard = Instance.new("TextButton")
-        hitCard.Name = "HitCard"; hitCard.Text = ""; hitCard.AutoButtonColor = false
-        hitCard.Position = UDim2.new(0, 16, 0, 310); hitCard.Size = UDim2.new(0, 190, 0, 58)
-        hitCard.BackgroundColor3 = Theme.Button; hitCard.BackgroundTransparency = 0.25
-        hitCard.BorderSizePixel = 0; hitCard.Parent = gui
-        local hitCorner = Instance.new("UICorner"); hitCorner.CornerRadius = UDim.new(0, 12); hitCorner.Parent = hitCard
-        local hitSheen = Instance.new("Frame")
-        hitSheen.Size = UDim2.new(1, 0, 0.5, 0); hitSheen.BackgroundColor3 = Color3.new(1, 1, 1)
-        hitSheen.BackgroundTransparency = 0.82; hitSheen.BorderSizePixel = 0; hitSheen.ZIndex = 0; hitSheen.Parent = hitCard
-        local hitSheenCorner = Instance.new("UICorner"); hitSheenCorner.CornerRadius = UDim.new(0, 12); hitSheenCorner.Parent = hitSheen
-        local hitSheenGrad = Instance.new("UIGradient"); hitSheenGrad.Rotation = 90
-        hitSheenGrad.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
-        hitSheenGrad.Parent = hitSheen
-        local hitStroke = Instance.new("UIStroke")
-        hitStroke.Color = Theme.Border; hitStroke.Transparency = Theme.BorderTransparency
-        hitStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; hitStroke.Thickness = 1; hitStroke.Parent = hitCard
-
-        local hrLabel = Instance.new("TextLabel")
-        hrLabel.Name = "HitResetLabel"; hrLabel.Text = "RESET ON HIT"
-        hrLabel.BackgroundTransparency = 1; hrLabel.TextSize = 10
-        hrLabel.TextXAlignment = Enum.TextXAlignment.Left
-        hrLabel.Position = UDim2.new(0, 10, 0, 6); hrLabel.Size = UDim2.new(0, 120, 0, 12); hrLabel.ZIndex = 3
-        hrLabel.TextColor3 = Theme.Text
-        if typeof(Theme.FontBold) == "Font" then hrLabel.FontFace = Theme.FontBold else hrLabel.Font = Theme.FontBold end
-        hrLabel.Parent = hitCard
-
-        -- Dropdown button. Clicking it pops a scrolling list of every other
-        -- player in the server right under the card.
-        local dd = Instance.new("TextButton")
-        dd.Name = "HitTargetDropdown"; dd.Text = ""; dd.AutoButtonColor = false
-        dd.Position = UDim2.new(0, 10, 0, 24); dd.Size = UDim2.new(1, -58, 0, 24)
-        dd.BackgroundColor3 = Theme.FrameInactive; dd.BorderSizePixel = 0; dd.ZIndex = 3; dd.Parent = hitCard
-        local ddCorner = Instance.new("UICorner"); ddCorner.CornerRadius = UDim.new(0, 6); ddCorner.Parent = dd
-        local ddStroke = Instance.new("UIStroke")
-        ddStroke.Color = Theme.Border; ddStroke.Transparency = Theme.BorderTransparency
-        ddStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; ddStroke.Thickness = 1; ddStroke.Parent = dd
-        local ddText = Instance.new("TextLabel")
-        ddText.Name = "Value"; ddText.BackgroundTransparency = 1; ddText.TextSize = 10
-        ddText.TextXAlignment = Enum.TextXAlignment.Left; ddText.TextTruncate = Enum.TextTruncate.AtEnd
-        ddText.Position = UDim2.new(0, 6, 0, 0); ddText.Size = UDim2.new(1, -18, 1, 0)
-        ddText.TextColor3 = Theme.Text; ddText.Text = "Select player"; ddText.ZIndex = 4; ddText.Parent = dd
-        if typeof(Theme.FontBold) == "Font" then ddText.FontFace = Theme.FontBold else ddText.Font = Theme.FontBold end
-        local ddCaret = Instance.new("TextLabel")
-        ddCaret.Name = "Caret"; ddCaret.BackgroundTransparency = 1; ddCaret.TextSize = 10
-        ddCaret.Text = "v"; ddCaret.TextColor3 = Theme.TextDisabled
-        ddCaret.Position = UDim2.new(1, -14, 0, 0); ddCaret.Size = UDim2.new(0, 12, 1, 0)
-        ddCaret.ZIndex = 4; ddCaret.Parent = dd
-
-        -- Toggle switch for the targeted reset (mirrors the Smart Reset switch).
-        local hrSw = Instance.new("TextButton")
-        hrSw.Name = "HitResetSwitch"; hrSw.Text = ""; hrSw.AutoButtonColor = false
-        hrSw.Size = UDim2.new(0, 34, 0, 18); hrSw.Position = UDim2.new(1, -44, 0, 27)
-        hrSw.BackgroundColor3 = Theme.FrameInactive; hrSw.BorderSizePixel = 0; hrSw.ZIndex = 3; hrSw.Parent = hitCard
-        local hrSwCorner = Instance.new("UICorner"); hrSwCorner.CornerRadius = UDim.new(0, 9); hrSwCorner.Parent = hrSw
-        local hrSwStroke = Instance.new("UIStroke")
-        hrSwStroke.Color = Theme.Border; hrSwStroke.Transparency = Theme.BorderTransparency
-        hrSwStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; hrSwStroke.Thickness = 1; hrSwStroke.Parent = hrSw
-        local hrKnob = Instance.new("Frame")
-        hrKnob.Size = UDim2.new(0, 14, 0, 14); hrKnob.AnchorPoint = Vector2.new(0.5, 0.5)
-        hrKnob.Position = UDim2.new(0, 7, 0.5, 0); hrKnob.BackgroundColor3 = Theme.FrameActive
-        hrKnob.BorderSizePixel = 0; hrKnob.ZIndex = 4; hrKnob.Parent = hrSw
-        local hrKnobCorner = Instance.new("UICorner"); hrKnobCorner.CornerRadius = UDim.new(0, 7); hrKnobCorner.Parent = hrKnob
-
-        local function syncHitSwitch(on)
-            if on then
-                hrSw.BackgroundColor3 = Theme.Accent
-                hrKnob.Position = UDim2.new(0, 27, 0.5, 0); hrKnob.BackgroundColor3 = Theme.Text
-                hrSwStroke.Color = Theme.Accent; hrSwStroke.Transparency = 0.5
-            else
-                hrSw.BackgroundColor3 = Theme.FrameInactive
-                hrKnob.Position = UDim2.new(0, 7, 0.5, 0); hrKnob.BackgroundColor3 = Theme.FrameActive
-                hrSwStroke.Color = Theme.Border; hrSwStroke.Transparency = Theme.BorderTransparency
-            end
-        end
-
-        -- Pop-up player list, parented to the ScreenGui (a sibling of the cards so
-        -- clicking it never starts a card drag). Rebuilt from scratch every time
-        -- it is opened, so it always shows who is currently in the server.
-        local list = Instance.new("ScrollingFrame")
-        list.Name = "HitTargetList"; list.Visible = false
-        list.Position = UDim2.new(0, 16, 0, 310); list.Size = UDim2.new(0, 168, 0, 120)
-        list.BackgroundColor3 = Theme.GroupBoxBg; list.BackgroundTransparency = 0.05
-        list.BorderSizePixel = 0; list.ZIndex = 20; list.ScrollBarThickness = 4
-        list.CanvasSize = UDim2.new(0, 0, 0, 0); list.AutomaticCanvasSize = Enum.AutomaticSize.Y
-        list.Parent = gui
-        local listCorner = Instance.new("UICorner"); listCorner.CornerRadius = UDim.new(0, 8); listCorner.Parent = list
-        local listStroke = Instance.new("UIStroke")
-        listStroke.Color = Theme.Border; listStroke.Transparency = Theme.BorderTransparency
-        listStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; listStroke.Thickness = 1; listStroke.Parent = list
-        local listLayout = Instance.new("UIListLayout")
-        listLayout.SortOrder = Enum.SortOrder.LayoutOrder; listLayout.Padding = UDim.new(0, 2); listLayout.Parent = list
-
-        local function populateList()
-            for _, child in ipairs(list:GetChildren()) do
-                if child:IsA("TextButton") then child:Destroy() end
-            end
-            local selUid = Library.Flags["pl_hit_target_uid"]
-            local order = 0
-            for _, p in ipairs(Players:GetPlayers()) do
-                if p ~= LocalPlayer then
-                    order += 1
-                    local row = Instance.new("TextButton")
-                    row.Name = p.Name; row.Text = ""; row.AutoButtonColor = false
-                    row.BackgroundColor3 = Theme.Button; row.BackgroundTransparency = 0.2
-                    row.BorderSizePixel = 0; row.Size = UDim2.new(1, -6, 0, 20)
-                    row.LayoutOrder = order; row.ZIndex = 21; row.Parent = list
-                    local rowCorner = Instance.new("UICorner"); rowCorner.CornerRadius = UDim.new(0, 5); rowCorner.Parent = row
-                    local rowText = Instance.new("TextLabel")
-                    rowText.BackgroundTransparency = 1; rowText.TextSize = 10
-                    rowText.TextXAlignment = Enum.TextXAlignment.Left; rowText.TextTruncate = Enum.TextTruncate.AtEnd
-                    rowText.Position = UDim2.new(0, 6, 0, 0); rowText.Size = UDim2.new(1, -12, 1, 0)
-                    rowText.TextColor3 = (p.UserId == selUid) and Theme.Accent or Theme.Text
-                    rowText.Text = p.Name; rowText.ZIndex = 22; rowText.Parent = row
-                    row.MouseEnter:Connect(function() row.BackgroundColor3 = Theme.ButtonHovered end)
-                    row.MouseLeave:Connect(function() row.BackgroundColor3 = Theme.Button end)
-                    row.MouseButton1Click:Connect(function()
-                        Library.Flags["pl_hit_target_uid"] = p.UserId
-                        Library.Flags["pl_hit_target_name"] = p.Name
-                        ddText.Text = p.Name
-                        list.Visible = false
-                    end)
-                end
-            end
-        end
-
-        local function openList()
-            populateList()
-            -- Anchor the list just under the card and keep it on screen.
-            local ddPos = dd.AbsolutePosition
-            local vp = workspace.CurrentCamera.ViewportSize
-            local y = ddPos.Y + dd.AbsoluteSize.Y + 2
-            if y + 120 > vp.Y then y = math.max(0, ddPos.Y - 122) end
-            list.Position = UDim2.new(0, ddPos.X, 0, y)
-            list.Visible = true
-        end
-
-        dd.MouseButton1Click:Connect(function()
-            if list.Visible then list.Visible = false else openList() end
+        -- Draggable HUD: track the drag offset from the input so there is no
+        -- per-frame loop running (that would heat the device up). A press that
+        -- moved the card counts as a drag, so it does not trip the RESET button.
+        card.InputBegan:Connect(function(input)
+            if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            dragStart = input.Position; startPos = card.Position; dragMoved = false
+            input.Ended:Connect(function() dragStart = nil end)
         end)
-
-        -- Restore any selection carried over from a previous open / config.
-        if Library.Flags["pl_hit_target_name"] then ddText.Text = Library.Flags["pl_hit_target_name"] end
-        Library.Flags["pl_hit_reset"] = Library.Flags["pl_hit_reset"] == true
-        syncHitSwitch(Library.Flags["pl_hit_reset"])
-        hrSw.MouseButton1Click:Connect(function()
-            local nv = not (Library.Flags["pl_hit_reset"] == true)
-            Library.Flags["pl_hit_reset"] = nv
-            syncHitSwitch(nv)
-        end)
-
-        -- Draggable HUDs: track the drag offset from the input so there is no
-        -- per-frame loop running (that would heat the device up). Both cards are
-        -- draggable independently; pressing a control inside them skips the drag.
-        local function overGui(g, p)
-            local a, s = g.AbsolutePosition, g.AbsoluteSize
-            return p.X >= a.X and p.X <= a.X + s.X and p.Y >= a.Y and p.Y <= a.Y + s.Y
-        end
-        local function makeDraggable(target, guard)
-            target.InputBegan:Connect(function(input)
-                if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-                if guard and guard(input) then return end
-                dragStart = input.Position; startPos = target.Position; dragMoved = false
-                input.Ended:Connect(function() dragStart = nil end)
-            end)
-            target.InputChanged:Connect(function(input)
-                if not dragStart then return end
-                if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
-                local delta = input.Position - dragStart
-                if math.abs(delta.X) > 3 or math.abs(delta.Y) > 3 then dragMoved = true end
-                target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
-            end)
-        end
-        makeDraggable(card)
-        makeDraggable(hitCard, function(input)
-            -- The dropdown / its toggle own the press; they are not a window drag.
-            return overGui(dd, input.Position) or overGui(hrSw, input.Position)
+        card.InputChanged:Connect(function(input)
+            if not dragStart then return end
+            if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+            local delta = input.Position - dragStart
+            if math.abs(delta.X) > 3 or math.abs(delta.Y) > 3 then dragMoved = true end
+            card.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
         end)
     end)
 
@@ -6376,11 +6234,12 @@ local function TSG_InitPlayers(Window, Library, Icons)
     -- ignored, so NPCs like the titan / samurai / marvin never trigger a reset --
     -- only an actual player hit (which never fires those remotes here) does.
     --
-    -- Two switches ride on top of that detection, both driven from the on-screen
-    -- Reset Character panel:
-    --   * "Smart Reset"  (pl_imm_smartreset): reset on ANY player hit.
+    -- Two switches ride on top of that detection:
+    --   * "Smart Reset"  (pl_imm_smartreset): reset on ANY player hit (toggle on
+    --     the on-screen Reset Character panel).
     --   * "Reset On Hit" (pl_hit_reset)     : reset only when the player picked in
-    --     the panel is the one hitting us. Team is ignored on purpose. The
+    --     the menu (Player -> Utility -> Hit Target) is the one hitting us. Team
+    --     is ignored on purpose. The
     --     attacker is not replicated to us, so the chosen player simply has to be
     --     within range the moment our health drops.
     local lastSmartReset = 0
@@ -6470,6 +6329,29 @@ local function TSG_InitPlayers(Window, Library, Icons)
 
     onChange("pl_imm_smartreset", function() syncResetOnHit() end)
     onChange("pl_hit_reset", function() syncResetOnHit() end)
+
+    -- Keep the "Hit Target" dropdown current as players join / leave.
+    local function refreshHitTargets()
+        local el = element("pl_hit_target")
+        if not el then return end
+        local names = {}
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer then table.insert(names, p.Name) end
+        end
+        table.sort(names)
+        local cur = el.Get and el:Get() or nil
+        if type(cur) == "string" and cur ~= "" and not Players:FindFirstChild(cur) then
+            -- The chosen player left the server; drop the target so we never
+            -- reset for a ghost.
+            Library.Flags["pl_hit_target_uid"] = nil
+            Library.Flags["pl_hit_target_name"] = nil
+            pcall(function() el:Set("") end)
+        end
+        if el.Refresh then pcall(function() el:Refresh(names) end) end
+    end
+    refreshHitTargets()
+    track("HitTargetAdded", Players.PlayerAdded:Connect(function() task.wait(0.2); refreshHitTargets() end))
+    track("HitTargetRemoving", Players.PlayerRemoving:Connect(function() task.wait(0.2); refreshHitTargets() end))
 
     notify("Players backend loaded.", "Neverlose")
 end
