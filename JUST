@@ -6093,14 +6093,21 @@ local function TSG_InitPlayers(Window, Library, Icons)
         table.insert(ghost.conns, RunService.RenderStepped:Connect(function()
             if invisGhost ~= ghost or not fakeHum.Parent or not fakeRoot.Parent or not cam then return end
 
+            -- Read movement from BOTH the joystick (mobile, via Controls) and the
+            -- keyboard (PC). The joystick vector is only used when it is actually
+            -- producing input -- once the real body is anchored the ControlModule
+            -- can report a zero vector, so WASD/arrows must always be checked too.
             local inputVector = Vector3.new(0, 0, 0)
             if Controls then
-                inputVector = Controls:GetMoveVector()
-            else
-                if UserInputService:IsKeyDown(Enum.KeyCode.W) then inputVector += Vector3.new(0, 0, -1) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.S) then inputVector += Vector3.new(0, 0, 1) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.A) then inputVector += Vector3.new(-1, 0, 0) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.D) then inputVector += Vector3.new(1, 0, 0) end
+                local ok, mv = pcall(function() return Controls:GetMoveVector() end)
+                if ok and typeof(mv) == "Vector3" then inputVector = mv end
+            end
+            if inputVector.Magnitude < 0.05 then
+                inputVector = Vector3.new(0, 0, 0)
+                if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then inputVector += Vector3.new(0, 0, -1) end
+                if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then inputVector += Vector3.new(0, 0, 1) end
+                if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then inputVector += Vector3.new(-1, 0, 0) end
+                if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then inputVector += Vector3.new(1, 0, 0) end
             end
 
             local camCF = cam.CFrame
@@ -6109,6 +6116,7 @@ local function TSG_InitPlayers(Window, Library, Icons)
             local moving = dir.Magnitude > 0.05
 
             fakeHum.PlatformStand = false
+            fakeHum.WalkSpeed = 16
             if moving then
                 fakeHum:Move(dir.Unit, false)
             else
