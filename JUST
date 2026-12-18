@@ -7791,7 +7791,8 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     }
     local ctrl     = { f = 0, b = 0, l = 0, r = 0 }
     local lastctrl = { f = 0, b = 0, l = 0, r = 0 }
-    local MAXSPEED = 50
+    local MAXSPEED = 25
+    local TPWALK_SCALE = 0.2
     local flySpeed = 0
     local tpwalking = false
 
@@ -7831,7 +7832,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
                 local chr = LocalPlayer.Character
                 local hum = chr and chr:FindFirstChildWhichIsA("Humanoid")
                 if chr and hum and hum.Parent and hum.MoveDirection.Magnitude > 0 then
-                    pcall(function() chr:TranslateBy(hum.MoveDirection) end)
+                    pcall(function() chr:TranslateBy(hum.MoveDirection * TPWALK_SCALE) end)
                 end
                 RunService.Heartbeat:Wait()
             end
