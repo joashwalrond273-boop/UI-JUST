@@ -5957,13 +5957,12 @@ local function TSG_InitPlayers(Window, Library, Icons)
         end))
     end)
 
-    -- INVIS TEST (ported from DESYNC.txt's ToggleMode): on enable we clone the
-    -- character into a local "God_Clone", lift + freeze the real body out of sight
-    -- (hideRealBody), point the camera at the clone and drive it ourselves with the
-    -- official locomotion animations (DESYNC's Run/Idle switching). On disable the
-    -- clone is destroyed and the real body is teleported onto it (teleportOnClose)
-    -- so we are reunited.
-    local INVIS_ANIM_IDS = {
+    -- Desync (exact port of DESYNC.txt's ToggleMode): clone the character into a
+    -- local "God_Clone", anchor the real body, point the camera at the clone and
+    -- drive it exactly like the reference (noclip / shift-lock / speed / walk-vs-fly
+    -- branches, official animation tracks). Turning the toggle off destroys the
+    -- clone and teleports the real body onto it.
+    local DESYNC_ANIM_IDS = {
         Idle  = "rbxassetid://507766388",
         Walk  = "rbxassetid://507777826",
         Run   = "rbxassetid://507767714",
@@ -5972,78 +5971,70 @@ local function TSG_InitPlayers(Window, Library, Icons)
         Climb = "rbxassetid://507765644",
         Swim  = "rbxassetid://507784064",
     }
-    local invisGhost = nil
 
-    local function invisStopAll(tracks)
-        for _, t in pairs(tracks) do
-            if t and t.IsPlaying then pcall(function() t:Stop(0.1) end) end
+    -- DESYNC.txt's option flags, kept at their reference defaults.
+    local desyncTeleportOnClose = true   -- TP
+    local desyncHideRealBody    = false  -- HIDE
+    local desyncNoclip          = false  -- WALL
+    local desyncFly             = false  -- FLY
+    local desyncShiftLock       = false  -- LOCK
+    local desyncSpeed           = 16     -- SpeedBox
+    local desyncJump            = 50     -- JumpBox
+
+    local desyncState = nil
+
+    local function desyncDisable()
+        local st = desyncState
+        if not st then return end
+        desyncState = nil
+        for _, conn in pairs(st.conns) do pcall(function() conn:Disconnect() end) end
+        table.clear(st.conns)
+        for _, track in pairs(st.tracks) do
+            if track and track.IsPlaying then pcall(function() track:Stop(0.1) end) end
         end
-    end
 
-    local function invisCleanup(teleportBack)
-        local ghost = invisGhost
-        if not ghost then return end
-        invisGhost = nil
-        for _, conn in pairs(ghost.conns) do pcall(function() conn:Disconnect() end) end
-        table.clear(ghost.conns)
-        invisStopAll(ghost.tracks)
+        local FakeChar, RealChar = st.fake, st.real
+        if FakeChar then
+            local lastCF = FakeChar:GetPrimaryPartCFrame()
+            FakeChar:Destroy()
 
-        local lastCF = nil
-        if ghost.fake and ghost.fake.Parent then
-            pcall(function() lastCF = ghost.fake:GetPrimaryPartCFrame() end)
-            pcall(function() ghost.fake:Destroy() end)
-        end
-
-        local real = ghost.real
-        if real and real.Parent then
-            local root = real:FindFirstChild("HumanoidRootPart")
-            local hum = real:FindFirstChildOfClass("Humanoid")
-            if root then
-                root.Anchored = false
-                if teleportBack and lastCF then
-                    pcall(function() root.CFrame = lastCF end)
+            if RealChar and RealChar:FindFirstChild("HumanoidRootPart") then
+                RealChar.HumanoidRootPart.Anchored = false
+                if desyncTeleportOnClose then
+                    RealChar.HumanoidRootPart.CFrame = lastCF
+                elseif st.originalCF then
+                    RealChar.HumanoidRootPart.CFrame = st.originalCF
                 end
+                LocalPlayer.Character = RealChar
+                local cam = workspace.CurrentCamera
+                local hum = RealChar:FindFirstChildOfClass("Humanoid")
+                if cam and hum then cam.CameraSubject = hum end
             end
-            if LocalPlayer.Character ~= real then
-                pcall(function() LocalPlayer.Character = real end)
-            end
-            local cam = workspace.CurrentCamera
-            if cam and hum then cam.CameraSubject = hum end
         end
     end
 
-    local function invisEnable()
-        if invisGhost then return end
-        local real = getCharacter()
-        if not real then return end
-        local realRoot = real:FindFirstChild("HumanoidRootPart")
-        if not realRoot or not real:FindFirstChild("Humanoid") then return end
+    local function desyncEnable()
+        if desyncState then return end
+        local RealChar = getCharacter()
+        if not RealChar or not RealChar:FindFirstChild("HumanoidRootPart") then return end
 
-        local originalCF = realRoot.CFrame
+        local originalCF = RealChar.HumanoidRootPart.CFrame
+        RealChar.Archivable = true
+        local FakeChar = RealChar:Clone()
+        FakeChar.Name = "God_Clone"
+        FakeChar.Parent = workspace
 
-        real.Archivable = true
-        local fake = real:Clone()
-        fake.Name = "God_Clone"
-        fake.Parent = workspace
-
-        -- Hide + freeze the real body well out of everyone's view; we keep
-        -- controlling the clone from here (DESYNC's hideRealBody / anchor step).
-        realRoot.CFrame = originalCF + Vector3.new(0, 5000, 0)
-        realRoot.Anchored = true
-
-        local fakeHum = fake:FindFirstChild("Humanoid")
-        local fakeRoot = fake:FindFirstChild("HumanoidRootPart")
-        if not fakeHum or not fakeRoot then
-            pcall(function() fake:Destroy() end)
-            realRoot.Anchored = false
-            realRoot.CFrame = originalCF
-            return
+        if desyncHideRealBody then
+            RealChar.HumanoidRootPart.CFrame = originalCF + Vector3.new(0, 5000, 0)
         end
+        RealChar.HumanoidRootPart.Anchored = true
 
-        for _, v in pairs(fake:GetDescendants()) do
-            if v:IsA("LocalScript") or v:IsA("Script") then
-                v:Destroy()
-            elseif v:IsA("BasePart") then
+        local fakeHum = FakeChar:FindFirstChild("Humanoid")
+        local fakeRoot = FakeChar:FindFirstChild("HumanoidRootPart")
+
+        for _, v in pairs(FakeChar:GetDescendants()) do
+            if v:IsA("LocalScript") or v:IsA("Script") then v:Destroy() end
+            if v:IsA("BasePart") then
                 v.Anchored = false
                 v.CanCollide = (v.Name == "HumanoidRootPart")
                 if v.Name == "HumanoidRootPart" then v.Transparency = 1 end
@@ -6051,104 +6042,158 @@ local function TSG_InitPlayers(Window, Library, Icons)
         end
 
         local tracks = {}
-        for name, id in pairs(INVIS_ANIM_IDS) do
+        local function LoadAnim(hum, id)
             local a = Instance.new("Animation")
             a.AnimationId = id
-            local ok, tr = pcall(function() return fakeHum:LoadAnimation(a) end)
-            if ok then tracks[name] = tr end
+            return hum:LoadAnimation(a)
+        end
+        tracks.Idle = LoadAnim(fakeHum, DESYNC_ANIM_IDS.Idle)
+        tracks.Walk = LoadAnim(fakeHum, DESYNC_ANIM_IDS.Walk)
+        tracks.Run  = LoadAnim(fakeHum, DESYNC_ANIM_IDS.Run)
+        tracks.Jump = LoadAnim(fakeHum, DESYNC_ANIM_IDS.Jump)
+        tracks.Fall = LoadAnim(fakeHum, DESYNC_ANIM_IDS.Fall)
+
+        local function StopAll()
+            for _, track in pairs(tracks) do
+                if track and track.IsPlaying then track:Stop(0.1) end
+            end
         end
 
-        local ghost = { real = real, fake = fake, fakeHum = fakeHum, fakeRoot = fakeRoot,
-                        tracks = tracks, conns = {} }
-        invisGhost = ghost
-
         local cam = workspace.CurrentCamera
-        if cam then cam.CameraSubject = fakeHum end
-        if tracks.Idle then tracks.Idle:Play() end
-
         local Controls = nil
         pcall(function()
             local PlayerModule = require(LocalPlayer:WaitForChild("PlayerScripts"):WaitForChild("PlayerModule"))
             Controls = PlayerModule:GetControls()
         end)
 
-        table.insert(ghost.conns, fakeHum.StateChanged:Connect(function(_, newState)
+        local st = { real = RealChar, fake = FakeChar, fakeHum = fakeHum, fakeRoot = fakeRoot,
+                     tracks = tracks, conns = {}, originalCF = originalCF }
+        desyncState = st
+
+        cam.CameraSubject = fakeHum
+        if tracks.Idle then tracks.Idle:Play() end
+
+        table.insert(st.conns, fakeHum.StateChanged:Connect(function(_, newState)
+            if desyncFly then return end
             if newState == Enum.HumanoidStateType.Jumping then
-                invisStopAll(tracks)
+                StopAll()
                 if tracks.Jump then tracks.Jump:Play() end
             elseif newState == Enum.HumanoidStateType.Freefall then
-                invisStopAll(tracks)
+                StopAll()
                 if tracks.Fall then tracks.Fall:Play() end
             elseif newState == Enum.HumanoidStateType.Landed then
-                invisStopAll(tracks)
+                StopAll()
                 if tracks.Idle then tracks.Idle:Play() end
             end
         end))
 
-        table.insert(ghost.conns, RunService.RenderStepped:Connect(function()
-            if invisGhost ~= ghost or not fakeHum or not fakeRoot or not fakeRoot.Parent then return end
+        -- Core RenderStepped: noclip + shift-lock + walk / fly.
+        table.insert(st.conns, RunService.RenderStepped:Connect(function()
+            if desyncState ~= st or not fakeHum or not fakeRoot then return end
 
-            -- Movement input: joystick (mobile) when available, otherwise WASD.
+            if desyncNoclip then
+                for _, v in pairs(FakeChar:GetDescendants()) do
+                    if v:IsA("BasePart") then v.CanCollide = false end
+                end
+            end
+
+            if desyncShiftLock then
+                local camLook = cam.CFrame.LookVector
+                local lookAtPos = fakeRoot.Position + Vector3.new(camLook.X, 0, camLook.Z)
+                fakeRoot.CFrame = CFrame.lookAt(fakeRoot.Position, lookAtPos)
+            end
+
+            local currentSpeed = desyncSpeed
+            fakeHum.WalkSpeed = currentSpeed
+
             local inputVector = Vector3.new(0, 0, 0)
             if Controls then
-                local ok, mv = pcall(function() return Controls:GetMoveVector() end)
-                if ok and typeof(mv) == "Vector3" then inputVector = mv end
-            end
-            if inputVector.Magnitude < 0.05 then
-                inputVector = Vector3.new(0, 0, 0)
-                if UserInputService:IsKeyDown(Enum.KeyCode.W) then inputVector += Vector3.new(0, 0, -1) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.S) then inputVector += Vector3.new(0, 0, 1) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.A) then inputVector += Vector3.new(-1, 0, 0) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.D) then inputVector += Vector3.new(1, 0, 0) end
+                inputVector = Controls:GetMoveVector()
+            else
+                if UserInputService:IsKeyDown(Enum.KeyCode.W) then inputVector = inputVector + Vector3.new(0, 0, -1) end
+                if UserInputService:IsKeyDown(Enum.KeyCode.S) then inputVector = inputVector + Vector3.new(0, 0, 1) end
+                if UserInputService:IsKeyDown(Enum.KeyCode.A) then inputVector = inputVector + Vector3.new(-1, 0, 0) end
+                if UserInputService:IsKeyDown(Enum.KeyCode.D) then inputVector = inputVector + Vector3.new(1, 0, 0) end
             end
 
-            local camCF = cam and cam.CFrame or fakeRoot.CFrame
-            fakeHum.PlatformStand = false
-            fakeHum.WalkSpeed = 16
+            local camCF = cam.CFrame
 
-            local finalDir = (camCF.RightVector * inputVector.X) + (camCF.LookVector * -inputVector.Z)
-            finalDir = Vector3.new(finalDir.X, 0, finalDir.Z)
-
-            local state = fakeHum:GetState()
-            local isGrounded = (state == Enum.HumanoidStateType.Running or state == Enum.HumanoidStateType.RunningNoPhysics)
-
-            if finalDir.Magnitude > 0 then
-                fakeHum:Move(finalDir.Unit, false)
-                if isGrounded and tracks.Run and not tracks.Run.IsPlaying then
-                    invisStopAll(tracks)
-                    tracks.Run:Play(0.1)
+            if desyncFly then
+                fakeHum.PlatformStand = true
+                local move3D = (camCF.RightVector * inputVector.X) + (camCF.LookVector * -inputVector.Z)
+                local bv = fakeRoot:FindFirstChild("FlyVelocity")
+                if not bv then
+                    bv = Instance.new("BodyVelocity")
+                    bv.Name = "FlyVelocity"
+                    bv.MaxForce = Vector3.new(100000, 100000, 100000)
+                    bv.Parent = fakeRoot
+                end
+                if move3D.Magnitude > 0 then
+                    bv.Velocity = move3D.Unit * currentSpeed
+                    if tracks.Fall and not tracks.Fall.IsPlaying then
+                        StopAll()
+                        tracks.Fall:Play(0.1)
+                    end
+                else
+                    bv.Velocity = Vector3.new(0, 0, 0)
+                    if tracks.Idle and not tracks.Idle.IsPlaying then
+                        StopAll()
+                        tracks.Idle:Play(0.1)
+                    end
                 end
             else
-                fakeHum:Move(Vector3.new(0, 0, 0), false)
-                if isGrounded and tracks.Idle and not tracks.Idle.IsPlaying then
-                    invisStopAll(tracks)
-                    tracks.Idle:Play(0.1)
+                fakeHum.PlatformStand = false
+                local bv = fakeRoot:FindFirstChild("FlyVelocity")
+                if bv then bv:Destroy() end
+
+                local finalDir = (camCF.RightVector * inputVector.X) + (camCF.LookVector * -inputVector.Z)
+                finalDir = Vector3.new(finalDir.X, 0, finalDir.Z)
+
+                local currentState = fakeHum:GetState()
+                local isGrounded = (currentState == Enum.HumanoidStateType.Running or currentState == Enum.HumanoidStateType.RunningNoPhysics)
+
+                if finalDir.Magnitude > 0 then
+                    fakeHum:Move(finalDir.Unit, false)
+                    if isGrounded then
+                        if tracks.Run and not tracks.Run.IsPlaying then
+                            StopAll()
+                            tracks.Run:Play(0.1)
+                        end
+                    end
+                else
+                    fakeHum:Move(Vector3.new(0, 0, 0), false)
+                    if isGrounded then
+                        if tracks.Idle and not tracks.Idle.IsPlaying then
+                            StopAll()
+                            tracks.Idle:Play(0.1)
+                        end
+                    end
                 end
             end
         end))
 
-        table.insert(ghost.conns, UserInputService.JumpRequest:Connect(function()
-            if invisGhost == ghost and fakeHum
+        table.insert(st.conns, UserInputService.JumpRequest:Connect(function()
+            if desyncState == st and fakeHum and not desyncFly
                 and fakeHum:GetState() ~= Enum.HumanoidStateType.Freefall then
                 fakeHum.UseJumpPower = true
-                fakeHum.JumpPower = 50
+                fakeHum.JumpPower = desyncJump
                 fakeHum.Jump = true
             end
         end))
     end
 
     onChange("mv_invistest", function(v)
-        disconnect("InvisTestSpawn")
-        if not v then invisCleanup(true); return end
+        disconnect("DesyncSpawn")
+        if not v then desyncDisable(); return end
         if not getCharacter() then
             notify("Desync needs a live character.", "Desync")
             local el = element("mv_invistest"); if el and el.Set then el:Set(false) end
             return
         end
-        invisEnable()
+        desyncEnable()
         -- If we respawn while active the clone would be orphaned, so drop the toggle.
-        track("InvisTestSpawn", LocalPlayer.CharacterAdded:Connect(function()
-            invisCleanup(false)
+        track("DesyncSpawn", LocalPlayer.CharacterAdded:Connect(function()
+            desyncDisable()
             local el = element("mv_invistest"); if el and el.Set then el:Set(false) end
         end))
     end)
@@ -7950,7 +7995,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     }
     local ctrl     = { f = 0, b = 0, l = 0, r = 0 }
     local lastctrl = { f = 0, b = 0, l = 0, r = 0 }
-    local MAXSPEED = 32
+    local MAXSPEED = 40
     local TPWALK_SCALE = 0.2
     local flySpeed = 0
     local tpwalking = false
