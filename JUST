@@ -237,7 +237,6 @@ mf1:AddCheckbox({ Name = "Invis Fly", Flag = "mv_invisfly" })
 -- FLY no longer pulls a remote script; it shows the built-in, theme-matched fly
 -- window (see the FLY GUI backend at the bottom of this file).
 mf1:AddCheckbox({ Name = "FLY", Flag = "mv_fly" })
-mf1:AddCheckbox({ Name = "INVIS TEST", Flag = "mv_invistest" })
 mf1:AddSeparator()
 mf1:AddColorPicker({ Name = "Highlight Fill Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_fill" })
 mf1:AddColorPicker({ Name = "Highlight Outline Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_outline" })
@@ -337,6 +336,7 @@ pi1:AddCheckbox({ Name = "No Bear Trap DMG", Flag = "pl_imm_bear" })
 pi1:AddCheckbox({ Name = "Anti Fire / Lava", Flag = "pl_imm_lava" })
 pi1:AddCheckbox({ Name = "Auto Air Bubbles", Flag = "pl_imm_bubbles" })
 pi1:AddCheckbox({ Name = "Anti Fling", Flag = "mn_fling_anti" })
+pi1:AddCheckbox({ Name = "Desync", Flag = "mv_invistest" })
 
 local pi2 = PGen:AddGroup("Quick Vanish", Icons.baby, "Right", 185)
 pi2:AddCheckbox({ Name = "Quick Vanish", Flag = "pl_imm_vanish" })
@@ -5957,18 +5957,28 @@ local function TSG_InitPlayers(Window, Library, Icons)
         end))
     end)
 
-    -- INVIS TEST (ported from DESYNC): on enable we clone the character into a
-    -- local "God_Clone", anchor + lift the real body far out of sight, point the
-    -- camera at the clone and drive it ourselves (camera-relative movement with
-    -- hand-managed locomotion animation). On disable the real body is unanchored
-    -- and teleported onto the clone so we are reunited with it.
+    -- INVIS TEST (ported from DESYNC.txt's ToggleMode): on enable we clone the
+    -- character into a local "God_Clone", lift + freeze the real body out of sight
+    -- (hideRealBody), point the camera at the clone and drive it ourselves with the
+    -- official locomotion animations (DESYNC's Run/Idle switching). On disable the
+    -- clone is destroyed and the real body is teleported onto it (teleportOnClose)
+    -- so we are reunited.
     local INVIS_ANIM_IDS = {
-        Idle = "rbxassetid://507766388",
-        Walk = "rbxassetid://507777826",
-        Jump = "rbxassetid://507765000",
-        Fall = "rbxassetid://507767968",
+        Idle  = "rbxassetid://507766388",
+        Walk  = "rbxassetid://507777826",
+        Run   = "rbxassetid://507767714",
+        Jump  = "rbxassetid://507765000",
+        Fall  = "rbxassetid://507767968",
+        Climb = "rbxassetid://507765644",
+        Swim  = "rbxassetid://507784064",
     }
     local invisGhost = nil
+
+    local function invisStopAll(tracks)
+        for _, t in pairs(tracks) do
+            if t and t.IsPlaying then pcall(function() t:Stop(0.1) end) end
+        end
+    end
 
     local function invisCleanup(teleportBack)
         local ghost = invisGhost
@@ -5976,15 +5986,11 @@ local function TSG_InitPlayers(Window, Library, Icons)
         invisGhost = nil
         for _, conn in pairs(ghost.conns) do pcall(function() conn:Disconnect() end) end
         table.clear(ghost.conns)
-        for _, t in pairs(ghost.tracks) do if t then pcall(function() t:Stop(0) end) end end
+        invisStopAll(ghost.tracks)
 
         local lastCF = nil
         if ghost.fake and ghost.fake.Parent then
-            if ghost.fakeRoot and ghost.fakeRoot.Parent then
-                lastCF = ghost.fakeRoot.CFrame
-            else
-                pcall(function() lastCF = ghost.fake:GetPrimaryPartCFrame() end)
-            end
+            pcall(function() lastCF = ghost.fake:GetPrimaryPartCFrame() end)
             pcall(function() ghost.fake:Destroy() end)
         end
 
@@ -6011,7 +6017,9 @@ local function TSG_InitPlayers(Window, Library, Icons)
         local real = getCharacter()
         if not real then return end
         local realRoot = real:FindFirstChild("HumanoidRootPart")
-        if not realRoot or not real:FindFirstChildOfClass("Humanoid") then return end
+        if not realRoot or not real:FindFirstChild("Humanoid") then return end
+
+        local originalCF = realRoot.CFrame
 
         real.Archivable = true
         local fake = real:Clone()
@@ -6019,34 +6027,34 @@ local function TSG_InitPlayers(Window, Library, Icons)
         fake.Parent = workspace
 
         -- Hide + freeze the real body well out of everyone's view; we keep
-        -- controlling the clone from here.
-        realRoot.CFrame = realRoot.CFrame + Vector3.new(0, 5000, 0)
+        -- controlling the clone from here (DESYNC's hideRealBody / anchor step).
+        realRoot.CFrame = originalCF + Vector3.new(0, 5000, 0)
         realRoot.Anchored = true
 
-        local fakeHum = fake:FindFirstChildOfClass("Humanoid")
+        local fakeHum = fake:FindFirstChild("Humanoid")
         local fakeRoot = fake:FindFirstChild("HumanoidRootPart")
         if not fakeHum or not fakeRoot then
             pcall(function() fake:Destroy() end)
             realRoot.Anchored = false
+            realRoot.CFrame = originalCF
             return
         end
-        for _, v in ipairs(fake:GetDescendants()) do
+
+        for _, v in pairs(fake:GetDescendants()) do
             if v:IsA("LocalScript") or v:IsA("Script") then
                 v:Destroy()
             elseif v:IsA("BasePart") then
                 v.Anchored = false
-                v.CanCollide = (v == fakeRoot)
-                if v == fakeRoot then v.Transparency = 1 end
+                v.CanCollide = (v.Name == "HumanoidRootPart")
+                if v.Name == "HumanoidRootPart" then v.Transparency = 1 end
             end
         end
 
-        local animator = fakeHum:FindFirstChildOfClass("Animator")
-        if not animator then animator = Instance.new("Animator"); animator.Parent = fakeHum end
         local tracks = {}
         for name, id in pairs(INVIS_ANIM_IDS) do
             local a = Instance.new("Animation")
             a.AnimationId = id
-            local ok, tr = pcall(function() return animator:LoadAnimation(a) end)
+            local ok, tr = pcall(function() return fakeHum:LoadAnimation(a) end)
             if ok then tracks[name] = tr end
         end
 
@@ -6054,13 +6062,9 @@ local function TSG_InitPlayers(Window, Library, Icons)
                         tracks = tracks, conns = {} }
         invisGhost = ghost
 
-        fakeHum.WalkSpeed = 16
-        fakeHum.JumpPower = 50
-        fakeHum.UseJumpPower = true
-        if tracks.Idle then tracks.Idle:Play(0.1) end
-
         local cam = workspace.CurrentCamera
         if cam then cam.CameraSubject = fakeHum end
+        if tracks.Idle then tracks.Idle:Play() end
 
         local Controls = nil
         pcall(function()
@@ -6068,35 +6072,23 @@ local function TSG_InitPlayers(Window, Library, Icons)
             Controls = PlayerModule:GetControls()
         end)
 
-        -- Crossfade between locomotion tracks so the clone animates smoothly
-        -- (DESYNC hard-stopped every track each switch, which looked jerky).
-        local function fadeTo(name)
-            for n, tr in pairs(tracks) do
-                if tr then
-                    if n == name then
-                        if not tr.IsPlaying then tr:Play(0.2) end
-                    elseif tr.IsPlaying then
-                        tr:Stop(0.2)
-                    end
-                end
-            end
-        end
-
         table.insert(ghost.conns, fakeHum.StateChanged:Connect(function(_, newState)
             if newState == Enum.HumanoidStateType.Jumping then
-                fadeTo("Jump")
+                invisStopAll(tracks)
+                if tracks.Jump then tracks.Jump:Play() end
             elseif newState == Enum.HumanoidStateType.Freefall then
-                fadeTo("Fall")
+                invisStopAll(tracks)
+                if tracks.Fall then tracks.Fall:Play() end
+            elseif newState == Enum.HumanoidStateType.Landed then
+                invisStopAll(tracks)
+                if tracks.Idle then tracks.Idle:Play() end
             end
         end))
 
         table.insert(ghost.conns, RunService.RenderStepped:Connect(function()
-            if invisGhost ~= ghost or not fakeHum.Parent or not fakeRoot.Parent or not cam then return end
+            if invisGhost ~= ghost or not fakeHum or not fakeRoot or not fakeRoot.Parent then return end
 
-            -- Read movement from BOTH the joystick (mobile, via Controls) and the
-            -- keyboard (PC). The joystick vector is only used when it is actually
-            -- producing input -- once the real body is anchored the ControlModule
-            -- can report a zero vector, so WASD/arrows must always be checked too.
+            -- Movement input: joystick (mobile) when available, otherwise WASD.
             local inputVector = Vector3.new(0, 0, 0)
             if Controls then
                 local ok, mv = pcall(function() return Controls:GetMoveVector() end)
@@ -6104,42 +6096,42 @@ local function TSG_InitPlayers(Window, Library, Icons)
             end
             if inputVector.Magnitude < 0.05 then
                 inputVector = Vector3.new(0, 0, 0)
-                if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then inputVector += Vector3.new(0, 0, -1) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then inputVector += Vector3.new(0, 0, 1) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then inputVector += Vector3.new(-1, 0, 0) end
-                if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then inputVector += Vector3.new(1, 0, 0) end
+                if UserInputService:IsKeyDown(Enum.KeyCode.W) then inputVector += Vector3.new(0, 0, -1) end
+                if UserInputService:IsKeyDown(Enum.KeyCode.S) then inputVector += Vector3.new(0, 0, 1) end
+                if UserInputService:IsKeyDown(Enum.KeyCode.A) then inputVector += Vector3.new(-1, 0, 0) end
+                if UserInputService:IsKeyDown(Enum.KeyCode.D) then inputVector += Vector3.new(1, 0, 0) end
             end
 
-            local camCF = cam.CFrame
-            local dir = (camCF.RightVector * inputVector.X) + (camCF.LookVector * -inputVector.Z)
-            dir = Vector3.new(dir.X, 0, dir.Z)
-            local moving = dir.Magnitude > 0.05
-
+            local camCF = cam and cam.CFrame or fakeRoot.CFrame
             fakeHum.PlatformStand = false
             fakeHum.WalkSpeed = 16
-            if moving then
-                fakeHum:Move(dir.Unit, false)
+
+            local finalDir = (camCF.RightVector * inputVector.X) + (camCF.LookVector * -inputVector.Z)
+            finalDir = Vector3.new(finalDir.X, 0, finalDir.Z)
+
+            local state = fakeHum:GetState()
+            local isGrounded = (state == Enum.HumanoidStateType.Running or state == Enum.HumanoidStateType.RunningNoPhysics)
+
+            if finalDir.Magnitude > 0 then
+                fakeHum:Move(finalDir.Unit, false)
+                if isGrounded and tracks.Run and not tracks.Run.IsPlaying then
+                    invisStopAll(tracks)
+                    tracks.Run:Play(0.1)
+                end
             else
                 fakeHum:Move(Vector3.new(0, 0, 0), false)
-            end
-
-            -- On the ground, use the natural Walk cycle while moving and Idle when
-            -- standing; airborne states are handled by the StateChanged hook.
-            if fakeHum.FloorMaterial ~= Enum.Material.Air then
-                if moving then
-                    fadeTo("Walk")
-                    if tracks.Walk then
-                        tracks.Walk:AdjustSpeed(math.clamp(fakeHum.WalkSpeed / 16, 0.5, 3))
-                    end
-                else
-                    fadeTo("Idle")
+                if isGrounded and tracks.Idle and not tracks.Idle.IsPlaying then
+                    invisStopAll(tracks)
+                    tracks.Idle:Play(0.1)
                 end
             end
         end))
 
         table.insert(ghost.conns, UserInputService.JumpRequest:Connect(function()
-            if invisGhost == ghost and fakeHum.Parent
+            if invisGhost == ghost and fakeHum
                 and fakeHum:GetState() ~= Enum.HumanoidStateType.Freefall then
+                fakeHum.UseJumpPower = true
+                fakeHum.JumpPower = 50
                 fakeHum.Jump = true
             end
         end))
@@ -6149,7 +6141,7 @@ local function TSG_InitPlayers(Window, Library, Icons)
         disconnect("InvisTestSpawn")
         if not v then invisCleanup(true); return end
         if not getCharacter() then
-            notify("INVIS TEST needs a live character.", "INVIS TEST")
+            notify("Desync needs a live character.", "Desync")
             local el = element("mv_invistest"); if el and el.Set then el:Set(false) end
             return
         end
@@ -8053,11 +8045,19 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         local char = LocalPlayer.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
         if hum and hum.Parent then
+            -- Undo the freezeTracks() slowdown so the normal idle/walk/run cycles
+            -- resume at their default speed instead of the flight pose bleeding
+            -- into movement (the Animate script keeps its track refs intact).
+            pcall(function()
+                for _, t in next, hum:GetPlayingAnimationTracks() do t:AdjustSpeed(1) end
+            end)
             pcall(function() hum.PlatformStand = false end)
             setStates(hum, true)
+            setAnimate(char, false)
             pcall(function() hum:ChangeState(Enum.HumanoidStateType.RunningNoPhysics) end)
+        else
+            setAnimate(char, false)
         end
-        setAnimate(char, false)
     end
 
     local function stepFlight(_dt)
