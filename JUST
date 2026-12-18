@@ -277,32 +277,6 @@ pu1:AddCheckbox({ Name = "Walk On Water", Flag = "pl_walkwater" })
 pu1:AddCheckbox({ Name = "Anti-AFK", Flag = "pl_antiafk" })
 pu1:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
 pu1:AddCheckbox({ Name = "Reset Character", Flag = "pl_reset_character" })
--- Reset On Hit lives here, right under Reset Character: pick a player from the
--- drop list and the character resets whenever that player lands a hit on us
--- (any weapon, friend or foe). The list itself is refreshed on PlayerAdded /
--- PlayerRemoving by the Players backend.
-pu1:AddCheckbox({ Name = "Reset On Hit", Flag = "pl_hit_reset" })
-pu1:AddDropdown({
-    Name = "Hit Target",
-    Items = (function()
-        local t = {}
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LocalPlayer then table.insert(t, p.Name) end
-        end
-        table.sort(t)
-        return t
-    end)(),
-    Default = "",
-    Flag = "pl_hit_target",
-    Callback = function(v)
-        local uid
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p.Name == v then uid = p.UserId; break end
-        end
-        Library.Flags["pl_hit_target_uid"] = uid
-        Library.Flags["pl_hit_target_name"] = uid and v or nil
-    end,
-})
 
 local pu2 = PGen:AddGroup("Items & Movement", Icons.axe_battle, "Right", 115)
 pu2:AddCheckbox({ Name = "Auto Pickup", Flag = "pl_fastpickup" })
@@ -4917,8 +4891,7 @@ local function TSG_InitMain(Window, Library, Icons)
             local old = pg and pg:FindFirstChild("TSGResetButton")
             if old then old:Destroy() end
             -- Smart Reset is the only switch that lives on this panel, so closing
-            -- the panel turns it off. Reset On Hit is a menu toggle now and keeps
-            -- running independently.
+            -- the panel turns it off.
             Library.Flags["pl_imm_smartreset"] = false
             return
         end
@@ -5984,27 +5957,17 @@ local function TSG_InitPlayers(Window, Library, Icons)
         end))
     end)
 
-    -- Reset-on-hit backends --------------------------------------------------
-    -- Shared detection: the instant a *real player* lands a hit on us we respawn
+    -- Smart Reset backend ----------------------------------------------------
+    -- Detection: the instant a *real player* lands a hit on us we respawn
     -- through the game's own character.reset remote (the same call the in-game
     -- reset button uses). Damage that arrives on our own client through the
     -- game's AI path (hurtByAIAttack) or its traps (traps.Run) is timestamped and
     -- ignored, so NPCs like the titan / samurai / marvin never trigger a reset --
     -- only an actual player hit (which never fires those remotes here) does.
     --
-    -- Two switches ride on top of that detection:
-    --   * "Smart Reset"  (pl_imm_smartreset): reset on ANY player hit (toggle on
-    --     the on-screen Reset Character panel).
-    --   * "Reset On Hit" (pl_hit_reset)     : reset only when the player picked in
-    --     the menu (Player -> Utility -> Hit Target) is the one hitting us. Team
-    --     is ignored on purpose, so teammates count as well. The attacker is not
-    --     replicated to us, so the chosen player simply has to be within range the
-    --     moment our health drops -- and, unlike Smart Reset, this path skips the
-    --     AI / trap filter so a friendly hit is never mistaken for NPC damage.
+    -- "Smart Reset" (pl_imm_smartreset): reset on ANY player hit.
     local lastSmartReset = 0
-    local lastTargetedReset = 0
     local lastNonPlayerHit = 0
-    local TARGETED_RESET_RANGE = 100   -- studs
 
     local function damageSourceHook(previous, ...)
         local self = ...
@@ -6019,7 +5982,7 @@ local function TSG_InitPlayers(Window, Library, Icons)
     local damageHookActive = false
     local function syncDamageHook()
         if not (NamecallAPI and NamecallAPI.add) then return end
-        local want = (flag("pl_imm_smartreset") or flag("pl_hit_reset")) and true or false
+        local want = (flag("pl_imm_smartreset")) and true or false
         if want and not damageHookActive then
             NamecallAPI.add(damageSourceHook); damageHookActive = true
         elseif not want and damageHookActive then
@@ -6036,17 +5999,6 @@ local function TSG_InitPlayers(Window, Library, Icons)
         pcall(function() RESET_REMOTE:InvokeServer() end)
     end
 
-    -- The player chosen in the on-screen Reset Character panel, resolved live
-    -- from the UserId stored in the flag (survives respawns/renames).
-    local function getSelectedHitTarget()
-        local uid = Library.Flags["pl_hit_target_uid"]
-        if not uid then return nil end
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p.UserId == uid then return p end
-        end
-        return nil
-    end
-
     local function bindResetOnHit(char)
         local hum = char and char:WaitForChild("Humanoid", 5)
         if not hum then return end
@@ -6054,22 +6006,6 @@ local function TSG_InitPlayers(Window, Library, Icons)
         track("ResetOnHitHealth", hum:GetPropertyChangedSignal("Health"):Connect(function()
             local now = hum.Health
             if now < last and now > 0 then
-                -- Targeted reset: the chosen player is right next to us and our
-                -- health just dropped, so the hit is attributed to them and we
-                -- reset. Team is ignored on purpose, so a teammate counts too, and
-                -- the AI / trap filter is deliberately NOT applied here -- a
-                -- friendly hit can arrive on the same replicated path as AI
-                -- damage, and filtering it would swallow the very hits we want.
-                if flag("pl_hit_reset") then
-                    local target = getSelectedHitTarget()
-                    local myRoot = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
-                    local tRoot = target and target.Character and target.Character:FindFirstChild("HumanoidRootPart")
-                    if target and target ~= LocalPlayer and myRoot and tRoot
-                        and (myRoot.Position - tRoot.Position).Magnitude <= TARGETED_RESET_RANGE then
-                        local t = os.clock()
-                        if t - lastTargetedReset >= 0.35 then lastTargetedReset = t; fireReset() end
-                    end
-                end
                 -- Smart Reset: any player hit. Boss / trap damage is skipped (the
                 -- 0.4s window covers the gap between the damage remote firing and
                 -- the health updating), so an NPC swing never respawns us.
@@ -6086,37 +6022,13 @@ local function TSG_InitPlayers(Window, Library, Icons)
         disconnect("ResetOnHitHealth")
         disconnect("ResetOnHitSpawn")
         syncDamageHook()
-        if not (flag("pl_imm_smartreset") or flag("pl_hit_reset")) then return end
+        if not flag("pl_imm_smartreset") then return end
         local char = LocalPlayer.Character
         if char then bindResetOnHit(char) end
         track("ResetOnHitSpawn", LocalPlayer.CharacterAdded:Connect(bindResetOnHit))
     end
 
     onChange("pl_imm_smartreset", function() syncResetOnHit() end)
-    onChange("pl_hit_reset", function() syncResetOnHit() end)
-
-    -- Keep the "Hit Target" dropdown current as players join / leave.
-    local function refreshHitTargets()
-        local el = element("pl_hit_target")
-        if not el then return end
-        local names = {}
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LocalPlayer then table.insert(names, p.Name) end
-        end
-        table.sort(names)
-        local cur = el.Get and el:Get() or nil
-        if type(cur) == "string" and cur ~= "" and not Players:FindFirstChild(cur) then
-            -- The chosen player left the server; drop the target so we never
-            -- reset for a ghost.
-            Library.Flags["pl_hit_target_uid"] = nil
-            Library.Flags["pl_hit_target_name"] = nil
-            pcall(function() el:Set("") end)
-        end
-        if el.Refresh then pcall(function() el:Refresh(names) end) end
-    end
-    refreshHitTargets()
-    track("HitTargetAdded", Players.PlayerAdded:Connect(function() task.wait(0.2); refreshHitTargets() end))
-    track("HitTargetRemoving", Players.PlayerRemoving:Connect(function() task.wait(0.2); refreshHitTargets() end))
 
     notify("Players backend loaded.", "Neverlose")
 end
@@ -7763,7 +7675,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         Color = Theme.Accent, Thickness = 1.25, Transparency = 0.4,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = main,
     })
-    ref("UIScale", { Scale = 0.55, Parent = main })
+    ref("UIScale", { Scale = 0.7, Parent = main })
 
     -- Shimmering accent bar along the top, matching the other floating windows.
     local topBar = ref("Frame", {
@@ -8151,7 +8063,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     pulse:Pause()
     applyTheme()
 
-    -- ---------- show / hide (the window's resting scale is the design's 0.55) ----------
+    -- ---------- show / hide (the window's resting scale is the design's 0.7) ----------
     local visible = false
     local function setVisible(v)
         v = v and true or false
@@ -8161,11 +8073,11 @@ local function TSG_InitFlyGui(Window, Library, Icons)
             screenGui.Enabled = true
             pulse:Play()
             TweenService:Create(uiScaleObj, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
-                { Scale = 0.55 }):Play()
+                { Scale = 0.7 }):Play()
         else
             pulse:Pause()
             TweenService:Create(uiScaleObj, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
-                { Scale = 0.45 }):Play()
+                { Scale = 0.6 }):Play()
             task.delay(0.19, function() if not visible then screenGui.Enabled = false end end)
         end
     end
