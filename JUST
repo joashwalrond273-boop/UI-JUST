@@ -234,6 +234,9 @@ mk1:AddSlider({ Name = "Sink Delay", Min = 0, Max = 5, Default = 0.5, Decimals =
 -- ---------- ADVANCE FLY (folded in under Sink) ----------
 local mf1 = MMove:AddGroup("Advance Fly", Icons.axe_battle, "Left", 150)
 mf1:AddCheckbox({ Name = "Invis Fly", Flag = "mv_invisfly" })
+-- URIEL fly floating window (the flygui.txt port). Toggling this shows the
+-- on-screen fly window; the window's close button clears it again.
+mf1:AddCheckbox({ Name = "Fly", Flag = "mv_fly" })
 mf1:AddSeparator()
 mf1:AddColorPicker({ Name = "Highlight Fill Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_fill" })
 mf1:AddColorPicker({ Name = "Highlight Outline Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_outline" })
@@ -4905,7 +4908,7 @@ local function TSG_InitMain(Window, Library, Icons)
         -- Liquid-glass card that holds both controls.
         local card = Instance.new("TextButton")
         card.Name = "Card"; card.Text = ""; card.AutoButtonColor = false
-        card.Position = UDim2.new(0, 16, 0, 240); card.Size = UDim2.new(0, 190, 0, 110)
+        card.Position = UDim2.new(0, 16, 0, 240); card.Size = UDim2.new(0, 190, 0, 62)
         card.BackgroundColor3 = Theme.Button; card.BackgroundTransparency = 0.25
         card.BorderSizePixel = 0; card.Parent = gui
         local cardCorner = Instance.new("UICorner"); cardCorner.CornerRadius = UDim.new(0, 12); cardCorner.Parent = card
@@ -4989,28 +4992,44 @@ local function TSG_InitMain(Window, Library, Icons)
             syncSwitch(nv)
         end)
 
-        -- Divider between the Smart Reset row and the targeted Reset On Hit row.
-        local div = Instance.new("Frame")
-        div.Name = "Divider"; div.BackgroundColor3 = Theme.Border; div.BackgroundTransparency = 0.72
-        div.BorderSizePixel = 0; div.Position = UDim2.new(0, 10, 0, 60)
-        div.Size = UDim2.new(1, -20, 0, 1); div.ZIndex = 3; div.Parent = card
+        -- ====================================================================
+        -- RESET ON HIT -- its own floating card, parked directly under the
+        -- Reset Character panel. It is deliberately NOT part of the reset
+        -- menu: it holds only the player drop list and the reset-on-hit
+        -- toggle.
+        -- ====================================================================
+        local hitCard = Instance.new("TextButton")
+        hitCard.Name = "HitCard"; hitCard.Text = ""; hitCard.AutoButtonColor = false
+        hitCard.Position = UDim2.new(0, 16, 0, 310); hitCard.Size = UDim2.new(0, 190, 0, 58)
+        hitCard.BackgroundColor3 = Theme.Button; hitCard.BackgroundTransparency = 0.25
+        hitCard.BorderSizePixel = 0; hitCard.Parent = gui
+        local hitCorner = Instance.new("UICorner"); hitCorner.CornerRadius = UDim.new(0, 12); hitCorner.Parent = hitCard
+        local hitSheen = Instance.new("Frame")
+        hitSheen.Size = UDim2.new(1, 0, 0.5, 0); hitSheen.BackgroundColor3 = Color3.new(1, 1, 1)
+        hitSheen.BackgroundTransparency = 0.82; hitSheen.BorderSizePixel = 0; hitSheen.ZIndex = 0; hitSheen.Parent = hitCard
+        local hitSheenCorner = Instance.new("UICorner"); hitSheenCorner.CornerRadius = UDim.new(0, 12); hitSheenCorner.Parent = hitSheen
+        local hitSheenGrad = Instance.new("UIGradient"); hitSheenGrad.Rotation = 90
+        hitSheenGrad.Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0), NumberSequenceKeypoint.new(1, 1) })
+        hitSheenGrad.Parent = hitSheen
+        local hitStroke = Instance.new("UIStroke")
+        hitStroke.Color = Theme.Border; hitStroke.Transparency = Theme.BorderTransparency
+        hitStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; hitStroke.Thickness = 1; hitStroke.Parent = hitCard
 
-        -- Reset On Hit row: section label, player dropdown and its toggle.
         local hrLabel = Instance.new("TextLabel")
         hrLabel.Name = "HitResetLabel"; hrLabel.Text = "RESET ON HIT"
         hrLabel.BackgroundTransparency = 1; hrLabel.TextSize = 10
         hrLabel.TextXAlignment = Enum.TextXAlignment.Left
-        hrLabel.Position = UDim2.new(0, 10, 0, 64); hrLabel.Size = UDim2.new(0, 110, 0, 12); hrLabel.ZIndex = 3
+        hrLabel.Position = UDim2.new(0, 10, 0, 6); hrLabel.Size = UDim2.new(0, 120, 0, 12); hrLabel.ZIndex = 3
         hrLabel.TextColor3 = Theme.Text
         if typeof(Theme.FontBold) == "Font" then hrLabel.FontFace = Theme.FontBold else hrLabel.Font = Theme.FontBold end
-        hrLabel.Parent = card
+        hrLabel.Parent = hitCard
 
         -- Dropdown button. Clicking it pops a scrolling list of every other
         -- player in the server right under the card.
         local dd = Instance.new("TextButton")
         dd.Name = "HitTargetDropdown"; dd.Text = ""; dd.AutoButtonColor = false
-        dd.Position = UDim2.new(0, 10, 0, 80); dd.Size = UDim2.new(1, -58, 0, 18)
-        dd.BackgroundColor3 = Theme.FrameInactive; dd.BorderSizePixel = 0; dd.ZIndex = 3; dd.Parent = card
+        dd.Position = UDim2.new(0, 10, 0, 24); dd.Size = UDim2.new(1, -58, 0, 24)
+        dd.BackgroundColor3 = Theme.FrameInactive; dd.BorderSizePixel = 0; dd.ZIndex = 3; dd.Parent = hitCard
         local ddCorner = Instance.new("UICorner"); ddCorner.CornerRadius = UDim.new(0, 6); ddCorner.Parent = dd
         local ddStroke = Instance.new("UIStroke")
         ddStroke.Color = Theme.Border; ddStroke.Transparency = Theme.BorderTransparency
@@ -5030,8 +5049,8 @@ local function TSG_InitMain(Window, Library, Icons)
         -- Toggle switch for the targeted reset (mirrors the Smart Reset switch).
         local hrSw = Instance.new("TextButton")
         hrSw.Name = "HitResetSwitch"; hrSw.Text = ""; hrSw.AutoButtonColor = false
-        hrSw.Size = UDim2.new(0, 34, 0, 18); hrSw.Position = UDim2.new(1, -44, 0, 80)
-        hrSw.BackgroundColor3 = Theme.FrameInactive; hrSw.BorderSizePixel = 0; hrSw.ZIndex = 3; hrSw.Parent = card
+        hrSw.Size = UDim2.new(0, 34, 0, 18); hrSw.Position = UDim2.new(1, -44, 0, 27)
+        hrSw.BackgroundColor3 = Theme.FrameInactive; hrSw.BorderSizePixel = 0; hrSw.ZIndex = 3; hrSw.Parent = hitCard
         local hrSwCorner = Instance.new("UICorner"); hrSwCorner.CornerRadius = UDim.new(0, 9); hrSwCorner.Parent = hrSw
         local hrSwStroke = Instance.new("UIStroke")
         hrSwStroke.Color = Theme.Border; hrSwStroke.Transparency = Theme.BorderTransparency
@@ -5054,12 +5073,12 @@ local function TSG_InitMain(Window, Library, Icons)
             end
         end
 
-        -- Pop-up player list, parented to the ScreenGui (a sibling of the card so
+        -- Pop-up player list, parented to the ScreenGui (a sibling of the cards so
         -- clicking it never starts a card drag). Rebuilt from scratch every time
         -- it is opened, so it always shows who is currently in the server.
         local list = Instance.new("ScrollingFrame")
         list.Name = "HitTargetList"; list.Visible = false
-        list.Position = UDim2.new(0, 16, 0, 240); list.Size = UDim2.new(0, 168, 0, 120)
+        list.Position = UDim2.new(0, 16, 0, 310); list.Size = UDim2.new(0, 168, 0, 120)
         list.BackgroundColor3 = Theme.GroupBoxBg; list.BackgroundTransparency = 0.05
         list.BorderSizePixel = 0; list.ZIndex = 20; list.ScrollBarThickness = 4
         list.CanvasSize = UDim2.new(0, 0, 0, 0); list.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -5129,23 +5148,32 @@ local function TSG_InitMain(Window, Library, Icons)
             syncHitSwitch(nv)
         end)
 
-        -- Draggable HUD: track the drag offset from the input so there is no
-        -- per-frame loop running (that would heat the device up).
-        card.InputBegan:Connect(function(input)
-            if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
-            -- Pressing the dropdown opens/keeps its list; it is not a window drag.
-            local p = input.Position
-            local a, s = dd.AbsolutePosition, dd.AbsoluteSize
-            if p.X >= a.X and p.X <= a.X + s.X and p.Y >= a.Y and p.Y <= a.Y + s.Y then return end
-            dragStart = input.Position; startPos = card.Position; dragMoved = false
-            input.Ended:Connect(function() dragStart = nil end)
-        end)
-        card.InputChanged:Connect(function(input)
-            if not dragStart then return end
-            if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
-            local delta = input.Position - dragStart
-            if math.abs(delta.X) > 3 or math.abs(delta.Y) > 3 then dragMoved = true end
-            card.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        -- Draggable HUDs: track the drag offset from the input so there is no
+        -- per-frame loop running (that would heat the device up). Both cards are
+        -- draggable independently; pressing a control inside them skips the drag.
+        local function overGui(g, p)
+            local a, s = g.AbsolutePosition, g.AbsoluteSize
+            return p.X >= a.X and p.X <= a.X + s.X and p.Y >= a.Y and p.Y <= a.Y + s.Y
+        end
+        local function makeDraggable(target, guard)
+            target.InputBegan:Connect(function(input)
+                if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                if guard and guard(input) then return end
+                dragStart = input.Position; startPos = target.Position; dragMoved = false
+                input.Ended:Connect(function() dragStart = nil end)
+            end)
+            target.InputChanged:Connect(function(input)
+                if not dragStart then return end
+                if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+                local delta = input.Position - dragStart
+                if math.abs(delta.X) > 3 or math.abs(delta.Y) > 3 then dragMoved = true end
+                target.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            end)
+        end
+        makeDraggable(card)
+        makeDraggable(hitCard, function(input)
+            -- The dropdown / its toggle own the press; they are not a window drag.
+            return overGui(dd, input.Position) or overGui(hrSw, input.Position)
         end)
     end)
 
@@ -8007,10 +8035,10 @@ pcall(flushPendingFlags)
 -- ============================================================================
 -- FLY GUI -- the standalone "flygui" window (ported from the user's flygui.txt).
 -- A floating Fly window carrying a speed slider + speed read-out, a Toggle fly
--- switch, Up / Down hold-buttons and a close button. The window shows on screen
--- as soon as the script loads (flygui.txt behaviour); the close button hides it.
--- The flight engine is flygui.txt's own (camera-relative, BodyVelocity +
--- BodyGyro, PlatformStand).
+-- switch, Up / Down hold-buttons and a close button. It is shown / hidden by the
+-- Movement tab's "Fly" toggle (mv_fly) and re-themed to match the menu live; the
+-- window's close button clears that toggle. The flight engine is flygui.txt's own
+-- (camera-relative, BodyVelocity + BodyGyro, PlatformStand).
 -- ============================================================================
 local function TSG_InitFlyGui(Window, Library, Icons)
     local Players          = game:GetService("Players")
@@ -8020,6 +8048,20 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     local GuiService       = game:GetService("GuiService")
     local LocalPlayer      = Players.LocalPlayer
     local camera           = workspace.CurrentCamera
+    local Theme            = Library.Theme
+
+    local function flag(n) return Library.Flags[n] end
+    local function element(n) return Window.Elements[n] end
+
+    -- Theme-derived colours. These are plain upvalues so the hover / toggle
+    -- handlers below always see the current palette; applyTheme() refreshes
+    -- them whenever the menu theme changes.
+    local COLOR_BG_NORMAL  = Theme.Button
+    local COLOR_BG_HOVER   = Theme.ButtonHovered
+    local COLOR_BG_PRESS   = Theme.ButtonActive
+    local COLOR_TOGGLE_ON  = Theme.Accent
+    local COLOR_TOGGLE_OFF = Theme.FrameInactive
+    local COLOR_KNOB       = Theme.Text
 
     -- ---------- parent under the executor GUI when possible ----------
     local function guiParent()
@@ -8055,7 +8097,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     -- ---------- ScreenGui ----------
     local screenGui = ref("ScreenGui", {
         Name = "flygui", IgnoreGuiInset = true, DisplayOrder = 1000000,
-        ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = true,
+        ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling, Enabled = false,
     })
     pcall(function() screenGui.ScreenInsets = Enum.ScreenInsets.DeviceSafeInsets end)
     if not pcall(function() screenGui.Parent = guiParent() end) then
@@ -8065,73 +8107,93 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     -- ---------- main window ----------
     local main = ref("Frame", {
         Name = "main", Active = true, BorderSizePixel = 0,
-        BackgroundColor3 = Color3.fromRGB(13, 23, 23),
+        BackgroundColor3 = Theme.WindowBg,
         AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 306, 0, 149),
         Position = UDim2.new(0.5, 0, 0.5, 0), BorderColor3 = Color3.fromRGB(0, 0, 0),
         Parent = screenGui,
     })
     corner(main, 10)
-    ref("UIStroke", { Color = Color3.fromRGB(35, 41, 41), Thickness = 1, Transparency = 0.15, Parent = main })
+    local mainStroke = ref("UIStroke", {
+        Color = Theme.Accent, Thickness = 1.25, Transparency = 0.4,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Parent = main,
+    })
     ref("UIScale", { Scale = 0.55, Parent = main })
 
-    ref("TextLabel", {
+    -- Shimmering accent bar along the top, matching the other floating windows.
+    local topBar = ref("Frame", {
+        Size = UDim2.new(1, -20, 0, 3), Position = UDim2.fromOffset(10, 6),
+        BackgroundColor3 = Theme.Accent, BorderSizePixel = 0, Parent = main,
+    })
+    corner(topBar, 2)
+    local topGrad = ref("UIGradient", {
+        Offset = Vector2.new(-1, 0),
+        Color = ColorSequence.new(Theme.Accent),
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.65),
+            NumberSequenceKeypoint.new(0.5, 0),
+            NumberSequenceKeypoint.new(1, 0.65),
+        }),
+        Parent = topBar,
+    })
+
+    local title = ref("TextLabel", {
         Name = "title", BorderSizePixel = 0, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundColor3 = Color3.fromRGB(255, 255, 255), FontFace = TITLE_FONT,
-        TextColor3 = Color3.fromRGB(0, 244, 255), BackgroundTransparency = 1,
+        FontFace = TITLE_FONT,
+        TextColor3 = Theme.Accent, BackgroundTransparency = 1,
         Size = UDim2.new(0, 200, 0, 20), BorderColor3 = Color3.fromRGB(0, 0, 0),
         Text = "URIEL Fly", Position = UDim2.new(0.04902, 0, 0.08725, 0), Parent = main,
     })
 
-    ref("TextLabel", {
+    local speedLabel = ref("TextLabel", {
         Name = "hello", BorderSizePixel = 0, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundColor3 = Color3.fromRGB(255, 255, 255), FontFace = TITLE_FONT,
-        TextColor3 = Color3.fromRGB(122, 143, 145), BackgroundTransparency = 1,
+        FontFace = TITLE_FONT,
+        TextColor3 = Theme.TextDisabled, BackgroundTransparency = 1,
         Size = UDim2.new(0, 200, 0, 17), BorderColor3 = Color3.fromRGB(0, 0, 0),
         Text = "Fly speed", Position = UDim2.new(0.04902, 0, 0.26846, 0), Parent = main,
     })
 
     local sliderFrame = ref("Frame", {
         Name = "flyspeedslider", Active = true, BorderSizePixel = 0,
-        BackgroundColor3 = Color3.fromRGB(26, 34, 34), AnchorPoint = Vector2.new(0.5, 0),
+        BackgroundColor3 = Theme.FrameInactive, AnchorPoint = Vector2.new(0.5, 0),
         Size = UDim2.new(0, 278, 0, 10), Position = UDim2.new(0.5, 0, 0.42953, 0),
         BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = main,
     })
     corner(sliderFrame, 0, true)
     local fillBar = ref("Frame", {
-        Name = "fill", ZIndex = 2, BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(0, 244, 255),
+        Name = "fill", ZIndex = 2, BorderSizePixel = 0, BackgroundColor3 = Theme.Accent,
         Size = UDim2.new(0, 30, 1, 0), BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = sliderFrame,
     })
     corner(fillBar, 0, true)
     local sliderKnob = ref("Frame", {
-        Name = "slider", ZIndex = 3, BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        Name = "slider", ZIndex = 3, BorderSizePixel = 0, BackgroundColor3 = Theme.Text,
         Size = UDim2.new(0, 30, 0, 15), Position = UDim2.new(0, 0, 0.5, -7),
         BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = sliderFrame,
     })
     corner(sliderKnob, 0)
 
-    ref("TextLabel", {
-        BorderSizePixel = 0, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundColor3 = Color3.fromRGB(255, 255, 255), FontFace = TITLE_FONT,
-        TextColor3 = Color3.fromRGB(122, 143, 145), BackgroundTransparency = 1,
+    local toggleLabel = ref("TextLabel", {
+        Name = "togglelabel", BorderSizePixel = 0, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
+        FontFace = TITLE_FONT,
+        TextColor3 = Theme.TextDisabled, BackgroundTransparency = 1,
         Size = UDim2.new(0, 200, 0, 17), BorderColor3 = Color3.fromRGB(0, 0, 0),
         Text = "Toggle fly", Position = UDim2.new(0.04902, 0, 0.55034, 0), Parent = main,
     })
 
     local toggleFrame = ref("Frame", {
         Name = "toggleflytoggle", Active = true, BorderSizePixel = 0,
-        BackgroundColor3 = Color3.fromRGB(26, 34, 34), Size = UDim2.new(0, 40, 0, 20),
+        BackgroundColor3 = Theme.FrameInactive, Size = UDim2.new(0, 40, 0, 20),
         Position = UDim2.new(0.82353, 0, 0.53691, 0), BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = main,
     })
     corner(toggleFrame, 0, true)
     local toggleKnob = ref("Frame", {
-        Name = "knob", ZIndex = 3, BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        Name = "knob", ZIndex = 3, BorderSizePixel = 0, BackgroundColor3 = Theme.Text,
         Size = UDim2.new(0, 20, 0, 20), BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = toggleFrame,
     })
     corner(toggleKnob, 0, true)
 
     -- ---------- Up button ----------
     local upBtn = ref("Frame", {
-        Name = "up", Active = true, BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(26, 34, 34),
+        Name = "up", Active = true, BorderSizePixel = 0, BackgroundColor3 = Theme.Button,
         Size = UDim2.new(0, 61, 0, 26), Position = UDim2.new(0.04575, 0, 0.71812, 0),
         BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = main,
     })
@@ -8142,10 +8204,10 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         BorderColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 1,
         Position = UDim2.new(0, 7, 0.19231, 0), Parent = upBtn,
     })
-    ref("TextLabel", {
+    local upLbl = ref("TextLabel", {
         Name = "label", BorderSizePixel = 0, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundColor3 = Color3.fromRGB(255, 255, 255), FontFace = TITLE_FONT,
-        TextColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 1,
+        FontFace = TITLE_FONT,
+        TextColor3 = Theme.Text, BackgroundTransparency = 1,
         Size = UDim2.new(0, 70, 0, 26), BorderColor3 = Color3.fromRGB(0, 0, 0),
         Text = "Up", Position = UDim2.new(0, 30, 0, 0), Parent = upBtn,
     })
@@ -8153,7 +8215,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
 
     -- ---------- Down button ----------
     local downBtn = ref("Frame", {
-        Name = "down", Active = true, BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(26, 34, 34),
+        Name = "down", Active = true, BorderSizePixel = 0, BackgroundColor3 = Theme.Button,
         Size = UDim2.new(0, 74, 0, 26), Position = UDim2.new(0.27451, 0, 0.71812, 0),
         BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = main,
     })
@@ -8164,10 +8226,10 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         BorderColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 1,
         Position = UDim2.new(0, 7, 0.19231, 0), Parent = downBtn,
     })
-    ref("TextLabel", {
+    local downLbl = ref("TextLabel", {
         Name = "label", BorderSizePixel = 0, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left,
-        BackgroundColor3 = Color3.fromRGB(255, 255, 255), FontFace = TITLE_FONT,
-        TextColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 1,
+        FontFace = TITLE_FONT,
+        TextColor3 = Theme.Text, BackgroundTransparency = 1,
         Size = UDim2.new(0, 70, 0, 26), BorderColor3 = Color3.fromRGB(0, 0, 0),
         Text = "Down", Position = UDim2.new(0, 30, 0, 0), Parent = downBtn,
     })
@@ -8175,20 +8237,20 @@ local function TSG_InitFlyGui(Window, Library, Icons)
 
     local speedInput = ref("TextBox", {
         Name = "flyspeedcount", TextXAlignment = Enum.TextXAlignment.Right, ZIndex = 2, TextSize = 14,
-        TextColor3 = Color3.fromRGB(0, 244, 255), BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        TextColor3 = Theme.Accent, BackgroundTransparency = 1,
         FontFace = COUNT_FONT, ClearTextOnFocus = false, Size = UDim2.new(0, 90, 0, 17),
-        Position = UDim2.new(0.66013, 0, 0.26846, 0), Text = "1", BackgroundTransparency = 1, Parent = main,
+        Position = UDim2.new(0.66013, 0, 0.26846, 0), Text = "1", Parent = main,
     })
 
     local closeBtn = ref("Frame", {
-        Name = "closebtn", Active = true, BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(26, 34, 34),
+        Name = "closebtn", Active = true, BorderSizePixel = 0, BackgroundColor3 = Theme.Button,
         Size = UDim2.new(0, 20, 0, 20), Position = UDim2.new(0, 276, 0.08725, 0),
         BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = main,
     })
     corner(closeBtn, 6)
-    ref("TextLabel", {
-        Name = "label", BorderSizePixel = 0, TextSize = 14, BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-        FontFace = TITLE_FONT, TextColor3 = Color3.fromRGB(255, 255, 255), BackgroundTransparency = 1,
+    local closeLbl = ref("TextLabel", {
+        Name = "label", BorderSizePixel = 0, TextSize = 14,
+        FontFace = TITLE_FONT, TextColor3 = Theme.Text, BackgroundTransparency = 1,
         Size = UDim2.new(1, 0, 1, 0), BorderColor3 = Color3.fromRGB(0, 0, 0), Text = "X", Parent = closeBtn,
     })
 
@@ -8198,12 +8260,6 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         if uiScaleObj and uiScaleObj.Scale > 0 then return uiScaleObj.Scale end
         return 1
     end
-
-    local COLOR_BG_NORMAL  = Color3.fromRGB(26, 34, 34)
-    local COLOR_BG_HOVER   = Color3.fromRGB(40, 52, 52)
-    local COLOR_BG_PRESS   = Color3.fromRGB(56, 72, 72)
-    local COLOR_TOGGLE_ON  = Color3.fromRGB(0, 244, 255)
-    local COLOR_TOGGLE_OFF = Color3.fromRGB(26, 34, 34)
 
     local isFlying = false
     local currentSpeed = 1
@@ -8299,13 +8355,13 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     sliderKnob.MouseEnter:Connect(function()
         if not isDraggingSlider then
             TweenService:Create(sliderKnob, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                { BackgroundColor3 = Color3.fromRGB(255, 255, 255) }):Play()
+                { BackgroundColor3 = COLOR_KNOB }):Play()
         end
     end)
     sliderKnob.MouseLeave:Connect(function()
         if not isDraggingSlider then
             TweenService:Create(sliderKnob, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                { BackgroundColor3 = Color3.fromRGB(240, 240, 240) }):Play()
+                { BackgroundColor3 = COLOR_KNOB }):Play()
         end
     end)
     speedInput.FocusLost:Connect(function()
@@ -8329,7 +8385,9 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     end)
     closeBtn.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            screenGui.Enabled = false
+            -- Clearing the menu toggle hides the window (handled by the poll below).
+            local el = element("mv_fly")
+            if el then el:Set(false) end
         end
     end)
 
@@ -8540,6 +8598,83 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     updateSliderVisual(currentSpeed, false)
     toggleFrame.BackgroundColor3 = COLOR_TOGGLE_OFF
     toggleKnob.Position = UDim2.new(0, 0, 0, 0)
+
+    -- ---------- theme application (re-runs whenever the palette changes) ----------
+    local function applyTheme()
+        COLOR_BG_NORMAL  = Theme.Button
+        COLOR_BG_HOVER   = Theme.ButtonHovered
+        COLOR_BG_PRESS   = Theme.ButtonActive
+        COLOR_TOGGLE_ON  = Theme.Accent
+        COLOR_TOGGLE_OFF = Theme.FrameInactive
+        COLOR_KNOB       = Theme.Text
+
+        main.BackgroundColor3 = Theme.WindowBg
+        mainStroke.Color = Theme.Accent
+        topBar.BackgroundColor3 = Theme.Accent
+        topGrad.Color = ColorSequence.new(Theme.Accent)
+        title.TextColor3 = Theme.Accent
+        speedLabel.TextColor3 = Theme.TextDisabled
+        toggleLabel.TextColor3 = Theme.TextDisabled
+        sliderFrame.BackgroundColor3 = Theme.FrameInactive
+        fillBar.BackgroundColor3 = Theme.Accent
+        sliderKnob.BackgroundColor3 = Theme.Text
+        toggleKnob.BackgroundColor3 = Theme.Text
+        toggleFrame.BackgroundColor3 = isFlying and Theme.Accent or Theme.FrameInactive
+        speedInput.TextColor3 = Theme.Accent
+        upBtn.BackgroundColor3 = Theme.Button
+        downBtn.BackgroundColor3 = Theme.Button
+        upLbl.TextColor3 = Theme.Text
+        downLbl.TextColor3 = Theme.Text
+        closeBtn.BackgroundColor3 = Theme.Button
+        closeLbl.TextColor3 = Theme.Text
+    end
+
+    -- Accent glow that slowly breathes around the window border.
+    local pulse = TweenService:Create(mainStroke,
+        TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true),
+        { Transparency = 0.8 })
+    pulse:Pause()
+    applyTheme()
+
+    -- ---------- show / hide (the window's resting scale is the design's 0.55) ----------
+    local visible = false
+    local function setVisible(v)
+        v = v and true or false
+        visible = v
+        if v then
+            applyTheme()
+            screenGui.Enabled = true
+            pulse:Play()
+            TweenService:Create(uiScaleObj, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+                { Scale = 0.55 }):Play()
+        else
+            pulse:Pause()
+            TweenService:Create(uiScaleObj, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+                { Scale = 0.45 }):Play()
+            task.delay(0.19, function() if not visible then screenGui.Enabled = false end end)
+        end
+    end
+
+    -- ---------- driven by the menu's "Fly" toggle (+ live theme sync) ----------
+    local lastOn = flag("mv_fly") and true or false
+    if lastOn then setVisible(true) end
+    local lastAccent = Theme.Accent
+    local acc = 0
+    TSG_Loop.connect(function(dt)
+        acc += dt or 0
+        if acc < 0.1 then return end
+        acc = 0
+        local cur = flag("mv_fly") and true or false
+        if cur ~= lastOn then
+            lastOn = cur
+            if not cur and isFlying then setFlyState(false) end
+            setVisible(cur)
+        end
+        if Theme.Accent ~= lastAccent then
+            lastAccent = Theme.Accent
+            applyTheme()
+        end
+    end)
 end
 
 do
