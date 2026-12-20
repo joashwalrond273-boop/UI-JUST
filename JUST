@@ -237,10 +237,6 @@ mf1:AddCheckbox({ Name = "Invis Fly", Flag = "mv_invisfly" })
 -- URIEL fly floating window (the flygui.txt port). Toggling this shows the
 -- on-screen fly window; the window's close button clears it again.
 mf1:AddCheckbox({ Name = "Fly", Flag = "mv_fly" })
--- Boat Fly / Boat Speed. Each opens its own floating HUD: Boat Fly ships a
--- toggle + Up / Down hold-buttons, Boat Speed ships a toggle + speed slider.
-mf1:AddCheckbox({ Name = "Boat Fly", Flag = "mv_boatfly" })
-mf1:AddCheckbox({ Name = "Boat Speed", Flag = "mv_boatspeed" })
 mf1:AddSeparator()
 mf1:AddColorPicker({ Name = "Highlight Fill Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_fill" })
 mf1:AddColorPicker({ Name = "Highlight Outline Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_outline" })
@@ -260,6 +256,13 @@ ma1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7
     Default = { ["1"] = true }, Multi = true, Flag = "mv_atl_slot" })
 ma1:AddSlider({ Name = "Equip Speed", Min = 1, Max = 100, Default = 20, Flag = "mv_atl_equipspeed" })
 ma1:AddSlider({ Name = "Seconds In Water", Min = 0, Max = 10, Default = 0.5, Decimals = 1, Flag = "mv_atl_watertime" })
+
+-- ---------- BOAT CONTROLLER (sits under Atlantean Swap) ----------
+-- Boat Fly / Boat Speed. Each opens its own floating HUD: Boat Fly ships a
+-- toggle + Up / Down hold-buttons, Boat Speed ships a toggle + speed slider.
+local mb1 = MMove:AddGroup("Boat Controller", Icons.mouse, "Right", 110)
+mb1:AddCheckbox({ Name = "Boat Fly", Flag = "mv_boatfly" })
+mb1:AddCheckbox({ Name = "Boat Speed", Flag = "mv_boatspeed" })
 
 -- ==== Players tab (ported from the URIEL script's PLAYER menu) ====
 -- Source layout: ARMOR / PLAYER / IMMUNE / HEAL / MISC. Mapped onto this
@@ -7551,28 +7554,87 @@ local function TSG_InitMovement(Window, Library, Icons)
         end))
     end)
 
-    -- BOAT FLY: fly the boat the player is seated in. WASD / camera-relative
-    -- steering plus the on-screen HUD's Up / Down hold-buttons (TSG_BoatFly).
+    -- ---------- boat fly state ----------
+    -- Boats spawn anchored at the docks and only get unanchored by the server
+    -- when driven, so a plain velocity assignment is swallowed and the boat never
+    -- leaves the water. Boat Fly therefore temporarily unanchors the hull, grabs
+    -- network ownership where the executor allows it, and drives the model root
+    -- with a huge-force BodyVelocity / BodyGyro (the same trick the character fly
+    -- window uses). Everything is put back when the toggle turns off.
+    local boatAnchors = {}      -- BasePart -> its original Anchored value
+    local boatVel, boatGyro     -- the movers we attach to the model root
+    local currentBoatRef = nil  -- the boat we are currently flying
+
+    local function boatRootOf(boat, seat)
+        return boat.PrimaryPart or boat:FindFirstChildWhichIsA("BasePart") or seat
+    end
+
+    local function teardownBoatMovers()
+        if boatVel then pcall(function() boatVel:Destroy() end); boatVel = nil end
+        if boatGyro then pcall(function() boatGyro:Destroy() end); boatGyro = nil end
+    end
+
+    local function restoreBoat()
+        teardownBoatMovers()
+        for part, wasAnchored in pairs(boatAnchors) do
+            if part and part.Parent then pcall(function() part.Anchored = wasAnchored end) end
+        end
+        table.clear(boatAnchors)
+        currentBoatRef = nil
+    end
+
+    -- Unanchor the hull (cached) and try to take ownership so our physics wins.
+    local function claimBoat(boat, root)
+        for _, part in ipairs(boat:GetDescendants()) do
+            if part:IsA("BasePart") then
+                if boatAnchors[part] == nil then boatAnchors[part] = part.Anchored end
+                if part.Anchored then pcall(function() part.Anchored = false end) end
+            end
+        end
+        -- Server-only API: wrapped so the client simply skips it when refused.
+        pcall(function() root:SetNetworkOwner(LocalPlayer) end)
+    end
+
+    local function ensureBoatMovers(root)
+        if not boatVel or not boatVel.Parent then
+            local bv = Instance.new("BodyVelocity")
+            bv.Name = "BoatFlyVelocity"; bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
+            bv.Velocity = Vector3.zero; bv.Parent = root; boatVel = bv
+        end
+        if not boatGyro or not boatGyro.Parent then
+            local bg = Instance.new("BodyGyro")
+            bg.Name = "BoatFlyGyro"; bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
+            bg.P = 15000; bg.D = 600; bg.CFrame = root.CFrame; bg.Parent = root; boatGyro = bg
+        end
+    end
+
+    -- BOAT FLY: lift the boat the player is seated in out of the water and fly it.
+    -- WASD / camera-relative steering plus the on-screen HUD's Up / Down
+    -- hold-buttons (TSG_BoatFly), Space / Shift for straight vertical.
     onChange("mv_boatfly", function(v)
         disconnect("BoatFly")
         if not v then
-            local boat, seat = getCurrentBoat()
-            if boat then
-                local boatRoot = boat.PrimaryPart or seat
-                if boatRoot then
-                    boatRoot.AssemblyLinearVelocity = Vector3.zero
-                    boatRoot.AssemblyAngularVelocity = Vector3.zero
-                end
-            end
+            restoreBoat()
             return
         end
         track("BoatFly", LoopConnect(function()
             if not isAlive() then return end
             local humanoid = getHumanoid()
             local boat, seat = getCurrentBoat()
-            if not boat or not humanoid then return end
-            local boatRoot = boat.PrimaryPart or seat
+            if not boat or not humanoid then
+                if currentBoatRef then restoreBoat() end
+                return
+            end
+            -- Swapped boats (or first frame): put the old hull back first.
+            if currentBoatRef ~= boat then
+                restoreBoat()
+                currentBoatRef = boat
+            end
+            local boatRoot = boatRootOf(boat, seat)
             if not boatRoot then return end
+            if boatAnchors[boatRoot] == nil then claimBoat(boat, boatRoot) end
+            ensureBoatMovers(boatRoot)
+
             local flySpeed = 80
             local cam = workspace.CurrentCamera
             local direction = Vector3.zero
@@ -7583,12 +7645,14 @@ local function TSG_InitMovement(Window, Library, Icons)
             if flyKeys.Space or TSG_BoatFly.up then direction += Vector3.yAxis end
             if flyKeys.LeftControl or flyKeys.LeftShift or TSG_BoatFly.down then direction -= Vector3.yAxis end
             if direction.Magnitude == 0 and humanoid.MoveDirection.Magnitude > 0 then direction += humanoid.MoveDirection end
-            if direction.Magnitude > 0 then
-                boatRoot.AssemblyLinearVelocity = direction.Unit * flySpeed
-            else
-                boatRoot.AssemblyLinearVelocity = Vector3.zero
+
+            if boatVel then
+                boatVel.Velocity = (direction.Magnitude > 0) and (direction.Unit * flySpeed) or Vector3.zero
             end
-            boatRoot.AssemblyAngularVelocity = Vector3.zero
+            if boatGyro then
+                -- Hold the boat level while it flies (no pitching / rolling).
+                boatGyro.CFrame = CFrame.new(boatRoot.Position) * (cam.CFrame - cam.CFrame.Position)
+            end
         end))
     end)
 
