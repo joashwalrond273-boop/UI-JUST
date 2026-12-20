@@ -1896,27 +1896,9 @@ local function TSG_InitCombat(Window, Library, Icons)
             or character:FindFirstChild("HumanoidRootPart")
     end
 
-    -- Ping Compensation: aim where the target will actually be by the time the
-    -- shot reaches the server. GetNetworkPing() is roughly one network hop, so
-    -- extrapolating the part's velocity over that (plus the Extra Lead slider,
-    -- which covers the rest of the round trip) lines the shot up with the
-    -- target's real server position instead of the one you see.
-    function SilentAim.pingLead()
-        local lead = flagVal("SAHKExtraLead") or 0
-        local ok, ping = pcall(function() return LocalPlayer:GetNetworkPing() end)
-        if ok and type(ping) == "number" and ping > 0 then lead += ping end
-        -- Clamp so a lag spike cannot throw the aim metres off target.
-        return math.clamp(lead, 0, 0.5)
-    end
-
     function SilentAim.predict(part)
         if not part or not part.Parent then return part and part.Position or nil end
-        if not flagVal("SAHKPingComp") then return part.Position end
-        local lead = SilentAim.pingLead()
-        if lead <= 0 then return part.Position end
-        local velocity = part.AssemblyLinearVelocity
-        if not velocity or velocity.Magnitude < 0.01 then return part.Position end
-        return part.Position + velocity * lead
+        return part.Position
     end
 
     function SilentAim.findTarget()
@@ -2407,45 +2389,6 @@ local function TSG_InitCombat(Window, Library, Icons)
         end
     end
 
-    -- ---------- AIM ASSIST (Auto Swing) ----------
-    -- Smoothly pans the camera onto the current target instead of silently
-    -- redirecting the shot. Reuses Silent Aim's target picker (FOV / range /
-    -- priority) and its ping-compensated prediction, so it leads moving players
-    -- the same way. It only ever rotates the camera while a target is in view,
-    -- and the lerp still lets the mouse fight it, so it reads like a soft snap.
-    local aaTarget, aaNextPick = nil, 0
-    local function aimAssistStep(dt)
-        if not isAlive() then return end
-        local camera = workspace.CurrentCamera
-        if not camera then return end
-        local now = tick()
-        if now >= aaNextPick then
-            aaNextPick = now + 0.15
-            aaTarget = SilentAim.findTarget()
-        end
-        local part = aaTarget
-        if not part or not part.Parent then return end
-        local aimPos = SilentAim.predict(part)
-        if not aimPos then return end
-        local speed = Library.Flags.cb_as_aaspeed or 8
-        local alpha = 1 - math.exp(-math.max(0.01, speed) * (dt or 0))
-        camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPos), alpha)
-    end
-
-    local aimAssistConnected = false
-    local function aimAssistSync()
-        local should = Library.Flags.cb_as_aimassist == true
-        if should == aimAssistConnected then return end
-        aimAssistConnected = should
-        disconnect("AimAssist")
-        if should then
-            track("AimAssist", RunService.RenderStepped:Connect(aimAssistStep))
-        else
-            aaTarget = nil
-            aaNextPick = 0
-        end
-    end
-
     -- ================= UI =================
     local CombatSub = CombatTab:AddSubtab("KILL AURA")
 
@@ -2530,6 +2473,8 @@ local function TSG_InitCombat(Window, Library, Icons)
     ReachCfg.target = reachG:AddDropdown({ Name = "Target Player", Items = { "All" }, Flag = "cb_reach_target" })
     ReachCfg.range = reachG:AddSlider({ Name = "Reach Range", Min = 1, Max = 30, Default = 15, Decimals = 1, Suffix = "m", Flag = "cb_reach_range" })
     ReachCfg.angle = reachG:AddSlider({ Name = "Hitbox Angle", Min = 5, Max = 120, Default = 35, Decimals = 0, Suffix = "°", Flag = "cb_reach_angle" })
+    reachG:AddCheckbox({ Name = "Smart Ping Reach", Flag = "cb_reach_smart", Notify = false })
+    reachG:AddSlider({ Name = "Min Reach", Min = 0, Max = 30, Default = 1, Decimals = 1, Suffix = "m", Flag = "cb_reach_min" })
     reachG:AddDropdown({
         Name = "Advance PRESET", Items = { "Sword", "Spear" }, Default = "", Flag = "cb_reach_preset",
         Callback = function(v)
@@ -2564,6 +2509,29 @@ local function TSG_InitCombat(Window, Library, Icons)
             local forward = rawLook.Magnitude > 0 and rawLook.Unit or root.CFrame.LookVector
             local reachTargetSetting = Library.Flags.cb_reach_target or "All"
 
+            -- Smart Ping Reach: Reach Range becomes the ceiling, Min Reach the
+            -- floor. The effective reach only opens up toward the ceiling when the
+            -- target is far away, moving, or our ping is high - the three things
+            -- that make a swing miss from desync. A target sitting still inside
+            -- reach needs no help, so it stays down at the floor.
+            local smartReach = Library.Flags.cb_reach_smart
+            local minRange = Library.Flags.cb_reach_min or 1
+            local pingSeconds = 0
+            if smartReach then
+                local ok, p = pcall(function() return LocalPlayer:GetNetworkPing() end)
+                if ok and type(p) == "number" and p > 0 then pingSeconds = p end
+            end
+            local function effectiveReach(dist, targetRoot)
+                if not smartReach then return range end
+                local distFactor = math.clamp(dist / math.max(range, 0.001), 0, 1)
+                local velocity = targetRoot and targetRoot.AssemblyLinearVelocity
+                local speedFactor = math.clamp(((velocity and velocity.Magnitude) or 0) / 10, 0, 1)
+                local pingFactor = math.clamp(pingSeconds / 0.15, 0, 1)
+                local factor = math.clamp(math.max(distFactor, speedFactor) + pingFactor * 0.5, 0, 1)
+                local minR = math.min(minRange, range)
+                return minR + (range - minR) * factor
+            end
+
             local function passesAngleCheck(targetPos)
                 local dir = Vector3.new(targetPos.X - pos.X, 0, targetPos.Z - pos.Z)
                 if dir.Magnitude <= 0 then return true end
@@ -2595,7 +2563,7 @@ local function TSG_InitCombat(Window, Library, Icons)
                         local otherRoot = otherPlayer.Character:FindFirstChild("HumanoidRootPart")
                         if otherHum and otherHum.Health > 0 and otherRoot then
                             local d = (otherRoot.Position - pos).Magnitude
-                            if d <= range and passesAngleCheck(otherRoot.Position) then
+                            if d <= effectiveReach(d, otherRoot) and passesAngleCheck(otherRoot.Position) then
                                 table.insert(targetsToHit, { model = otherPlayer.Character, dist = d, isPlayer = true, player = otherPlayer })
                             end
                         end
@@ -2612,7 +2580,7 @@ local function TSG_InitCombat(Window, Library, Icons)
                         local npcRoot = npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart
                         if npcHum and npcHum.Health > 0 and npcRoot then
                             local d = (npcRoot.Position - pos).Magnitude
-                            if d <= range and passesAngleCheck(npcRoot.Position) then
+                            if d <= effectiveReach(d, npcRoot) and passesAngleCheck(npcRoot.Position) then
                                 table.insert(targetsToHit, { model = npc, dist = d, isPlayer = false })
                             end
                         end
@@ -2625,7 +2593,7 @@ local function TSG_InitCombat(Window, Library, Icons)
                         local npcRoot = npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart
                         if (not npcHum or npcHum.Health > 0) and npcRoot then
                             local d = (npcRoot.Position - pos).Magnitude
-                            if d <= range and passesAngleCheck(npcRoot.Position) then
+                            if d <= effectiveReach(d, npcRoot) and passesAngleCheck(npcRoot.Position) then
                                 table.insert(targetsToHit, { model = npc, dist = d, isPlayer = false })
                             end
                         end
@@ -2758,14 +2726,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     })
     asG:AddDropdown({ Name = "Slot", Multi = true, Items = { "Normal", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { Normal = true }, Flag = "cb_as_slot" })
     asG:AddSlider({ Name = "Speed", Min = 0.5, Max = 10, Default = 10, Decimals = 1, Flag = "cb_as_speed" })
-    asG:AddCheckbox({
-        Name = "Aim Assist", Flag = "cb_as_aimassist", Notify = false,
-        Callback = function(v)
-            aimAssistSync()
-            if v then Window:Notify("Enabled", "Aim Assist") end
-        end,
-    })
-    asG:AddSlider({ Name = "Aim Assist Speed", Min = 1, Max = 20, Default = 8, Decimals = 1, Flag = "cb_as_aaspeed" })
     -- SMART DETECTION (its own menu, under AUTO SWING) ----------
     local sdG = CombatSub:AddGroup("SMART DETECTION", Icons.feather, "Left", 190)
     smartSwingToggle = sdG:AddCheckbox({
@@ -2834,7 +2794,7 @@ local function TSG_InitCombat(Window, Library, Icons)
         ParryBreakUntil = 0, HudBlocks = 0, BreakStamp = 0,
         GhostBusy = false, GhostLast = 0, Interval = 0.6,
     }
-    local Parry = { holding = false, untilAt = 0, swingStart = 0, lastFire = 0, lastHealth = nil, punishUntil = 0, punishSwinging = false }
+    local Parry = { holding = false, untilAt = 0, lastFire = 0, lastHealth = nil, punishUntil = 0, punishSwinging = false }
     local Immortal = { shielding = false, lastFire = 0 }
 
     pcall(function()
@@ -3098,19 +3058,6 @@ local function TSG_InitCombat(Window, Library, Icons)
         end)
     end
 
-    local function isEnemySwinging(character, myPos, maxDist)
-        local root = character:FindFirstChild("HumanoidRootPart")
-        local hum = character:FindFirstChildOfClass("Humanoid")
-        if not root or not hum or hum.Health <= 0 then return false end
-        if (root.Position - myPos).Magnitude > maxDist then return false end
-        local animator = hum:FindFirstChildOfClass("Animator")
-        if not animator then return false end
-        for _, trackObj in ipairs(animator:GetPlayingAnimationTracks()) do
-            if trackObj.Speed > 0 and isSwingAnimation(trackObj) then return true end
-        end
-        return false
-    end
-
     -- Time left before the soonest enemy strike lands, estimated from the
     -- attacker's swing animation playback. Returns nil when nobody in range is
     -- mid-swing. Impact is assumed at half the animation (windup, then strike),
@@ -3180,38 +3127,14 @@ local function TSG_InitCombat(Window, Library, Icons)
 
         local maxDist = getParryDistance()
 
-        -- Auto Block Timing: raise the shield in the last moments before the
-        -- enemy's swing actually lands (timed off their animation), instead of
-        -- the fixed Block Lead.
-        if Library.Flags.cb_sh_blocktiming then
-            local remaining = getMostImminentSwing(root.Position, maxDist)
-            local window = Library.Flags.sl_sh_timingwin or 0.15
-            if remaining and remaining <= window then
-                Parry.untilAt = now + hold
-            end
-        else
-            local threat = false
-            for _, player in ipairs(PlayerList) do
-                if player ~= LocalPlayer and player.Character and not isTeammate(player) then
-                    if isEnemySwinging(player.Character, root.Position, maxDist) then
-                        threat = true
-                        break
-                    end
-                end
-            end
-
-            -- Block Lead: hold off raising the shield for this long after the swing
-            -- is first seen, so the block lands on the strike rather than the windup.
-            if threat then
-                if Parry.swingStart == 0 then Parry.swingStart = now end
-            else
-                Parry.swingStart = 0
-            end
-
-            local lead = Library.Flags.sl_sh_parrylead or 0
-            if threat and now >= Parry.swingStart + lead then
-                Parry.untilAt = now + hold
-            end
+        -- Auto Shield only raises the guard when an enemy is genuinely about to
+        -- strike: the block is timed off their swing animation and goes up inside
+        -- the Timing Window, so the shield lands on the hit instead of during the
+        -- windup.
+        local remaining = getMostImminentSwing(root.Position, maxDist)
+        local window = Library.Flags.sl_sh_timingwin or 0.15
+        if remaining and remaining <= window then
+            Parry.untilAt = now + hold
         end
 
         if now < Parry.untilAt then
@@ -3328,24 +3251,20 @@ local function TSG_InitCombat(Window, Library, Icons)
             disconnect("ShieldAutoParry_CharacterAdded")
             parryDrop()
             Parry.untilAt = 0
-            Parry.swingStart = 0
             Parry.punishUntil = 0
             if not v then return end
             track("ShieldAutoParry_CharacterAdded", LocalPlayer.CharacterAdded:Connect(function()
                 parryDrop()
                 Parry.untilAt = 0
-                Parry.swingStart = 0
                 Parry.lastHealth = nil
             end))
             track("ShieldAutoParry_Loop", LoopConnect(updateAutoParry))
         end,
     })
-    shG:AddSlider({ Name = "Parry Distance", Min = 5, Max = 30, Default = 12, Decimals = 0, Flag = "sl_sh_parrystuds" })
-    shG:AddSlider({ Name = "Block Lead", Min = 0, Max = 0.5, Default = 0, Decimals = 2, Flag = "sl_sh_parrylead" })
+    shG:AddSlider({ Name = "Auto Shield Distance", Min = 5, Max = 30, Default = 12, Decimals = 0, Flag = "sl_sh_parrystuds" })
     shG:AddSlider({ Name = "Block Hold", Min = 0.1, Max = 1.5, Default = 0.35, Decimals = 2, Flag = "sl_sh_parryhold" })
     shG:AddCheckbox({ Name = "Parry Punish", Flag = "cb_sh_punish", Notify = false })
     shG:AddCheckbox({ Name = "Shield on Damage", Flag = "cb_sh_ondamage", Notify = false })
-    shG:AddCheckbox({ Name = "Auto Block Timing", Flag = "cb_sh_blocktiming", Notify = false })
     shG:AddSlider({ Name = "Timing Window", Min = 0.05, Max = 0.5, Default = 0.15, Decimals = 2, Flag = "sl_sh_timingwin" })
 
     local shCfgG = ShieldSub:AddGroup("SHIELD CONFIG", Icons.save, "Right", 330)
@@ -3447,8 +3366,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     local saCfgG = saSub:AddGroup("CONFIG", Icons.save, "Right", 330)
     saCfgG:AddCheckbox({ Name = "WallBang", Flag = "SAHKWallBang" })
     saCfgG:AddCheckbox({ Name = "Bullet Teleport", Flag = "SAHKBulletTeleport" })
-    saCfgG:AddCheckbox({ Name = "Ping Compensation", Flag = "SAHKPingComp" })
-    saCfgG:AddSlider({ Name = "Extra Lead", Min = 0, Max = 0.3, Default = 0, Decimals = 2, Suffix = "s", Flag = "SAHKExtraLead" })
     saTargetPlayerDD = saCfgG:AddDropdown({ Name = "Target Player", Items = { "All" }, Flag = "SAHKTargetPlayer" })
     saCfgG:AddDropdown({ Name = "Priority Mode", Items = { "Crosshair", "Distance", "Health" }, Default = "Crosshair", Flag = "SAHKPriorityMode" })
     saCfgG:AddSlider({ Name = "Hit Chance", Min = 0, Max = 100, Default = 100, Suffix = "%", Flag = "SAHKHitChance" })
