@@ -808,8 +808,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- declared up front so the loops close over these locals instead of globals.
     local kaToggle, kaTargetDD, kaSlotDD, orbitalToggle
     local AimlockTargetPlayer = nil
-    local meleeSwingLength = nil   -- length of our own melee swing animation
-    local getMeleeCooldown         -- assigned below, once getHeldToolId exists
 
     -- ---------- helpers ----------
     local function waitForChild(parent, name, timeout)
@@ -1154,12 +1152,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     end
 
     local function killAuraLoop()
-        local delayVal
-        if Library.Flags.cb_ka_perfect then
-            delayVal = getMeleeCooldown() or 0.2
-        else
-            delayVal = Library.Flags.cb_ka_speed or 0.2
-        end
+        local delayVal = Library.Flags.cb_ka_speed or 0.2
         if not isAlive() or tick() - lastKillAuraHit < delayVal then return end
         local root = getRootPart()
         if not root then return end
@@ -2344,25 +2337,6 @@ local function TSG_InitCombat(Window, Library, Icons)
         return false
     end
 
-    -- ---------- Cooldown-Perfect Melee ----------
-    -- The delay between kill-aura remote fires, taken from the weapon instead of
-    -- a manual number. Prefers the item's own cooldown field when the game
-    -- exposes one, then the length of the swing animation the game plays when a
-    -- hit is accepted, then the Speed slider as a last resort.
-    getMeleeCooldown = function()
-        local id = getHeldToolId()
-        local items = TSG.Items
-        if id and items and items.getItemData then
-            local ok, data = pcall(items.getItemData, id)
-            if ok and data then
-                local cd = data.Cooldown or data.SwingTime
-                if type(cd) == "number" and cd > 0 then return math.clamp(cd, 0.05, 2) end
-            end
-        end
-        if meleeSwingLength then return math.clamp(meleeSwingLength, 0.1, 2) end
-        return Library.Flags.cb_ka_speed or 0.2
-    end
-
     -- Throttled water sample for the WallBang guard, refreshed off the hook's
     -- stack so the intercept never triggers another engine call.
     local waterSample, waterNext = false, 0
@@ -2433,6 +2407,45 @@ local function TSG_InitCombat(Window, Library, Icons)
         end
     end
 
+    -- ---------- AIM ASSIST (Auto Swing) ----------
+    -- Smoothly pans the camera onto the current target instead of silently
+    -- redirecting the shot. Reuses Silent Aim's target picker (FOV / range /
+    -- priority) and its ping-compensated prediction, so it leads moving players
+    -- the same way. It only ever rotates the camera while a target is in view,
+    -- and the lerp still lets the mouse fight it, so it reads like a soft snap.
+    local aaTarget, aaNextPick = nil, 0
+    local function aimAssistStep(dt)
+        if not isAlive() then return end
+        local camera = workspace.CurrentCamera
+        if not camera then return end
+        local now = tick()
+        if now >= aaNextPick then
+            aaNextPick = now + 0.15
+            aaTarget = SilentAim.findTarget()
+        end
+        local part = aaTarget
+        if not part or not part.Parent then return end
+        local aimPos = SilentAim.predict(part)
+        if not aimPos then return end
+        local speed = Library.Flags.cb_as_aaspeed or 8
+        local alpha = 1 - math.exp(-math.max(0.01, speed) * (dt or 0))
+        camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPos), alpha)
+    end
+
+    local aimAssistConnected = false
+    local function aimAssistSync()
+        local should = Library.Flags.cb_as_aimassist == true
+        if should == aimAssistConnected then return end
+        aimAssistConnected = should
+        disconnect("AimAssist")
+        if should then
+            track("AimAssist", RunService.RenderStepped:Connect(aimAssistStep))
+        else
+            aaTarget = nil
+            aaNextPick = 0
+        end
+    end
+
     -- ================= UI =================
     local CombatSub = CombatTab:AddSubtab("KILL AURA")
 
@@ -2468,7 +2481,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     kaG:AddSlider({ Name = "Range", Min = 5, Max = 30, Default = 15, Suffix = "m", Flag = "cb_ka_range" })
     kaG:AddSlider({ Name = "Angle", Min = 15, Max = 360, Default = 90, Suffix = "°", Flag = "cb_ka_angle" })
     kaG:AddSlider({ Name = "Speed", Min = 0.1, Max = 2, Default = 0.2, Decimals = 1, Flag = "cb_ka_speed" })
-    kaG:AddCheckbox({ Name = "Cooldown Perfect Melee", Flag = "cb_ka_perfect", Notify = false })
 
     -- ORBITAL RAGE ----------------------------------------------
     local orbG = CombatSub:AddGroup("ORBITAL RAGE", Icons.ghost, "Right", 190)
@@ -2746,6 +2758,14 @@ local function TSG_InitCombat(Window, Library, Icons)
     })
     asG:AddDropdown({ Name = "Slot", Multi = true, Items = { "Normal", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { Normal = true }, Flag = "cb_as_slot" })
     asG:AddSlider({ Name = "Speed", Min = 0.5, Max = 10, Default = 10, Decimals = 1, Flag = "cb_as_speed" })
+    asG:AddCheckbox({
+        Name = "Aim Assist", Flag = "cb_as_aimassist", Notify = false,
+        Callback = function(v)
+            aimAssistSync()
+            if v then Window:Notify("Enabled", "Aim Assist") end
+        end,
+    })
+    asG:AddSlider({ Name = "Aim Assist Speed", Min = 1, Max = 20, Default = 8, Decimals = 1, Flag = "cb_as_aaspeed" })
     -- SMART DETECTION (its own menu, under AUTO SWING) ----------
     local sdG = CombatSub:AddGroup("SMART DETECTION", Icons.feather, "Left", 190)
     smartSwingToggle = sdG:AddCheckbox({
@@ -3119,24 +3139,6 @@ local function TSG_InitCombat(Window, Library, Icons)
         end
         return soonest
     end
-
-    -- Feed Cooldown-Perfect Melee the length of our own swing animations. The
-    -- Animator is recreated with the character, so re-arm on every respawn.
-    local function bindMeleeSwingCapture(character)
-        local hum = character and character:WaitForChild("Humanoid", 10)
-        local animator = hum and hum:WaitForChild("Animator", 10)
-        if not animator then return end
-        disconnect("MeleeSwingPlayed")
-        track("MeleeSwingPlayed", animator.AnimationPlayed:Connect(function(trackObj)
-            if isSwingAnimation(trackObj) and trackObj.Length and trackObj.Length > 0 then
-                meleeSwingLength = trackObj.Length
-            end
-        end))
-    end
-    track("MeleeSwingChar", LocalPlayer.CharacterAdded:Connect(function(character)
-        task.spawn(bindMeleeSwingCapture, character)
-    end))
-    if LocalPlayer.Character then task.spawn(bindMeleeSwingCapture, LocalPlayer.Character) end
 
     local function updateAutoParry()
         if not Library.Flags.cb_sh_autoparry then return end
