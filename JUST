@@ -7555,70 +7555,69 @@ local function TSG_InitMovement(Window, Library, Icons)
     end)
 
     -- ---------- boat fly state ----------
-    -- Boats spawn anchored at the docks and only get unanchored by the server
-    -- when driven, so a plain velocity assignment is swallowed and the boat never
-    -- leaves the water. Boat Fly therefore temporarily unanchors the hull, grabs
-    -- network ownership where the executor allows it, and drives the model root
-    -- with a huge-force BodyVelocity / BodyGyro (the same trick the character fly
-    -- window uses). Everything is put back when the toggle turns off.
-    local boatAnchors = {}      -- BasePart -> its original Anchored value
-    local boatVel, boatGyro     -- the movers we attach to the model root
-    local currentBoatRef = nil  -- the boat we are currently flying
+    -- Game boats are rigid welded models that float via their own movers, so a
+    -- pure velocity push (AssemblyLinearVelocity / BodyVelocity) gets swallowed
+    -- and the hull never leaves the water. Boat Fly instead takes the boat over:
+    -- it temporarily unanchors every part, grabs network ownership, mutes the
+    -- seat's own throttle, then drives the whole model POSITIONALLY with PivotTo
+    -- every frame -- hovering in place when no key is held. Because it sets the
+    -- CFrame directly, no buoyancy force or leftover mover can out-muscle it.
+    -- Everything is restored when the toggle turns off or you leave the seat.
+    local boatAnchors = {}          -- BasePart -> original Anchored value
+    local currentBoatRef = nil      -- the boat we are flying
+    local boatTargetPivot = nil     -- our authoritative world CFrame for the boat
+    local boatSeatRef, boatSeatMaxSpeed, boatSeatDisabled = nil, nil, nil
 
     local function boatRootOf(boat, seat)
-        return boat.PrimaryPart or boat:FindFirstChildWhichIsA("BasePart") or seat
-    end
-
-    local function teardownBoatMovers()
-        if boatVel then pcall(function() boatVel:Destroy() end); boatVel = nil end
-        if boatGyro then pcall(function() boatGyro:Destroy() end); boatGyro = nil end
+        return boat.PrimaryPart or seat or boat:FindFirstChildWhichIsA("BasePart")
     end
 
     local function restoreBoat()
-        teardownBoatMovers()
         for part, wasAnchored in pairs(boatAnchors) do
             if part and part.Parent then pcall(function() part.Anchored = wasAnchored end) end
         end
         table.clear(boatAnchors)
+        if boatSeatRef and boatSeatRef.Parent then
+            pcall(function()
+                if boatSeatMaxSpeed ~= nil then boatSeatRef.MaxSpeed = boatSeatMaxSpeed end
+                if boatSeatDisabled ~= nil then boatSeatRef.Disabled = boatSeatDisabled end
+            end)
+        end
+        boatSeatRef, boatSeatMaxSpeed, boatSeatDisabled = nil, nil, nil
         currentBoatRef = nil
+        boatTargetPivot = nil
     end
 
-    -- Unanchor the hull (cached) and try to take ownership so our physics wins.
-    local function claimBoat(boat, root)
+    -- Unanchor the hull (cached), try to take ownership and mute the seat.
+    local function claimBoat(boat, seat, root)
         for _, part in ipairs(boat:GetDescendants()) do
             if part:IsA("BasePart") then
                 if boatAnchors[part] == nil then boatAnchors[part] = part.Anchored end
                 if part.Anchored then pcall(function() part.Anchored = false end) end
             end
         end
-        -- Server-only API: wrapped so the client simply skips it when refused.
+        -- Server-only API: wrapped so the client just skips it when refused.
         pcall(function() root:SetNetworkOwner(LocalPlayer) end)
-    end
-
-    local function ensureBoatMovers(root)
-        if not boatVel or not boatVel.Parent then
-            local bv = Instance.new("BodyVelocity")
-            bv.Name = "BoatFlyVelocity"; bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-            bv.Velocity = Vector3.zero; bv.Parent = root; boatVel = bv
-        end
-        if not boatGyro or not boatGyro.Parent then
-            local bg = Instance.new("BodyGyro")
-            bg.Name = "BoatFlyGyro"; bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-            bg.P = 15000; bg.D = 600; bg.CFrame = root.CFrame; bg.Parent = root; boatGyro = bg
+        -- Mute the seat so its own drive doesn't fight our movement.
+        if seat and seat:IsA("VehicleSeat") then
+            boatSeatRef = seat
+            boatSeatMaxSpeed = seat.MaxSpeed
+            boatSeatDisabled = seat.Disabled
+            pcall(function() seat.MaxSpeed = 0; seat.Disabled = true end)
         end
     end
 
     -- BOAT FLY: lift the boat the player is seated in out of the water and fly it.
-    -- WASD / camera-relative steering plus the on-screen HUD's Up / Down
-    -- hold-buttons (TSG_BoatFly), Space / Shift for straight vertical.
+    -- WASD / camera-relative move, Space / Shift and the HUD's Up / Down buttons
+    -- for straight vertical.
     onChange("mv_boatfly", function(v)
         disconnect("BoatFly")
         if not v then
             restoreBoat()
             return
         end
-        track("BoatFly", LoopConnect(function()
-            if not isAlive() then return end
+        track("BoatFly", LoopConnect(function(dt)
+            dt = dt or 0
             local humanoid = getHumanoid()
             local boat, seat = getCurrentBoat()
             if not boat or not humanoid then
@@ -7629,11 +7628,12 @@ local function TSG_InitMovement(Window, Library, Icons)
             if currentBoatRef ~= boat then
                 restoreBoat()
                 currentBoatRef = boat
+                boatTargetPivot = boat:GetPivot()
             end
-            local boatRoot = boatRootOf(boat, seat)
-            if not boatRoot then return end
-            if boatAnchors[boatRoot] == nil then claimBoat(boat, boatRoot) end
-            ensureBoatMovers(boatRoot)
+            local root = boatRootOf(boat, seat)
+            if not root then return end
+            if boatAnchors[root] == nil then claimBoat(boat, seat, root) end
+            if not boatTargetPivot then boatTargetPivot = boat:GetPivot() end
 
             local flySpeed = 80
             local cam = workspace.CurrentCamera
@@ -7646,13 +7646,17 @@ local function TSG_InitMovement(Window, Library, Icons)
             if flyKeys.LeftControl or flyKeys.LeftShift or TSG_BoatFly.down then direction -= Vector3.yAxis end
             if direction.Magnitude == 0 and humanoid.MoveDirection.Magnitude > 0 then direction += humanoid.MoveDirection end
 
-            if boatVel then
-                boatVel.Velocity = (direction.Magnitude > 0) and (direction.Unit * flySpeed) or Vector3.zero
+            if direction.Magnitude > 0 then
+                boatTargetPivot = boatTargetPivot + direction.Unit * flySpeed * dt
             end
-            if boatGyro then
-                -- Hold the boat level while it flies (no pitching / rolling).
-                boatGyro.CFrame = CFrame.new(boatRoot.Position) * (cam.CFrame - cam.CFrame.Position)
+            -- Yaw the boat toward where the camera looks, keeping the hull level.
+            local look = cam.CFrame.LookVector
+            local flat = Vector3.new(look.X, 0, look.Z)
+            if flat.Magnitude > 0.001 then
+                local pos = boatTargetPivot.Position
+                boatTargetPivot = CFrame.new(pos, pos + flat.Unit)
             end
+            boat:PivotTo(boatTargetPivot)
         end))
     end)
 
