@@ -2494,11 +2494,14 @@ local function TSG_InitCombat(Window, Library, Icons)
     ReachCfg.ignore = reachG:AddDropdown({ Name = "Ignore List", Multi = true, Items = {}, Flag = "cb_reach_ignore" })
 
     -- Reach logic: baked onto the held tool's Activated signal, always live, and
-    -- gated on the Reach flag at swing time (so it follows the toggle instantly).
+    -- gated on the Reach / Smart Ping Reach flags at swing time (so it follows
+    -- the toggles instantly).
     local function connectReachTool(tool)
         disconnect("ReachToolConn")
         track("ReachToolConn", tool.Activated:Connect(function()
-            if not Library.Flags.cb_reach then return end
+            -- Fires when either toggle is on: plain Reach, or Smart Ping Reach on
+            -- its own (dynamic reach without the base Reach toggle).
+            if not (Library.Flags.cb_reach or Library.Flags.cb_reach_smart) then return end
             local range = Library.Flags.cb_reach_range or 15
             local maxAngle = Library.Flags.cb_reach_angle or 35
             local coneThreshold = math.cos(math.rad(maxAngle / 2))
