@@ -3138,11 +3138,11 @@ local function TSG_InitCombat(Window, Library, Icons)
         local maxDist = getParryDistance()
 
         -- Auto Shield only raises the guard when an enemy is genuinely about to
-        -- strike: the block is timed off their swing animation and goes up inside
-        -- the Timing Window, so the shield lands on the hit instead of during the
+        -- strike. The timing window is a built-in constant (seconds before the
+        -- estimated impact), so the shield lands on the hit instead of during the
         -- windup.
         local remaining = getMostImminentSwing(root.Position, maxDist)
-        local window = Library.Flags.sl_sh_timingwin or 0.15
+        local window = 0.5
         if remaining and remaining <= window then
             Parry.untilAt = now + hold
         end
@@ -3275,7 +3275,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     shG:AddSlider({ Name = "Block Hold", Min = 0.1, Max = 1.5, Default = 0.35, Decimals = 2, Flag = "sl_sh_parryhold" })
     shG:AddCheckbox({ Name = "Parry Punish", Flag = "cb_sh_punish", Notify = false })
     shG:AddCheckbox({ Name = "Shield on Damage", Flag = "cb_sh_ondamage", Notify = false })
-    shG:AddSlider({ Name = "Timing Window", Min = 0.05, Max = 0.5, Default = 0.15, Decimals = 2, Flag = "sl_sh_timingwin" })
 
     local shCfgG = ShieldSub:AddGroup("SHIELD CONFIG", Icons.save, "Right", 330)
     shCfgG:AddCheckbox({
