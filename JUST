@@ -808,6 +808,8 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- declared up front so the loops close over these locals instead of globals.
     local kaToggle, kaTargetDD, kaSlotDD, orbitalToggle
     local AimlockTargetPlayer = nil
+    local meleeSwingLength = nil   -- length of our own melee swing animation
+    local getMeleeCooldown         -- assigned below, once getHeldToolId exists
 
     -- ---------- helpers ----------
     local function waitForChild(parent, name, timeout)
@@ -1152,7 +1154,12 @@ local function TSG_InitCombat(Window, Library, Icons)
     end
 
     local function killAuraLoop()
-        local delayVal = Library.Flags.cb_ka_speed or 0.2
+        local delayVal
+        if Library.Flags.cb_ka_perfect then
+            delayVal = getMeleeCooldown() or 0.2
+        else
+            delayVal = Library.Flags.cb_ka_speed or 0.2
+        end
         if not isAlive() or tick() - lastKillAuraHit < delayVal then return end
         local root = getRootPart()
         if not root then return end
@@ -1896,9 +1903,27 @@ local function TSG_InitCombat(Window, Library, Icons)
             or character:FindFirstChild("HumanoidRootPart")
     end
 
+    -- Ping Compensation: aim where the target will actually be by the time the
+    -- shot reaches the server. GetNetworkPing() is roughly one network hop, so
+    -- extrapolating the part's velocity over that (plus the Extra Lead slider,
+    -- which covers the rest of the round trip) lines the shot up with the
+    -- target's real server position instead of the one you see.
+    function SilentAim.pingLead()
+        local lead = flagVal("SAHKExtraLead") or 0
+        local ok, ping = pcall(function() return LocalPlayer:GetNetworkPing() end)
+        if ok and type(ping) == "number" and ping > 0 then lead += ping end
+        -- Clamp so a lag spike cannot throw the aim metres off target.
+        return math.clamp(lead, 0, 0.5)
+    end
+
     function SilentAim.predict(part)
         if not part or not part.Parent then return part and part.Position or nil end
-        return part.Position
+        if not flagVal("SAHKPingComp") then return part.Position end
+        local lead = SilentAim.pingLead()
+        if lead <= 0 then return part.Position end
+        local velocity = part.AssemblyLinearVelocity
+        if not velocity or velocity.Magnitude < 0.01 then return part.Position end
+        return part.Position + velocity * lead
     end
 
     function SilentAim.findTarget()
@@ -2319,6 +2344,25 @@ local function TSG_InitCombat(Window, Library, Icons)
         return false
     end
 
+    -- ---------- Cooldown-Perfect Melee ----------
+    -- The delay between kill-aura remote fires, taken from the weapon instead of
+    -- a manual number. Prefers the item's own cooldown field when the game
+    -- exposes one, then the length of the swing animation the game plays when a
+    -- hit is accepted, then the Speed slider as a last resort.
+    getMeleeCooldown = function()
+        local id = getHeldToolId()
+        local items = TSG.Items
+        if id and items and items.getItemData then
+            local ok, data = pcall(items.getItemData, id)
+            if ok and data then
+                local cd = data.Cooldown or data.SwingTime
+                if type(cd) == "number" and cd > 0 then return math.clamp(cd, 0.05, 2) end
+            end
+        end
+        if meleeSwingLength then return math.clamp(meleeSwingLength, 0.1, 2) end
+        return Library.Flags.cb_ka_speed or 0.2
+    end
+
     -- Throttled water sample for the WallBang guard, refreshed off the hook's
     -- stack so the intercept never triggers another engine call.
     local waterSample, waterNext = false, 0
@@ -2424,6 +2468,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     kaG:AddSlider({ Name = "Range", Min = 5, Max = 30, Default = 15, Suffix = "m", Flag = "cb_ka_range" })
     kaG:AddSlider({ Name = "Angle", Min = 15, Max = 360, Default = 90, Suffix = "°", Flag = "cb_ka_angle" })
     kaG:AddSlider({ Name = "Speed", Min = 0.1, Max = 2, Default = 0.2, Decimals = 1, Flag = "cb_ka_speed" })
+    kaG:AddCheckbox({ Name = "Cooldown Perfect Melee", Flag = "cb_ka_perfect", Notify = false })
 
     -- ORBITAL RAGE ----------------------------------------------
     local orbG = CombatSub:AddGroup("ORBITAL RAGE", Icons.ghost, "Right", 190)
@@ -3046,6 +3091,53 @@ local function TSG_InitCombat(Window, Library, Icons)
         return false
     end
 
+    -- Time left before the soonest enemy strike lands, estimated from the
+    -- attacker's swing animation playback. Returns nil when nobody in range is
+    -- mid-swing. Impact is assumed at half the animation (windup, then strike),
+    -- so the block lands on the hit rather than after the recovery.
+    local SWING_IMPACT_FRACTION = 0.5
+    local function getMostImminentSwing(myPos, maxDist)
+        local soonest = nil
+        for _, player in ipairs(PlayerList) do
+            if player ~= LocalPlayer and player.Character and not isTeammate(player) then
+                local character = player.Character
+                local root = character:FindFirstChild("HumanoidRootPart")
+                local hum = character:FindFirstChildOfClass("Humanoid")
+                if root and hum and hum.Health > 0 and (root.Position - myPos).Magnitude <= maxDist then
+                    local animator = hum:FindFirstChildOfClass("Animator")
+                    if animator then
+                        for _, trackObj in ipairs(animator:GetPlayingAnimationTracks()) do
+                            if trackObj.Speed > 0 and isSwingAnimation(trackObj) and trackObj.Length > 0 then
+                                local impactAt = trackObj.Length * SWING_IMPACT_FRACTION
+                                local remaining = math.max(0, impactAt - trackObj.TimePosition) / trackObj.Speed
+                                if not soonest or remaining < soonest then soonest = remaining end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        return soonest
+    end
+
+    -- Feed Cooldown-Perfect Melee the length of our own swing animations. The
+    -- Animator is recreated with the character, so re-arm on every respawn.
+    local function bindMeleeSwingCapture(character)
+        local hum = character and character:WaitForChild("Humanoid", 10)
+        local animator = hum and hum:WaitForChild("Animator", 10)
+        if not animator then return end
+        disconnect("MeleeSwingPlayed")
+        track("MeleeSwingPlayed", animator.AnimationPlayed:Connect(function(trackObj)
+            if isSwingAnimation(trackObj) and trackObj.Length and trackObj.Length > 0 then
+                meleeSwingLength = trackObj.Length
+            end
+        end))
+    end
+    track("MeleeSwingChar", LocalPlayer.CharacterAdded:Connect(function(character)
+        task.spawn(bindMeleeSwingCapture, character)
+    end))
+    if LocalPlayer.Character then task.spawn(bindMeleeSwingCapture, LocalPlayer.Character) end
+
     local function updateAutoParry()
         if not Library.Flags.cb_sh_autoparry then return end
         if not isAlive() then parryDrop(); return end
@@ -3084,28 +3176,40 @@ local function TSG_InitCombat(Window, Library, Icons)
         end
         Parry.lastHealth = nil
 
-        local threat = false
         local maxDist = getParryDistance()
-        for _, player in ipairs(PlayerList) do
-            if player ~= LocalPlayer and player.Character and not isTeammate(player) then
-                if isEnemySwinging(player.Character, root.Position, maxDist) then
-                    threat = true
-                    break
+
+        -- Auto Block Timing: raise the shield in the last moments before the
+        -- enemy's swing actually lands (timed off their animation), instead of
+        -- the fixed Block Lead.
+        if Library.Flags.cb_sh_blocktiming then
+            local remaining = getMostImminentSwing(root.Position, maxDist)
+            local window = Library.Flags.sl_sh_timingwin or 0.15
+            if remaining and remaining <= window then
+                Parry.untilAt = now + hold
+            end
+        else
+            local threat = false
+            for _, player in ipairs(PlayerList) do
+                if player ~= LocalPlayer and player.Character and not isTeammate(player) then
+                    if isEnemySwinging(player.Character, root.Position, maxDist) then
+                        threat = true
+                        break
+                    end
                 end
             end
-        end
 
-        -- Block Lead: hold off raising the shield for this long after the swing
-        -- is first seen, so the block lands on the strike rather than the windup.
-        if threat then
-            if Parry.swingStart == 0 then Parry.swingStart = now end
-        else
-            Parry.swingStart = 0
-        end
+            -- Block Lead: hold off raising the shield for this long after the swing
+            -- is first seen, so the block lands on the strike rather than the windup.
+            if threat then
+                if Parry.swingStart == 0 then Parry.swingStart = now end
+            else
+                Parry.swingStart = 0
+            end
 
-        local lead = Library.Flags.sl_sh_parrylead or 0
-        if threat and now >= Parry.swingStart + lead then
-            Parry.untilAt = now + hold
+            local lead = Library.Flags.sl_sh_parrylead or 0
+            if threat and now >= Parry.swingStart + lead then
+                Parry.untilAt = now + hold
+            end
         end
 
         if now < Parry.untilAt then
@@ -3239,6 +3343,8 @@ local function TSG_InitCombat(Window, Library, Icons)
     shG:AddSlider({ Name = "Block Hold", Min = 0.1, Max = 1.5, Default = 0.35, Decimals = 2, Flag = "sl_sh_parryhold" })
     shG:AddCheckbox({ Name = "Parry Punish", Flag = "cb_sh_punish", Notify = false })
     shG:AddCheckbox({ Name = "Shield on Damage", Flag = "cb_sh_ondamage", Notify = false })
+    shG:AddCheckbox({ Name = "Auto Block Timing", Flag = "cb_sh_blocktiming", Notify = false })
+    shG:AddSlider({ Name = "Timing Window", Min = 0.05, Max = 0.5, Default = 0.15, Decimals = 2, Flag = "sl_sh_timingwin" })
 
     local shCfgG = ShieldSub:AddGroup("SHIELD CONFIG", Icons.save, "Right", 330)
     shCfgG:AddCheckbox({
@@ -3339,6 +3445,8 @@ local function TSG_InitCombat(Window, Library, Icons)
     local saCfgG = saSub:AddGroup("CONFIG", Icons.save, "Right", 330)
     saCfgG:AddCheckbox({ Name = "WallBang", Flag = "SAHKWallBang" })
     saCfgG:AddCheckbox({ Name = "Bullet Teleport", Flag = "SAHKBulletTeleport" })
+    saCfgG:AddCheckbox({ Name = "Ping Compensation", Flag = "SAHKPingComp" })
+    saCfgG:AddSlider({ Name = "Extra Lead", Min = 0, Max = 0.3, Default = 0, Decimals = 2, Suffix = "s", Flag = "SAHKExtraLead" })
     saTargetPlayerDD = saCfgG:AddDropdown({ Name = "Target Player", Items = { "All" }, Flag = "SAHKTargetPlayer" })
     saCfgG:AddDropdown({ Name = "Priority Mode", Items = { "Crosshair", "Distance", "Health" }, Default = "Crosshair", Flag = "SAHKPriorityMode" })
     saCfgG:AddSlider({ Name = "Hit Chance", Min = 0, Max = 100, Default = 100, Suffix = "%", Flag = "SAHKHitChance" })
