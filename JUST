@@ -87,20 +87,30 @@ local mnSettings  = MainTab:AddSubtab("Settings")
 -- the live player count.
 mnSettings:AddHeader({ Height = 124, Lifeline = true })
 
--- ---------- SETTINGS: FPS / ping / session (left column) ----------
--- One organised instrument strip holds all three live read-outs side by side with
--- hairline dividers: the fps counter, the round-trip ping and how long the script
--- has been running this session.
+-- ---------- SETTINGS: FPS / ping (left column) ----------
+-- One organised instrument strip holds the two live network read-outs side by
+-- side with a hairline divider: the fps counter and the round-trip ping.
 local stg1 = mnSettings:AddGroup(nil, nil, "Left", 0)
 local statStrip = stg1:AddStatStrip({
     Height = 88,
     Items = {
         { Name = "FPS",     Icon = Icons.feather,    Default = "0",        ValueSize = 26 },
         { Name = "Ping",    Icon = Icons.mouse,      Default = "0", Suffix = " ms", ValueSize = 26 },
-        { Name = "Session", Icon = Icons.save,       Default = "00:00:00", ValueSize = 22 },
     },
 })
-local fpsStat, pingStat, sessionStat = statStrip[1], statStrip[2], statStrip[3]
+local fpsStat, pingStat = statStrip[1], statStrip[2]
+
+-- ---------- SETTINGS: session uptime (its own panel, under the fps/ping card) ----------
+-- How long the script has been running this session, split into its own menu so
+-- it reads as a distinct read-out instead of a third segment on the strip above.
+local stg1b = mnSettings:AddGroup(nil, nil, "Left", 0)
+local sessionStrip = stg1b:AddStatStrip({
+    Height = 76,
+    Items = {
+        { Name = "Session", Icon = Icons.save, Default = "00:00:00", ValueSize = 24 },
+    },
+})
+local sessionStat = sessionStrip[1]
 
 -- ---------- SETTINGS: Speed / Swim (right column) ----------
 -- Name-less panel: the Speed and Swim toggles are round crown buttons that rest
