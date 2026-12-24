@@ -85,15 +85,22 @@ local mnSettings  = MainTab:AddSubtab("Settings")
 -- ---------- SETTINGS: identity header (name-less, spans both columns) ----------
 -- The ECG lifeline now lives inside the header, between the identity block and
 -- the live player count.
-mnSettings:AddHeader({ Height = 96, Lifeline = true })
+mnSettings:AddHeader({ Height = 124, Lifeline = true })
 
 -- ---------- SETTINGS: FPS / ping / session (left column) ----------
--- One name-less panel holds all three live read-outs: the fps counter, the
--- round-trip ping and how long the script has been running this session.
+-- One organised instrument strip holds all three live read-outs side by side with
+-- hairline dividers: the fps counter, the round-trip ping and how long the script
+-- has been running this session.
 local stg1 = mnSettings:AddGroup(nil, nil, "Left", 0)
-local fpsStat  = stg1:AddStat({ Name = "FPS",  Default = "0", Height = 54, ValueSize = 24 })
-local pingStat = stg1:AddStat({ Name = "PING", Default = "0", Suffix = " ms", Height = 54, ValueSize = 24 })
-local sessionStat = stg1:AddStat({ Name = "Session", Default = "00:00:00", ValueSize = 30 })
+local statStrip = stg1:AddStatStrip({
+    Height = 88,
+    Items = {
+        { Name = "FPS",     Icon = Icons.feather,    Default = "0",        ValueSize = 26 },
+        { Name = "Ping",    Icon = Icons.mouse,      Default = "0", Suffix = " ms", ValueSize = 26 },
+        { Name = "Session", Icon = Icons.save,       Default = "00:00:00", ValueSize = 22 },
+    },
+})
+local fpsStat, pingStat, sessionStat = statStrip[1], statStrip[2], statStrip[3]
 
 -- ---------- SETTINGS: Speed / Swim (right column) ----------
 -- Name-less panel: the Speed and Swim toggles are round crown buttons that rest
@@ -103,9 +110,9 @@ local stg2 = mnSettings:AddGroup(nil, nil, "Right", 273)
 stg2:AddVerticalSliders({
     Height = 150, Gap = 44,
     List = {
-        { Name = "Speed", Width = 110, Min = 16, Max = 40, Default = 24, Decimals = 1, Flag = "mv_speed_value", Bubble = true,
+        { Name = "Speed", Width = 110, Min = 16, Max = 100, Default = 24, Decimals = 1, Flag = "mv_speed_value", Bubble = true,
           Toggle = { Name = "Speed", Flag = "mv_speed" } },
-        { Name = "Swim",  Width = 110, Min = 16, Max = 40, Default = 30, Decimals = 1, Flag = "mv_swim_value", Bubble = true,
+        { Name = "Swim",  Width = 110, Min = 16, Max = 100, Default = 30, Decimals = 1, Flag = "mv_swim_value", Bubble = true,
           Toggle = { Name = "Swim",  Flag = "mv_swim" } },
     },
 })
@@ -215,7 +222,7 @@ ms1:AddCheckbox({ Name = "Speed", Flag = "mv_speed" })
 ms1:AddCheckbox({ Name = "Slot Boost", Flag = "mv_speed_slotboost" })
 ms1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
     Default = { ["1"] = true }, Multi = true, Flag = "mv_speed_slot" })
-ms1:AddSlider({ Name = "Speed Value", Min = 16, Max = 40, Default = 24, Decimals = 1, Flag = "mv_speed_value" })
+ms1:AddSlider({ Name = "Speed Value", Min = 16, Max = 100, Default = 24, Decimals = 1, Flag = "mv_speed_value" })
 
 -- ---------- SWIM ----------
 local mw1 = MMove:AddGroup("Swim", Icons.mouse, "Right", 150)
@@ -223,7 +230,7 @@ mw1:AddCheckbox({ Name = "Swim", Flag = "mv_swim" })
 mw1:AddCheckbox({ Name = "Slot Boost", Flag = "mv_swim_slotboost" })
 mw1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
     Default = { ["1"] = true }, Multi = true, Flag = "mv_swim_slot" })
-mw1:AddSlider({ Name = "Swim Speed Value", Min = 16, Max = 40, Default = 30, Decimals = 1, Flag = "mv_swim_value" })
+mw1:AddSlider({ Name = "Swim Speed Value", Min = 16, Max = 100, Default = 30, Decimals = 1, Flag = "mv_swim_value" })
 
 -- ---------- SINK ----------
 local mk1 = MMove:AddGroup("Sink", Icons.dagger, "Left", 120)
