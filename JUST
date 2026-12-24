@@ -340,6 +340,8 @@ local pi1 = PGen:AddGroup("Immunity", Icons.ghost, "Left", 185)
 pi1:AddCheckbox({ Name = "No Boss Damage", Flag = "pl_imm_boss" })
 pi1:AddCheckbox({ Name = "No Fall Damage", Flag = "pl_imm_fall" })
 pi1:AddCheckbox({ Name = "No Bear Trap DMG", Flag = "pl_imm_bear" })
+pi1:AddCheckbox({ Name = "No Poison Effect", Flag = "pl_imm_poison" })
+pi1:AddCheckbox({ Name = "No Fire Arrow Effect", Flag = "pl_imm_firearrow" })
 pi1:AddCheckbox({ Name = "Anti Fire / Lava", Flag = "pl_imm_lava" })
 pi1:AddCheckbox({ Name = "Auto Air Bubbles", Flag = "pl_imm_bubbles" })
 pi1:AddCheckbox({ Name = "Anti Fling", Flag = "mn_fling_anti" })
@@ -5491,6 +5493,49 @@ local function TSG_InitPlayers(Window, Library, Icons)
             end)
         end
     end
+
+    -- ---------- auto antidote (poison / fire arrow projectiles) ----------
+    -- Scans for incoming projectiles within 50 studs of the player. A poison
+    -- projectile makes us eat a Poison Antidote (item 442); a fire arrow makes us
+    -- eat a Fire Antidote (item 443).
+    local function watchAntidote(connName, flagName, keys, foodId)
+        disconnect(connName)
+        if not flag(flagName) then return end
+        local lastScan, lastEat = 0, 0
+        track(connName, LoopConnect(function()
+            local now = os.clock()
+            if now - lastScan < 0.1 then return end
+            lastScan = now
+            if tick() - lastEat < 1 then return end
+            local root = getRootPart()
+            if not root then return end
+            local char = getCharacter()
+            local origin = root.Position
+            local hit = false
+            for _, obj in ipairs(workspace:GetChildren()) do
+                local parts = (obj:IsA("Model") or obj:IsA("Folder")) and obj:GetChildren() or { obj }
+                for _, p in ipairs(parts) do
+                    if p:IsA("BasePart") and not (char and p:IsDescendantOf(char)) and not Players:GetPlayerFromCharacter(p.Parent) then
+                        local ln = string.lower(p.Name)
+                        for _, k in ipairs(keys) do
+                            if string.find(ln, k, 1, true) and (p.Position - origin).Magnitude <= 50 then
+                                hit = true
+                                break
+                            end
+                        end
+                    end
+                    if hit then break end
+                end
+                if hit then break end
+            end
+            if hit then
+                lastEat = tick()
+                pcall(function()
+                    resolvePath(ReplicatedStorage, "remoteInterface", "interactions", "eat"):FireServer(foodId)
+                end)
+            end
+        end))
+    end
     local autoHealSaved = nil
     local function updateHealSlotState()
         if not flag("pl_heal_slotsys") then return end
@@ -5928,6 +5973,8 @@ local function TSG_InitPlayers(Window, Library, Icons)
 
     onChange("pl_imm_boss", syncBossHook)
     onChange("pl_imm_bear", syncBearHook)
+    onChange("pl_imm_poison", function() watchAntidote("NoPoisonEffect", "pl_imm_poison", { "poison", "venom", "toxic" }, 442) end)
+    onChange("pl_imm_firearrow", function() watchAntidote("NoFireArrowEffect", "pl_imm_firearrow", { "fire", "flame", "blaze", "burn" }, 443) end)
 
     onChange("pl_imm_bubbles", function(v)
         disconnect("AutoAirBubbles")
