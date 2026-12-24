@@ -83,9 +83,9 @@ local mnSettings  = MainTab:AddSubtab("Settings")
 -- the Main tab; it is now built on the Players tab, right beside "Player".
 
 -- ---------- SETTINGS: identity header (name-less, spans both columns) ----------
--- The ECG lifeline now lives inside the header, between the identity block and
--- the live player count.
-mnSettings:AddHeader({ Height = 124, Lifeline = true })
+-- A live FPS/ping history graph now lives inside the header, between the identity
+-- block and the live player count.
+mnSettings:AddHeader({ Height = 124, StatGraph = true })
 
 -- ---------- SETTINGS: FPS / ping (left column) ----------
 -- One organised instrument strip holds the two live network read-outs side by
@@ -94,8 +94,8 @@ local stg1 = mnSettings:AddGroup(nil, nil, "Left", 0)
 local statStrip = stg1:AddStatStrip({
     Height = 88,
     Items = {
-        { Name = "FPS",     Icon = Icons.feather,    Default = "0",        ValueSize = 26 },
-        { Name = "Ping",    Icon = Icons.mouse,      Default = "0", Suffix = " ms", ValueSize = 26 },
+        { Name = "FPS",     Default = "0",        ValueSize = 26 },
+        { Name = "Ping",    Default = "0", Suffix = " ms", ValueSize = 26 },
     },
 })
 local fpsStat, pingStat = statStrip[1], statStrip[2]
@@ -107,7 +107,7 @@ local stg1b = mnSettings:AddGroup(nil, nil, "Left", 0)
 local sessionStrip = stg1b:AddStatStrip({
     Height = 76,
     Items = {
-        { Name = "Session", Icon = Icons.save, Default = "00:00:00", ValueSize = 24 },
+        { Name = "Session", Default = "00:00:00", ValueSize = 24 },
     },
 })
 local sessionStat = sessionStrip[1]
