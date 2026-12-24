@@ -8200,9 +8200,11 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
             if isDraggingWindow then
                 local delta = input.Position - dragStart
-                local target = UDim2.new(frameStartPos.X.Scale, frameStartPos.X.Offset + delta.X,
+                -- Assign the position directly instead of creating a new tween on
+                -- every mouse-move event (that per-event allocation was the main
+                -- source of drag stutter).
+                main.Position = UDim2.new(frameStartPos.X.Scale, frameStartPos.X.Offset + delta.X,
                     frameStartPos.Y.Scale, frameStartPos.Y.Offset + delta.Y)
-                TweenService:Create(main, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Position = target }):Play()
             end
         end
     end)
