@@ -70,87 +70,6 @@ local EspTab = Window:AddTab("ESP", Icons.ghost, 2)
 local TeleportTab = Window:AddTab("Teleport", Icons.dagger, 2)
 local Config = Window:AddTab("Config", Icons.code, 0)
 
--- ==== Global chat (script-to-script over ntfy.sh) ====
--- Everyone running this script can talk here, even across different servers.
--- Messages relay through a public ntfy.sh "topic": pick any secret string for
--- TOPIC below, share it only with people you want in the room, and make sure
--- everyone runs the same value. Nothing else is needed on Roblox's side.
-local chatTab = Window:AddTab("Chat", Icons.feather, 2)
-local chatSub = chatTab:AddSubtab("Global")
-local chatGroup = chatSub:AddGroup("Global Chat", Icons.feather, "Left", 0)
-
-do
-    local Http  = game:GetService("HttpService")
-    local NTFY  = "https://ntfy.sh"
-    local TOPIC = "nl-justgo-chat-4f9a2c7e"   -- <<< change to your own private topic
-    local WHO   = LocalPlayer.DisplayName .. " (@" .. LocalPlayer.Name .. ")"
-
-    local chat
-    -- Remember ids we have already shown so a message (including our own instant
-    -- echo) never renders twice.
-    local seen, seenCount = {}, 0
-    local function remember(id)
-        if seen[id] then return false end
-        seen[id] = true
-        seenCount += 1
-        if seenCount > 400 then seen, seenCount = {}, 0 end
-        return true
-    end
-
-    local hasPost = (syn and syn.request) or (http and http.request) or http_request or request or game.HttpPost
-    if not hasPost then warn("[Neverlose] chat: no HTTP POST available in this executor - you can read but not send.") end
-
-    local function post(text)
-        local req = (syn and syn.request) or (http and http.request) or http_request or request
-        local res
-        if req then
-            local ok, r = pcall(req, {
-                Url = NTFY .. "/" .. TOPIC, Method = "POST", Body = text,
-                Headers = { Title = WHO, ["X-Tags"] = "speech_balloon" },
-            })
-            if ok then res = r end
-        end
-        if not res and game.HttpPost then
-            local ok, r = pcall(game.HttpPost, game, NTFY .. "/" .. TOPIC, WHO .. "\t" .. text)
-            if ok then res = r end
-        end
-        -- Grab the server-assigned id from the publish response and echo locally
-        -- right away, so our own line shows instantly and the poll skips it.
-        local body = type(res) == "table" and res.Body or (type(res) == "string" and res)
-        if body then
-            local ok, msg = pcall(Http.JSONDecode, Http, body)
-            if ok and type(msg) == "table" and msg.id then remember(msg.id) end
-        end
-        if chat then chat:Push(WHO, text, true) end
-    end
-
-    chat = chatGroup:AddChat({ Height = 320, Placeholder = "Message everyone...", OnSend = post })
-
-    -- Poll for new messages every few seconds. `since` advances with each batch so
-    -- we only ever ask for what is new.
-    local since = os.time() - 120
-    task.spawn(function()
-        while true do
-            local ok, body = pcall(game.HttpGet, game, NTFY .. "/" .. TOPIC .. "/json?poll=1&since=" .. since)
-            if ok and body and body ~= "" then
-                for line in string.gmatch(body, "[^\r\n]+") do
-                    local ok2, msg = pcall(Http.JSONDecode, Http, line)
-                    if ok2 and type(msg) == "table" and msg.event == "message" and msg.id and remember(msg.id) then
-                        if msg.time and msg.time > since then since = msg.time end
-                        local name, txt = msg.title, msg.message
-                        if not name and type(txt) == "string" then
-                            local a, b = txt:match("^([^\t]*)\t(.*)$")
-                            if a then name, txt = a, b end
-                        end
-                        if chat and txt ~= nil then chat:Push(name or "anon", txt, name == WHO) end
-                    end
-                end
-            end
-            task.wait(4)
-        end
-    end)
-end
-
 -- Forward-declared backend action registry. Every menu button below dispatches
 -- through this table so the real implementation can live in the backend module
 -- appended at the end of the file (which runs after the whole UI is built).
@@ -380,14 +299,87 @@ pu1:AddCheckbox({ Name = "Unlimited Stamina", Flag = "pl_infstamina" })
 pu1:AddCheckbox({ Name = "Infinite Jump", Flag = "pl_infjump" })
 pu1:AddCheckbox({ Name = "Walk On Water", Flag = "pl_walkwater" })
 pu1:AddCheckbox({ Name = "No Clip", Flag = "pl_noclip" })
+pu1:AddCheckbox({ Name = "Auto Pickup", Flag = "pl_fastpickup" })
 pu1:AddCheckbox({ Name = "Anti-AFK", Flag = "pl_antiafk" })
 pu1:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
 pu1:AddCheckbox({ Name = "Reset Character", Flag = "pl_reset_character" })
 
-local pu2 = PGen:AddGroup("Items & Movement", Icons.axe_battle, "Right", 115)
-pu2:AddCheckbox({ Name = "Auto Pickup", Flag = "pl_fastpickup" })
-pu2:AddCheckbox({ Name = "Vacuum (Far Reach)", Flag = "pl_vacuumpickup" })
-pu2:AddSlider({ Name = "Pickup Range", Min = 5, Max = 600, Default = 20, Decimals = 1, Flag = "pl_pickup_range" })
+-- ---------- GLOBAL CHAT (moved here from its own tab; sits above Auto Jump) ----------
+-- Script-to-script over ntfy.sh: everyone running this script can talk here,
+-- even across different servers. Messages relay through a public ntfy.sh
+-- "topic"; keep TOPIC a secret you share only with people you want in the room.
+local pchat = PGen:AddGroup("Global Chat", Icons.feather, "Right", 0)
+do
+    local Http  = game:GetService("HttpService")
+    local NTFY  = "https://ntfy.sh"
+    local TOPIC = "nl-justgo-chat-4f9a2c7e"   -- <<< change to your own private topic
+    local WHO   = LocalPlayer.DisplayName .. " (@" .. LocalPlayer.Name .. ")"
+
+    local chat
+    -- Remember ids we have already shown so a message (including our own instant
+    -- echo) never renders twice.
+    local seen, seenCount = {}, 0
+    local function remember(id)
+        if seen[id] then return false end
+        seen[id] = true
+        seenCount += 1
+        if seenCount > 400 then seen, seenCount = {}, 0 end
+        return true
+    end
+
+    local hasPost = (syn and syn.request) or (http and http.request) or http_request or request or game.HttpPost
+    if not hasPost then warn("[Neverlose] chat: no HTTP POST available in this executor - you can read but not send.") end
+
+    local function post(text)
+        local req = (syn and syn.request) or (http and http.request) or http_request or request
+        local res
+        if req then
+            local ok, r = pcall(req, {
+                Url = NTFY .. "/" .. TOPIC, Method = "POST", Body = text,
+                Headers = { Title = WHO, ["X-Tags"] = "speech_balloon" },
+            })
+            if ok then res = r end
+        end
+        if not res and game.HttpPost then
+            local ok, r = pcall(game.HttpPost, game, NTFY .. "/" .. TOPIC, WHO .. "\t" .. text)
+            if ok then res = r end
+        end
+        -- Grab the server-assigned id from the publish response and echo locally
+        -- right away, so our own line shows instantly and the poll skips it.
+        local body = type(res) == "table" and res.Body or (type(res) == "string" and res)
+        if body then
+            local ok, msg = pcall(Http.JSONDecode, Http, body)
+            if ok and type(msg) == "table" and msg.id then remember(msg.id) end
+        end
+        if chat then chat:Push(WHO, text, true) end
+    end
+
+    chat = pchat:AddChat({ Height = 220, Placeholder = "Message everyone...", OnSend = post })
+
+    -- Poll for new messages every few seconds. `since` advances with each batch so
+    -- we only ever ask for what is new.
+    local since = os.time() - 120
+    task.spawn(function()
+        while true do
+            local ok, body = pcall(game.HttpGet, game, NTFY .. "/" .. TOPIC .. "/json?poll=1&since=" .. since)
+            if ok and body and body ~= "" then
+                for line in string.gmatch(body, "[^\r\n]+") do
+                    local ok2, msg = pcall(Http.JSONDecode, Http, line)
+                    if ok2 and type(msg) == "table" and msg.event == "message" and msg.id and remember(msg.id) then
+                        if msg.time and msg.time > since then since = msg.time end
+                        local name, txt = msg.title, msg.message
+                        if not name and type(txt) == "string" then
+                            local a, b = txt:match("^([^\t]*)\t(.*)$")
+                            if a then name, txt = a, b end
+                        end
+                        if chat and txt ~= nil then chat:Push(name or "anon", txt, name == WHO) end
+                    end
+                end
+            end
+            task.wait(4)
+        end
+    end)
+end
 
 -- ---------- AUTO JUMP (its own menu) ----------
 local pu3 = PGen:AddGroup("Auto Jump", Icons.mouse, "Right", 185)
@@ -444,10 +436,6 @@ pi1:AddCheckbox({ Name = "No Fire Arrow Effect", Flag = "pl_imm_firearrow" })
 pi1:AddCheckbox({ Name = "Anti Fire / Lava", Flag = "pl_imm_lava" })
 pi1:AddCheckbox({ Name = "Auto Air Bubbles", Flag = "pl_imm_bubbles" })
 pi1:AddCheckbox({ Name = "Anti Fling", Flag = "mn_fling_anti" })
-
-local pi2 = PGen:AddGroup("Quick Vanish", Icons.baby, "Right", 185)
-pi2:AddCheckbox({ Name = "Quick Vanish", Flag = "pl_imm_vanish" })
-pi2:AddSlider({ Name = "Health Threshold", Min = 5, Max = 130, Default = 35, Flag = "pl_imm_vanish_hp" })
 
 -- ---------- INTERACTIONS (moved here from the Main tab, beside "Player") ----------
 -- Source layout: SPECTATE / TELEPORT / ATTACH / FLING.
@@ -5657,9 +5645,10 @@ local function TSG_InitPlayers(Window, Library, Icons)
         if waterPlatform then pcall(function() waterPlatform:Destroy() end); waterPlatform = nil end
     end
 
-    -- ---------- auto pickup / vacuum ----------
+    -- ---------- auto pickup (combined with vacuum, fixed 100 stud reach) ----------
     local droppedItemSpawnTimes = {}
     local lastAutoPickup = 0
+    local AUTO_PICKUP_RANGE = 100
     local function pickupRemote() return resolvePath(ReplicatedStorage, "remoteInterface", "inventory", "pickupItem") end
     local function getFeetPosition()
         local character = getCharacter()
@@ -5671,12 +5660,8 @@ local function TSG_InitPlayers(Window, Library, Icons)
         if drop < 1 then drop = 2 end
         return root.Position - Vector3.new(0, drop, 0)
     end
-    local function canAutoPickup(item, isVacuum)
+    local function canAutoPickup(item)
         if not item:IsA("BasePart") or not item:GetAttribute("itemId") then return false end
-        if not isVacuum then
-            local owner = item:GetAttribute("owner")
-            if owner and owner ~= LocalPlayer.UserId then return false end
-        end
         local from = item:GetAttribute("from")
         local spawnTime = droppedItemSpawnTimes[item] or 0
         if from == LocalPlayer.UserId and time() - spawnTime < 0.5 then return false end
@@ -5690,14 +5675,11 @@ local function TSG_InitPlayers(Window, Library, Icons)
             local root = getRootPart()
             local remote = pickupRemote()
             if root and remote then
-                local isVacuum = flag("pl_vacuumpickup") or false
-                local maxRange = flag("pl_pickup_range") or 20
-                if isVacuum and maxRange < 100 then maxRange = 100 end
                 task.defer(function()
-                    if item and item.Parent and canAutoPickup(item, isVacuum) then
+                    if item and item.Parent and canAutoPickup(item) then
                         local refPos = getFeetPosition() or root.Position
-                        if (item.Position - refPos).Magnitude <= maxRange then
-                            if isVacuum then pcall(function() item.CFrame = root.CFrame end) end
+                        if (item.Position - refPos).Magnitude <= AUTO_PICKUP_RANGE then
+                            pcall(function() item.CFrame = root.CFrame end)
                             pcall(remote.FireServer, remote, item)
                         end
                     end
@@ -5715,26 +5697,23 @@ local function TSG_InitPlayers(Window, Library, Icons)
         if not remote then return end
         local root = getRootPart()
         if not root then return end
-        local isVacuum = flag("pl_vacuumpickup") or false
-        local maxRange = flag("pl_pickup_range") or 20
-        if isVacuum and maxRange < 100 then maxRange = 100 end
         local rootPos = getFeetPosition() or root.Position
         local candidates = {}
         for _, item in ipairs(CollectionService:GetTagged("DROPPED_ITEM")) do
-            if item and item.Parent and canAutoPickup(item, isVacuum) then
+            if item and item.Parent and canAutoPickup(item) then
                 local dist = (item.Position - rootPos).Magnitude
-                if dist <= maxRange then table.insert(candidates, { item = item, dist = dist }) end
+                if dist <= AUTO_PICKUP_RANGE then table.insert(candidates, { item = item, dist = dist }) end
             end
         end
         if #candidates == 0 then lastAutoPickup = time(); return end
         if #candidates > 1 then table.sort(candidates, function(a, b) return a.dist < b.dist end) end
         local picked = 0
-        local maxBatch = isVacuum and 25 or 8
+        local maxBatch = 25
         for _, entry in ipairs(candidates) do
             local item = entry.item
             if item and item.Parent then
                 picked += 1
-                if isVacuum then pcall(function() item.CFrame = root.CFrame end) end
+                pcall(function() item.CFrame = root.CFrame end)
                 pcall(remote.FireServer, remote, item)
                 if picked >= maxBatch then break end
             end
@@ -6142,28 +6121,6 @@ local function TSG_InitPlayers(Window, Library, Icons)
                             bubble.CFrame = target
                         end
                     end
-                end
-            end
-        end))
-    end)
-
-    local quickVanishTriggered = false
-    onChange("pl_imm_vanish", function(v)
-        disconnect("QuickVanish")
-        quickVanishTriggered = false
-        if not v then return end
-        track("QuickVanish", LoopConnect(function()
-            if not flag("pl_imm_vanish") or not isAlive() then return end
-            local hum = getHumanoid()
-            if not hum or hum.Health <= 0 then return end
-            local threshold = flag("pl_imm_vanish_hp") or 35
-            if hum.Health > threshold then
-                quickVanishTriggered = false
-            elseif not quickVanishTriggered then
-                if not flag("mv_invisfly") then
-                    quickVanishTriggered = true
-                    local el = element("mv_invisfly"); if el then el:Set(true) end
-                    notify(string.format("Health low (%.0f HP)! Invis Fly activated.", hum.Health), "Quick Vanish")
                 end
             end
         end))
@@ -6832,7 +6789,6 @@ local function TSG_InitAuras(Window, Library, Icons)
         if mode == "mine" then
             local m = element("au_mine"); if m then m:Set(true) end
             local fp = element("pl_fastpickup"); if fp then fp:Set(true) end
-            local vp = element("pl_vacuumpickup"); if vp then vp:Set(true) end
         else
             local c = element("au_chop"); if c then c:Set(true) end
         end
@@ -6847,7 +6803,6 @@ local function TSG_InitAuras(Window, Library, Icons)
             farmRunning = false
             local m = element("au_mine"); if m then m:Set(false) end
             local fp = element("pl_fastpickup"); if fp then fp:Set(false) end
-            local vp = element("pl_vacuumpickup"); if vp then vp:Set(false) end
             local c = element("au_chop"); if c then c:Set(false) end
             if count > 0 then notify("Finished farming " .. name .. ".", "Resource Farm")
             else notify("No " .. name .. " nodes found.", "Resource Farm") end
