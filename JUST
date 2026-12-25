@@ -223,8 +223,15 @@ msc1:AddCheckbox({ Name = "Emote Menu", Flag = "mn_emote_menu" })
 -- The whole Global Chat -- the full-width board, the ntfy.sh transport and the
 -- optional on-screen button + window -- now ships inside NeverloseUI.lua. This
 -- call grows the "Chat" section on the Main tab (right of "Misc") and wires the
--- on-screen HUD up for us.
-Library.BuildChat(Window, MainTab, Icons)
+-- on-screen HUD up for us. It is guarded (existence check + pcall) so a library
+-- that is missing the function -- e.g. a stale copy at UI_URL -- can never take
+-- the rest of the menu down with it.
+if Library.BuildChat then
+    local ok, err = pcall(Library.BuildChat, Window, MainTab, Icons)
+    if not ok then warn("[Neverlose] Chat init failed: " .. tostring(err)) end
+else
+    warn("[Neverlose] Library has no BuildChat - re-upload NeverloseUI.lua to " .. UI_URL .. " to enable the chat.")
+end
 
 -- ==== Movement tab (ported from the URIEL script's MOVEMENT menu) ====
 -- Source layout: SPEED / SWIM / ADVANCE FLY / SINK / ATLANTEAN SWAP / MOUNT AURA.
