@@ -83,9 +83,9 @@ local mnSettings  = MainTab:AddSubtab("Settings")
 -- the Main tab; it is now built on the Players tab, right beside "Player".
 
 -- ---------- SETTINGS: identity header (name-less, spans both columns) ----------
--- A live FPS/ping history graph now lives inside the header, between the identity
--- block and the live player count.
-mnSettings:AddHeader({ Height = 124, StatGraph = true })
+-- An ECG heartbeat lifeline lives inside the header, between the identity block
+-- and the live player count.
+mnSettings:AddHeader({ Height = 124, Lifeline = true })
 
 -- ---------- SETTINGS: FPS / ping (left column) ----------
 -- One organised instrument strip holds the two live network read-outs side by
