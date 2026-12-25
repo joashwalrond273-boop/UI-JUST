@@ -70,6 +70,87 @@ local EspTab = Window:AddTab("ESP", Icons.ghost, 2)
 local TeleportTab = Window:AddTab("Teleport", Icons.dagger, 2)
 local Config = Window:AddTab("Config", Icons.code, 0)
 
+-- ==== Global chat (script-to-script over ntfy.sh) ====
+-- Everyone running this script can talk here, even across different servers.
+-- Messages relay through a public ntfy.sh "topic": pick any secret string for
+-- TOPIC below, share it only with people you want in the room, and make sure
+-- everyone runs the same value. Nothing else is needed on Roblox's side.
+local chatTab = Window:AddTab("Chat", Icons.feather, 2)
+local chatSub = chatTab:AddSubtab("Global")
+local chatGroup = chatSub:AddGroup("Global Chat", Icons.feather, "Left", 0)
+
+do
+    local Http  = game:GetService("HttpService")
+    local NTFY  = "https://ntfy.sh"
+    local TOPIC = "nl-justgo-chat-4f9a2c7e"   -- <<< change to your own private topic
+    local WHO   = LocalPlayer.DisplayName .. " (@" .. LocalPlayer.Name .. ")"
+
+    local chat
+    -- Remember ids we have already shown so a message (including our own instant
+    -- echo) never renders twice.
+    local seen, seenCount = {}, 0
+    local function remember(id)
+        if seen[id] then return false end
+        seen[id] = true
+        seenCount += 1
+        if seenCount > 400 then seen, seenCount = {}, 0 end
+        return true
+    end
+
+    local hasPost = (syn and syn.request) or (http and http.request) or http_request or request or game.HttpPost
+    if not hasPost then warn("[Neverlose] chat: no HTTP POST available in this executor - you can read but not send.") end
+
+    local function post(text)
+        local req = (syn and syn.request) or (http and http.request) or http_request or request
+        local res
+        if req then
+            local ok, r = pcall(req, {
+                Url = NTFY .. "/" .. TOPIC, Method = "POST", Body = text,
+                Headers = { Title = WHO, ["X-Tags"] = "speech_balloon" },
+            })
+            if ok then res = r end
+        end
+        if not res and game.HttpPost then
+            local ok, r = pcall(game.HttpPost, game, NTFY .. "/" .. TOPIC, WHO .. "\t" .. text)
+            if ok then res = r end
+        end
+        -- Grab the server-assigned id from the publish response and echo locally
+        -- right away, so our own line shows instantly and the poll skips it.
+        local body = type(res) == "table" and res.Body or (type(res) == "string" and res)
+        if body then
+            local ok, msg = pcall(Http.JSONDecode, Http, body)
+            if ok and type(msg) == "table" and msg.id then remember(msg.id) end
+        end
+        if chat then chat:Push(WHO, text, true) end
+    end
+
+    chat = chatGroup:AddChat({ Height = 320, Placeholder = "Message everyone...", OnSend = post })
+
+    -- Poll for new messages every few seconds. `since` advances with each batch so
+    -- we only ever ask for what is new.
+    local since = os.time() - 120
+    task.spawn(function()
+        while true do
+            local ok, body = pcall(game.HttpGet, game, NTFY .. "/" .. TOPIC .. "/json?poll=1&since=" .. since)
+            if ok and body and body ~= "" then
+                for line in string.gmatch(body, "[^\r\n]+") do
+                    local ok2, msg = pcall(Http.JSONDecode, Http, line)
+                    if ok2 and type(msg) == "table" and msg.event == "message" and msg.id and remember(msg.id) then
+                        if msg.time and msg.time > since then since = msg.time end
+                        local name, txt = msg.title, msg.message
+                        if not name and type(txt) == "string" then
+                            local a, b = txt:match("^([^\t]*)\t(.*)$")
+                            if a then name, txt = a, b end
+                        end
+                        if chat and txt ~= nil then chat:Push(name or "anon", txt, name == WHO) end
+                    end
+                end
+            end
+            task.wait(4)
+        end
+    end)
+end
+
 -- Forward-declared backend action registry. Every menu button below dispatches
 -- through this table so the real implementation can live in the backend module
 -- appended at the end of the file (which runs after the whole UI is built).
