@@ -298,6 +298,7 @@ pu1:AddCheckbox({ Name = "Infinite Backpack", Flag = "pl_infbackpack" })
 pu1:AddCheckbox({ Name = "Unlimited Stamina", Flag = "pl_infstamina" })
 pu1:AddCheckbox({ Name = "Infinite Jump", Flag = "pl_infjump" })
 pu1:AddCheckbox({ Name = "Walk On Water", Flag = "pl_walkwater" })
+pu1:AddCheckbox({ Name = "No Clip", Flag = "pl_noclip" })
 pu1:AddCheckbox({ Name = "Anti-AFK", Flag = "pl_antiafk" })
 pu1:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
 pu1:AddCheckbox({ Name = "Reset Character", Flag = "pl_reset_character" })
@@ -5882,6 +5883,41 @@ local function TSG_InitPlayers(Window, Library, Icons)
                 else
                     waterPlatform.Position = Vector3.new(0, -500, 0)
                 end
+            end
+        end))
+    end)
+
+    -- No Clip: keep the character's parts non-collidable while it is on. Each
+    -- part's original CanCollide is remembered so switching it off restores the
+    -- exact prior state (hats, for instance, are normally non-collidable and
+    -- must stay that way). The list is rebuilt when the character respawns.
+    onChange("pl_noclip", function(v)
+        disconnect("NoClip")
+        local saved = {}
+        local function restore()
+            for part, oc in pairs(saved) do
+                if part and part.Parent then pcall(function() part.CanCollide = oc end) end
+            end
+            saved = {}
+        end
+        if not v then restore(); return end
+        local watched
+        local function adopt()
+            restore()
+            watched = getCharacter()
+            if not watched then return end
+            for _, part in ipairs(watched:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    saved[part] = part.CanCollide
+                    part.CanCollide = false
+                end
+            end
+        end
+        adopt()
+        track("NoClip", LoopConnect(function()
+            if getCharacter() ~= watched then adopt() end
+            for part in pairs(saved) do
+                if part.Parent and part.CanCollide then part.CanCollide = false end
             end
         end))
     end)
