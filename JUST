@@ -5887,36 +5887,41 @@ local function TSG_InitPlayers(Window, Library, Icons)
         end))
     end)
 
-    -- No Clip: keep the character's parts non-collidable while it is on. Each
-    -- part's original CanCollide is remembered so switching it off restores the
-    -- exact prior state (hats, for instance, are normally non-collidable and
-    -- must stay that way). The list is rebuilt when the character respawns.
+    -- No Clip: keep the character's parts non-collidable while it is on. The
+    -- saved table and the watched model live in this outer scope (not inside the
+    -- callback): onChange invokes the callback afresh on every flip, so state
+    -- kept inside it would be gone by the time the flag turns back off, and the
+    -- "off" pass would restore an empty table and leave every part stuck
+    -- non-collidable. Each part's original CanCollide is remembered, so switching
+    -- off restores the exact prior state (hats, for instance, are normally
+    -- non-collidable and must stay that way).
+    local noclipSaved = {}
+    local noclipWatched
+    local function noclipRestore()
+        for part, oc in pairs(noclipSaved) do
+            if part and part.Parent then pcall(function() part.CanCollide = oc end) end
+        end
+        noclipSaved = {}
+        noclipWatched = nil
+    end
+    local function noclipAdopt()
+        noclipRestore()
+        noclipWatched = getCharacter()
+        if not noclipWatched then return end
+        for _, part in ipairs(noclipWatched:GetDescendants()) do
+            if part:IsA("BasePart") then
+                noclipSaved[part] = part.CanCollide
+                part.CanCollide = false
+            end
+        end
+    end
     onChange("pl_noclip", function(v)
         disconnect("NoClip")
-        local saved = {}
-        local function restore()
-            for part, oc in pairs(saved) do
-                if part and part.Parent then pcall(function() part.CanCollide = oc end) end
-            end
-            saved = {}
-        end
-        if not v then restore(); return end
-        local watched
-        local function adopt()
-            restore()
-            watched = getCharacter()
-            if not watched then return end
-            for _, part in ipairs(watched:GetDescendants()) do
-                if part:IsA("BasePart") then
-                    saved[part] = part.CanCollide
-                    part.CanCollide = false
-                end
-            end
-        end
-        adopt()
+        if not v then noclipRestore(); return end
+        noclipAdopt()
         track("NoClip", LoopConnect(function()
-            if getCharacter() ~= watched then adopt() end
-            for part in pairs(saved) do
+            if getCharacter() ~= noclipWatched then noclipAdopt() end
+            for part in pairs(noclipSaved) do
                 if part.Parent and part.CanCollide then part.CanCollide = false end
             end
         end))
