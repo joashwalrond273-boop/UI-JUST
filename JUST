@@ -67,6 +67,9 @@ local MainTab = Window:AddTab("Main", Icons.crosshairs, 1)
 local PlayersTab = Window:AddTab("Players", Icons.user, 1)
 local CombatTab = Window:AddTab("Attack", Icons.dagger, 1)
 local ShieldTab = Window:AddTab("Shield", Icons.axe_battle, 1)
+-- Global Chat lives on its own top-level tab (group 1, so it is visible on the
+-- rail straight away without having to flip tab groups first).
+local ChatTab = Window:AddTab("Chat", Icons.feather, 1)
 
 Window:AddCategory("Visuals")
 local AurasTab   = Window:AddTab("Auras", Icons.pallet, 2)
@@ -311,11 +314,12 @@ pu1:AddCheckbox({ Name = "Anti-AFK", Flag = "pl_antiafk" })
 pu1:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
 pu1:AddCheckbox({ Name = "Reset Character", Flag = "pl_reset_character" })
 
--- ---------- GLOBAL CHAT (sits above Auto Jump) ----------
--- The chat lives back in the Player menu as its own board above Auto Jump.
--- Messages ride an ntfy.sh pub/sub topic: posting pushes to the topic and a 3s
--- poll pulls any new ones back into the same board (own posts are skipped, they
--- are already shown locally). No on-screen HUD.
+-- ---------- GLOBAL CHAT (its own top-level tab) ----------
+-- The chat has a dedicated tab now (see ChatTab up top) instead of a slot in the
+-- Player column, so the transcript board and its input bar get the whole page.
+-- Messages ride an ntfy.sh pub/sub topic: sending pushes to the topic and a 3s
+-- poll pulls any new ones back into the same board. Own posts are skipped on the
+-- way in (they are shown locally the moment they are sent). No on-screen HUD.
 --
 -- The library is fetched from a remote URL, so every step that touches it is
 -- existence-checked and wrapped in pcall: an older cached copy with no chat
@@ -353,12 +357,13 @@ end
 local gChat
 do
     local ok, err = pcall(function()
-        local pc1 = PGen:AddGroup("Global Chat", Icons.feather, "Right", 220)
-        if type(pc1.AddChat) ~= "function" then error("loaded library has no AddChat element") end
-        gChat = pc1:AddChat({
-            Height = 220,
+        local chatSub = ChatTab:AddSubtab("Chat")
+        local cg = chatSub:AddGroup("Global Chat", Icons.feather, "Left", 0)
+        if type(cg.AddChat) ~= "function" then error("loaded library has no AddChat element") end
+        gChat = cg:AddChat({
+            Height = 340,
             Name = "Global Chat",
-            Placeholder = "Message everyone...",
+            Placeholder = "Message everyone using the script...",
             OnSend = function(text)
                 if gChat then gChat:Push("You", text, true) end
                 task.spawn(function()
@@ -3640,75 +3645,12 @@ local function TSG_InitCombat(Window, Library, Icons)
         Callback = function() aimlockSync() end,
     })
 
-    -- ---------- dynamic target / team dropdown refresh ----------
-    local function syncSingle(dd, names)
-        local cur = dd:Get()
-        dd:Refresh(names)
-        local found = false
-        for _, n in ipairs(names) do
-            if n == cur then found = true break end
-        end
-        dd:Set(found and cur or names[1])
-    end
-
-    local function refreshTargetLists()
-        local names = { "All" }
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LocalPlayer then table.insert(names, p.Name) end
-        end
-        syncSingle(kaTargetDD, names)
-        syncSingle(clTargetDD, names)
-        syncSingle(clOutlineTargetDD, names)
-        syncSingle(saTargetPlayerDD, names)
-        syncSingle(orbTargetDD, names)
-        syncSingle(ReachCfg.target, names)
-
-        local plist = {}
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LocalPlayer then table.insert(plist, p.Name) end
-        end
-        clPlayerListDD:Refresh(plist)
-        ReachCfg.ignore:Refresh(plist)
-    end
-
-    local function refreshTeamList()
-        local list = {}
-        for _, t in ipairs(Teams:GetTeams()) do table.insert(list, t.Name) end
-        clIgnoreTeamsDD:Refresh(list)
-    end
-
-    refreshTargetLists()
-    refreshTeamList()
-    Players.PlayerAdded:Connect(refreshTargetLists)
-    Players.PlayerRemoving:Connect(refreshTargetLists)
-    Teams.TeamAdded:Connect(refreshTeamList)
-    Teams.TeamRemoved:Connect(refreshTeamList)
-
-    -- ---------- Camlock slot system + Spear/Sword preset wiring ----------
-    -- The Slot System checkbox arms this poll from its own Callback, which also
-    -- evaluates once immediately so Camlock reacts the instant the flag flips.
-    -- This unconditional registration is a safety net and early-returns while
-    -- the flag is off. Tool equip/unequip is handled event-driven below so the
-    -- force-on / restore never depends on the shared heartbeat loop.
-    track("ClSlotSys_Poll", LoopConnect(updateCamlockSlotState))
-
-    local function hookClPresetChar(character)
-        if not character then return end
-        disconnect("ClPreset_ChildAdded")
-        disconnect("ClPreset_ChildRemoved")
-        track("ClPreset_ChildAdded", character.ChildAdded:Connect(function(child)
-            if child:IsA("Tool") then task.wait(); checkSpearSwordHeld(); updateCamlockSlotState() end
-        end))
-        track("ClPreset_ChildRemoved", character.ChildRemoved:Connect(function(child)
-            if child:IsA("Tool") then task.wait(); checkSpearSwordHeld(); updateCamlockSlotState() end
-        end))
-    end
-    if LocalPlayer.Character then hookClPresetChar(LocalPlayer.Character) end
-    track("ClPreset_CharAdded", LocalPlayer.CharacterAdded:Connect(hookClPresetChar))
-
     -- ---------- INTERACTIONS (own section, sits right of CAMLOCK) ----------
     -- Source layout: SPECTATE / ATTACH / FLING. Spectating itself now lives on
     -- the Player Search board; only the freecam controls remain here.
+    -- This section is built BEFORE the live-roster/event wiring below and stays
+    -- independent of it, so a failure in that wiring can never drop the subtab
+    -- off the tab bar (which is what made it stop showing up next to Camlock).
     local PInteract = CombatTab:AddSubtab("Interactions")
 
     local spg1 = PInteract:AddGroup("Spectate", Icons.ghost, "Left", 210)
@@ -3744,6 +3686,79 @@ local function TSG_InitCombat(Window, Library, Icons)
     flg1:AddSeparator()
     flg1:AddCheckbox({ Name = "Dropkick", Flag = "mn_fling_dropkick" })
     flg1:AddDropdown({ Name = "Fling Animation", Items = { "Dropkick", "Dropkicking [TRENDY]", "Tenna Kick", "MMA Kick", "Slap", "Slap2", "Push", "Push2" }, Default = "Dropkick", Flag = "mn_fling_anim" })
+
+    -- ---------- dynamic target / team dropdown refresh ----------
+    -- Every line below reaches into live rosters / engine events, so the whole
+    -- block is wrapped in a pcall: a nil dropdown or a transient error here must
+    -- never abort the combat build and strip the sections above off the tab bar.
+    do
+        local wireOk, wireErr = pcall(function()
+            local function syncSingle(dd, names)
+                local cur = dd:Get()
+                dd:Refresh(names)
+                local found = false
+                for _, n in ipairs(names) do
+                    if n == cur then found = true break end
+                end
+                dd:Set(found and cur or names[1])
+            end
+
+            local function refreshTargetLists()
+                local names = { "All" }
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= LocalPlayer then table.insert(names, p.Name) end
+                end
+                syncSingle(kaTargetDD, names)
+                syncSingle(clTargetDD, names)
+                syncSingle(clOutlineTargetDD, names)
+                syncSingle(saTargetPlayerDD, names)
+                syncSingle(orbTargetDD, names)
+                syncSingle(ReachCfg.target, names)
+
+                local plist = {}
+                for _, p in ipairs(Players:GetPlayers()) do
+                    if p ~= LocalPlayer then table.insert(plist, p.Name) end
+                end
+                clPlayerListDD:Refresh(plist)
+                ReachCfg.ignore:Refresh(plist)
+            end
+
+            local function refreshTeamList()
+                local list = {}
+                for _, t in ipairs(Teams:GetTeams()) do table.insert(list, t.Name) end
+                clIgnoreTeamsDD:Refresh(list)
+            end
+
+            refreshTargetLists()
+            refreshTeamList()
+            Players.PlayerAdded:Connect(refreshTargetLists)
+            Players.PlayerRemoving:Connect(refreshTargetLists)
+            Teams.TeamAdded:Connect(refreshTeamList)
+            Teams.TeamRemoved:Connect(refreshTeamList)
+
+            -- Camlock slot system + Spear/Sword preset wiring. The Slot System
+            -- checkbox arms this poll from its own Callback; this unconditional
+            -- registration is a safety net and early-returns while the flag is
+            -- off. Tool equip/unequip is event-driven so the force-on / restore
+            -- never depends on the shared heartbeat loop.
+            track("ClSlotSys_Poll", LoopConnect(updateCamlockSlotState))
+
+            local function hookClPresetChar(character)
+                if not character then return end
+                disconnect("ClPreset_ChildAdded")
+                disconnect("ClPreset_ChildRemoved")
+                track("ClPreset_ChildAdded", character.ChildAdded:Connect(function(child)
+                    if child:IsA("Tool") then task.wait(); checkSpearSwordHeld(); updateCamlockSlotState() end
+                end))
+                track("ClPreset_ChildRemoved", character.ChildRemoved:Connect(function(child)
+                    if child:IsA("Tool") then task.wait(); checkSpearSwordHeld(); updateCamlockSlotState() end
+                end))
+            end
+            if LocalPlayer.Character then hookClPresetChar(LocalPlayer.Character) end
+            track("ClPreset_CharAdded", LocalPlayer.CharacterAdded:Connect(hookClPresetChar))
+        end)
+        if not wireOk then warn("[Neverlose] camlock post-wiring skipped: " .. tostring(wireErr)) end
+    end
 end
 
 do
