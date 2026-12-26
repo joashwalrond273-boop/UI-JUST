@@ -3,6 +3,13 @@
 -- script stays small. Upload that file somewhere public and put its RAW url below,
 -- e.g. https://raw.githubusercontent.com/<user>/<repo>/main/NeverloseUI.lua
 local UI_URL = "https://raw.githubusercontent.com/joashwalrond273-boop/ui.justgo/refs/heads/main/just"
+-- Cache-buster. Several executors memoise game:HttpGet by URL, so without this a
+-- re-uploaded library keeps serving the old cached copy and UI edits (like the
+-- chat input row) appear to do nothing. The token is ignored by the host; it only
+-- makes each run a distinct URL.
+if not UI_URL:find("?", 1, true) then
+    UI_URL = UI_URL .. "?cb=" .. tostring(math.random(100000, 999999))
+end
 
 local _uiOk, Library = pcall(function()
     return loadstring(game:HttpGet(UI_URL))()
