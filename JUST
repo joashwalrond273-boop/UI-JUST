@@ -354,13 +354,21 @@ local function chatHttp(opts)
     return nil
 end
 
+-- Both the subtab and its panel are created OUTSIDE the pcall on purpose: a tab
+-- whose Subtab list is empty has nothing to display, so ANY error below used to
+-- leave the Chat tab as a completely blank page with no hint of why. Now the
+-- page always exists and, if the chat element cannot be built, it says so on
+-- screen instead of showing nothing.
+local ChatSub   = ChatTab:AddSubtab("Chat")
+local ChatPanel = ChatSub:AddGroup("Global Chat", Icons.feather, "Left", 0)
+
 local gChat
 do
     local ok, err = pcall(function()
-        local chatSub = ChatTab:AddSubtab("Chat")
-        local cg = chatSub:AddGroup("Global Chat", Icons.feather, "Left", 0)
-        if type(cg.AddChat) ~= "function" then error("loaded library has no AddChat element") end
-        gChat = cg:AddChat({
+        if type(ChatPanel.AddChat) ~= "function" then
+            error("the UI library loaded in this session has no chat element")
+        end
+        gChat = ChatPanel:AddChat({
             Height = 340,
             Name = "Global Chat",
             Placeholder = "Message everyone using the script...",
@@ -376,8 +384,19 @@ do
                 end)
             end,
         })
+        -- Seed one line so an idle topic still reads as a live chat board rather
+        -- than an empty dark rectangle.
+        if gChat then
+            gChat:Push("System", "Connected as " .. CHAT_WHO .. " - messages from other users appear here.", false)
+        end
     end)
-    if err then warn("[Neverlose] Global Chat build skipped: " .. tostring(err)) end
+    if not ok or type(gChat) ~= "table" then
+        warn("[Neverlose] Global Chat build skipped: " .. tostring(err))
+        pcall(function()
+            ChatPanel:AddLabel("Global chat is unavailable in this session.")
+            ChatPanel:AddLabel(tostring(err))
+        end)
+    end
 end
 
 -- Poll the topic every few seconds and feed anything new to the board. This is
