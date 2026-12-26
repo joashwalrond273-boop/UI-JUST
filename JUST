@@ -306,7 +306,7 @@ pu1:AddCheckbox({ Name = "Reset Character", Flag = "pl_reset_character" })
 
 -- ---------- GLOBAL CHAT (sits above Auto Jump) ----------
 -- The chat lives back in the Player menu as its own board above Auto Jump.
--- Messages ride an ntfy.sh pub/sub topic: posting pushes to the topic and a 4s
+-- Messages ride an ntfy.sh pub/sub topic: posting pushes to the topic and a 3s
 -- poll pulls any new ones back into the same board (own posts are skipped, they
 -- are already shown locally). No on-screen HUD.
 --
@@ -317,18 +317,29 @@ local CHAT_NTFY  = "https://ntfy.sh"
 local CHAT_TOPIC = "nl-justgo-chat-4f9a2c7e"
 local CHAT_WHO   = LocalPlayer.DisplayName .. " (@" .. LocalPlayer.Name .. ")"
 
+-- Try every HTTP provider the executor might expose (each one type-checked and
+-- pcall'd, so a stray non-function global called `request`/`http` can never throw
+-- and silently kill the poll thread), then fall back to HttpService.
 local function chatHttp(opts)
-    local req = (syn and syn.request) or (http and http.request) or http_request or request
-    if req then
-        local ok, res = pcall(req, opts)
-        if ok then return res end
+    local cands = {
+        request, http_request,
+        (type(syn) == "table") and syn.request or nil,
+        (type(http) == "table") and http.request or nil,
+    }
+    for _, f in ipairs(cands) do
+        if type(f) == "function" then
+            local ok, res = pcall(f, opts)
+            if ok and type(res) == "table" and res.Body then return res end
+        end
     end
     local ok, res = pcall(function()
         return game:GetService("HttpService"):RequestAsync({
             Url = opts.Url, Method = opts.Method, Headers = opts.Headers, Body = opts.Body,
         })
     end)
-    if ok then return { StatusCode = res.StatusCode, Body = res.Body } end
+    if ok and type(res) == "table" and res.Body then
+        return { StatusCode = res.StatusCode, Body = res.Body }
+    end
     return nil
 end
 
@@ -358,14 +369,18 @@ do
 end
 
 -- Poll the topic every few seconds and feed anything new to the board. This is
--- wrapped in its own pcall too: the transport -- or even os.time on an executor
--- that strips the os table -- must never be able to abort the menu build, which
--- would leave every later tab (Attack, Shield, ESP, Teleport, Config) empty.
+-- wrapped in its own pcall too: the transport must never be able to abort the
+-- menu build, which would leave every later tab (Attack, Shield, ESP, Teleport,
+-- Config) empty.
 if gChat then
     local pollOk, pollErr = pcall(function()
         local chatSeen, chatCount = {}, 0
-        local now = (type(os) == "table" and type(os.time) == "function") and os.time() or 0
-        local chatSince = tostring(now - 5)
+        -- Seed with a rolling window instead of a wall-clock timestamp: ntfy
+        -- resolves a duration against its OWN clock, so a device whose clock is
+        -- off (or an executor that stubs os.time) can no longer silently starve
+        -- the feed. Once the first response lands we advance by message ID, which
+        -- is equally clock-independent.
+        local chatSince = "2m"
         local function chatTrack(id)
             if chatSeen[id] then return false end
             chatSeen[id] = true
@@ -400,7 +415,7 @@ if gChat then
         local acc = 0
         TSG_Loop.connect(function(dt)
             acc += dt
-            if acc >= 4 then acc = 0; task.spawn(chatPoll) end
+            if acc >= 3 then acc = 0; task.spawn(chatPoll) end
         end)
     end)
     if pollErr then warn("[Neverlose] Global Chat poll skipped: " .. tostring(pollErr)) end
