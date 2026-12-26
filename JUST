@@ -308,8 +308,19 @@ pu1:AddCheckbox({ Name = "Walk On Water", Flag = "pl_walkwater" })
 pu1:AddCheckbox({ Name = "No Clip", Flag = "pl_noclip" })
 pu1:AddCheckbox({ Name = "Auto Pickup", Flag = "pl_fastpickup" })
 pu1:AddCheckbox({ Name = "Anti-AFK", Flag = "pl_antiafk" })
+pu1:AddCheckbox({ Name = "Anti Fling", Flag = "mn_fling_anti" })
 pu1:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
 pu1:AddCheckbox({ Name = "Reset Character", Flag = "pl_reset_character" })
+
+-- ---------- IMMUNITY (right column, stacked above Auto Jump) ----------
+local pi1 = PGen:AddGroup("Immunity", Icons.ghost, "Right", 185)
+pi1:AddCheckbox({ Name = "No Boss Damage", Flag = "pl_imm_boss" })
+pi1:AddCheckbox({ Name = "No Fall Damage", Flag = "pl_imm_fall" })
+pi1:AddCheckbox({ Name = "No Bear Trap DMG", Flag = "pl_imm_bear" })
+pi1:AddCheckbox({ Name = "No Poison Effect", Flag = "pl_imm_poison" })
+pi1:AddCheckbox({ Name = "No Fire Arrow Effect", Flag = "pl_imm_firearrow" })
+pi1:AddCheckbox({ Name = "Anti Fire / Lava", Flag = "pl_imm_lava" })
+pi1:AddCheckbox({ Name = "Auto Air Bubbles", Flag = "pl_imm_bubbles" })
 
 -- ---------- AUTO JUMP (its own menu) ----------
 local pu3 = PGen:AddGroup("Auto Jump", Icons.mouse, "Right", 185)
@@ -355,17 +366,6 @@ ph2:AddDropdown({ Name = "Food Type", Items = { "Cabbage", "Banana", "Spicy Meal
     Default = "Cabbage", Flag = "pl_heal_food" })
 ph2:AddDropdown({ Name = "Eat Trigger Mode", Items = { "HP Only", "Hunger Only", "Both" }, Default = "HP Only", Flag = "pl_heal_mode" })
 ph2:AddSlider({ Name = "Eat Cooldown (s)", Min = 0.3, Max = 5.0, Default = 0.3, Decimals = 1, Flag = "pl_heal_cooldown" })
-
--- ---------- IMMUNITY (moved into the Player section, under Utility) ----------
-local pi1 = PGen:AddGroup("Immunity", Icons.ghost, "Left", 185)
-pi1:AddCheckbox({ Name = "No Boss Damage", Flag = "pl_imm_boss" })
-pi1:AddCheckbox({ Name = "No Fall Damage", Flag = "pl_imm_fall" })
-pi1:AddCheckbox({ Name = "No Bear Trap DMG", Flag = "pl_imm_bear" })
-pi1:AddCheckbox({ Name = "No Poison Effect", Flag = "pl_imm_poison" })
-pi1:AddCheckbox({ Name = "No Fire Arrow Effect", Flag = "pl_imm_firearrow" })
-pi1:AddCheckbox({ Name = "Anti Fire / Lava", Flag = "pl_imm_lava" })
-pi1:AddCheckbox({ Name = "Auto Air Bubbles", Flag = "pl_imm_bubbles" })
-pi1:AddCheckbox({ Name = "Anti Fling", Flag = "mn_fling_anti" })
 
 -- ==== Auras tab (ported from the URIEL script's AURAS menu) ====
 -- Source layout: AI AURA / RESOURCE FARM / ORE ESP / AUTO MINE / AUTO CHOP / FARMING.
@@ -3523,13 +3523,13 @@ local function TSG_InitCombat(Window, Library, Icons)
         Callback = function() aimlockSync() end,
     })
 
-    -- ---------- INTERACTIONS (own section, sits right of CAMLOCK) ----------
+    -- ---------- INTERACTIONS (own section, sits right of "Player") ----------
     -- Source layout: SPECTATE / ATTACH / FLING. Spectating itself now lives on
     -- the Player Search board; only the freecam controls remain here.
     -- This section is built BEFORE the live-roster/event wiring below and stays
     -- independent of it, so a failure in that wiring can never drop the subtab
-    -- off the tab bar (which is what made it stop showing up next to Camlock).
-    local PInteract = CombatTab:AddSubtab("Interactions")
+    -- off the tab bar.
+    local PInteract = PlayersTab:AddSubtab("Interactions")
 
     local spg1 = PInteract:AddGroup("Spectate", Icons.ghost, "Left", 210)
     spg1:AddCheckbox({ Name = "Freecam", Flag = "mn_spec_freecam" })
@@ -10012,8 +10012,8 @@ local function TSG_InitSearch(Window, Library, Icons)
     -- NeverloseUI.lua), so the implementations that used to sit here — along with
     -- the spectate HUD and the Teleport-menu helpers — were removed.
 
-    -- ---------- build the "Search" section on the Players tab (right of "Player") ----------
-    local SearchSub = PlayersTab:AddSubtab("Search")
+    -- ---------- build the "Search" section on the Main tab (right of "Misc") ----------
+    local SearchSub = MainTab:AddSubtab("Search")
     local board = SearchSub:AddPlayerSearch({
         Title = "Player Search",
         Placeholder = "Search players...",
