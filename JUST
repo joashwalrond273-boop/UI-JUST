@@ -219,20 +219,6 @@ msc1:AddButton({ Name = "Play Emote", Callback = function() if TSG.Actions.playE
 msc1:AddButton({ Name = "Stop Emote", Callback = function() if TSG.Actions.stopEmote then TSG.Actions.stopEmote() end end })
 msc1:AddCheckbox({ Name = "Emote Menu", Flag = "mn_emote_menu" })
 
--- ==== Chat section (its own subtab, sits right of "Misc") ====
--- The whole Global Chat -- the full-width board, the ntfy.sh transport and the
--- optional on-screen button + window -- now ships inside NeverloseUI.lua. This
--- call grows the "Chat" section on the Main tab (right of "Misc") and wires the
--- on-screen HUD up for us. It is guarded (existence check + pcall) so a library
--- that is missing the function -- e.g. a stale copy at UI_URL -- can never take
--- the rest of the menu down with it.
-if Library.BuildChat then
-    local ok, err = pcall(Library.BuildChat, Window, MainTab, Icons)
-    if not ok then warn("[Neverlose] Chat init failed: " .. tostring(err)) end
-else
-    warn("[Neverlose] Library has no BuildChat - re-upload NeverloseUI.lua to " .. UI_URL .. " to enable the chat.")
-end
-
 -- ==== Movement tab (ported from the URIEL script's MOVEMENT menu) ====
 -- Source layout: SPEED / SWIM / ADVANCE FLY / SINK / ATLANTEAN SWAP / MOUNT AURA.
 -- The old "Fly" subtab was folded into "Movement": Advance Fly + Highlight now
@@ -317,6 +303,92 @@ pu1:AddCheckbox({ Name = "Auto Pickup", Flag = "pl_fastpickup" })
 pu1:AddCheckbox({ Name = "Anti-AFK", Flag = "pl_antiafk" })
 pu1:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
 pu1:AddCheckbox({ Name = "Reset Character", Flag = "pl_reset_character" })
+
+-- ---------- GLOBAL CHAT (sits above Auto Jump) ----------
+-- The chat lives back in the Player menu as its own board above Auto Jump.
+-- Messages ride an ntfy.sh pub/sub topic: posting pushes to the topic and a 4s
+-- poll pulls any new ones back into the same board (own posts are skipped, they
+-- are already shown locally). No on-screen HUD.
+local CHAT_NTFY  = "https://ntfy.sh"
+local CHAT_TOPIC = "nl-justgo-chat-4f9a2c7e"
+local CHAT_WHO   = LocalPlayer.DisplayName .. " (@" .. LocalPlayer.Name .. ")"
+
+local function chatHttp(opts)
+    local req = (syn and syn.request) or (http and http.request) or http_request or request
+    if req then
+        local ok, res = pcall(req, opts)
+        if ok then return res end
+    end
+    local ok, res = pcall(function()
+        return game:GetService("HttpService"):RequestAsync({
+            Url = opts.Url, Method = opts.Method, Headers = opts.Headers, Body = opts.Body,
+        })
+    end)
+    if ok then return { StatusCode = res.StatusCode, Body = res.Body } end
+    return nil
+end
+
+local pc1 = PGen:AddGroup("Global Chat", Icons.feather, "Right", 220)
+local gChat
+gChat = pc1:AddChat({
+    Height = 220,
+    Name = "Global Chat",
+    Placeholder = "Message everyone...",
+    OnSend = function(text)
+        gChat:Push("You", text, true)
+        task.spawn(function()
+            chatHttp({
+                Url = CHAT_NTFY .. "/" .. CHAT_TOPIC,
+                Method = "POST",
+                Headers = { Title = CHAT_WHO, ["X-Tags"] = "speech_balloon" },
+                Body = text,
+            })
+        end)
+    end,
+})
+
+-- Poll the topic every few seconds and feed anything new to the board.
+local chatSeen, chatCount = {}, 0
+local chatSince = tostring(os.time() - 5)
+local function chatTrack(id)
+    if chatSeen[id] then return false end
+    chatSeen[id] = true
+    chatCount += 1
+    if chatCount > 400 then
+        local kept, n = {}, 0
+        for k in pairs(chatSeen) do
+            n += 1
+            if n > 200 then kept[k] = true end
+        end
+        chatSeen, chatCount = kept, n - 200
+    end
+    return true
+end
+local function chatPoll()
+    local res = chatHttp({
+        Url = CHAT_NTFY .. "/" .. CHAT_TOPIC .. "/json?poll=1&since=" .. chatSince,
+        Method = "GET",
+    })
+    if not res or not res.Body then return end
+    for line in tostring(res.Body):gmatch("[^\n\r]+") do
+        local ok, msg = pcall(function() return game:GetService("HttpService"):JSONDecode(line) end)
+        if ok and type(msg) == "table" and msg.id then
+            chatSince = msg.id
+            if msg.event == "message" and chatTrack(msg.id) then
+                local who = (msg.title and msg.title ~= "") and msg.title or "Anon"
+                if who ~= CHAT_WHO then gChat:Push(who, msg.message or "", false) end
+            end
+        end
+    end
+end
+
+do
+    local acc = 0
+    TSG_Loop.connect(function(dt)
+        acc += dt
+        if acc >= 4 then acc = 0; task.spawn(chatPoll) end
+    end)
+end
 
 -- ---------- AUTO JUMP (its own menu) ----------
 local pu3 = PGen:AddGroup("Auto Jump", Icons.mouse, "Right", 185)
