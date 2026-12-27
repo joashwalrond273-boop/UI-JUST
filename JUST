@@ -8240,7 +8240,20 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         local accel = (targetVel.Magnitude > 0) and 14 or 10
         currentVelocity = currentVelocity:Lerp(targetVel, math.clamp(dt * accel, 0, 1))
         if currentVelocity.Magnitude < 0.05 and targetVel.Magnitude == 0 then currentVelocity = Vector3.zero end
-        if bodyVelocity and bodyVelocity.Parent then bodyVelocity.Velocity = currentVelocity end
+        -- Horizontal travel is driven by the BodyVelocity. Vertical travel is
+        -- applied straight through the position instead: airborne characters
+        -- have their upward velocity clamped by the game's anti-fly, so a
+        -- velocity push alone can never lift you off the ground. This is the
+        -- same CFrame nudge the old Up / Down hold-buttons used, just wired to
+        -- the Space / E (up) and Shift / Ctrl / Q (down) keys -- and to looking
+        -- up / down while moving, since currentVelocity follows the camera.
+        if bodyVelocity and bodyVelocity.Parent then
+            bodyVelocity.Velocity = Vector3.new(currentVelocity.X, 0, currentVelocity.Z)
+        end
+        local verticalStep = currentVelocity.Y * dt
+        if math.abs(verticalStep) > 0.0001 then
+            hrp.CFrame = hrp.CFrame + Vector3.new(0, verticalStep, 0)
+        end
         if bodyGyro and bodyGyro.Parent then
             -- Body faces the camera's look direction (shiftlock), with a small
             -- lean into the direction of travel.
