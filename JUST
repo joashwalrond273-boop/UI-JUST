@@ -1338,18 +1338,14 @@ local function TSG_InitCombat(Window, Library, Icons)
         local hum = getHumanoid()
         if not root or not hum then return end
 
-        -- Camlock is a land-only feature: while in water it steps fully aside so it
-        -- never steals the camera or the torso rotation mid-swim (that was what
-        -- mangled the swim animation). The aimbot handles water instead. It also
-        -- must not touch the mouse lock here -- releasing it every frame was what
-        -- fought shiftlock and sent the character swimming backwards; AutoRotate
-        -- is restored to its default and nothing else is changed.
+        -- Camlock splits by terrain: on land it also steers the camera lock and the
+        -- torso rotation, but in water those are what mangled the swim animation, so
+        -- only the aimbot runs there. The water aim keeps the same target / FOV /
+        -- Spear-Sword preset / Slot System config, but never touches the mouse lock
+        -- (releasing it every frame fought shiftlock and sent the character swimming
+        -- backwards) and leaves AutoRotate at its default.
         local inWater = camlockInWater(LocalPlayer.Character, root)
-        if inWater then
-            camlockTarget = nil
-            hum.AutoRotate = true
-            return
-        end
+        if inWater then hum.AutoRotate = true end
 
         if AimlockTargetPlayer then
             camlockTarget = nil
@@ -1570,8 +1566,10 @@ local function TSG_InitCombat(Window, Library, Icons)
         end
 
         if closestPlayer then
-            UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-            UserInputService.MouseIconEnabled = false
+            if not inWater then
+                UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+                UserInputService.MouseIconEnabled = false
+            end
             local targetRoot = closestPlayer.Character:FindFirstChild("HumanoidRootPart")
             if targetRoot then
                 local targetPos = targetRoot.Position
@@ -1629,9 +1627,10 @@ local function TSG_InitCombat(Window, Library, Icons)
             end
         else
             local camLerp = true -- camera lock is built in (always on)
-            local keepLock = inWater or camLerp
-            UserInputService.MouseBehavior = keepLock and Enum.MouseBehavior.LockCenter or Enum.MouseBehavior.Default
-            UserInputService.MouseIconEnabled = not keepLock
+            if not inWater then
+                UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
+                UserInputService.MouseIconEnabled = false
+            end
             hum.AutoRotate = true
             if outlineActive and not inWater and (root.Position - myPos).Magnitude > 0.01 then
                 root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
@@ -3414,10 +3413,9 @@ local function TSG_InitCombat(Window, Library, Icons)
         if not isAlive() then return end
         local camEl = Window.Elements.cb_camlock
         local outEl = Window.Elements.cb_cl_outline
-        -- Camlock is a land-only feature, so the slot system must not force it on
-        -- while swimming either: in water it behaves as if no slot is held, which
-        -- restores whatever Camlock / Outline state was saved before.
-        local holding = slotAllows(Library.Flags.cb_cl_slotsys_slot) and not isInWater()
+        -- The Slot System arms Camlock (and Outline) on land and in water alike, so
+        -- the water aimbot is driven by the same picked tool slots.
+        local holding = slotAllows(Library.Flags.cb_cl_slotsys_slot)
         if holding then
             if clSlotSaved.Camlock == nil then clSlotSaved.Camlock = Library.Flags.cb_camlock or false end
             if clSlotSaved.Outline == nil then clSlotSaved.Outline = Library.Flags.cb_cl_outline or false end
