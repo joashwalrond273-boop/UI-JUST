@@ -343,8 +343,15 @@ pa1:AddButton({ Name = "Juggernaut", Callback = function() if TSG.Actions.armorJ
 pa1:AddSlider({ Name = "Craft Speed", Min = 1, Max = 20, Default = 3, Flag = "pl_armor_craftspeed" })
 pa1:AddDropdown({ Name = "Sword Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "5", Flag = "pl_armor_slot" })
 pa1:AddDropdown({ Name = "Spear Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "3", Flag = "pl_armor_spearslot" })
-pa1:AddDropdown({ Name = "Armor Piece", Items = { "Helmet", "Chestplate", "Pants", "Sword", "Spear" },
-    Default = { Helmet = true, Chestplate = true, Pants = true, Sword = true, Spear = true }, Multi = true, Flag = "pl_armor_piece" })
+pa1:AddDropdown({ Name = "Armor Piece", Items = { "Helmet", "Chestplate", "Pants", "Sword", "Spear", "Shield" },
+    Default = { Helmet = true, Chestplate = true, Pants = true, Sword = true, Spear = true, Shield = true }, Multi = true, Flag = "pl_armor_piece" })
+
+-- ---------- SHIELD AUTO EQUIP ----------
+-- Watches the weapon you are holding and equips the matching shield through the
+-- same clothing remote the Cobalt snippet uses (equipClothing -> "inventory", slot, shieldId).
+local ps1 = PArmor:AddGroup("Shield Auto Equip", Icons.axe_battle, "Left", 120)
+ps1:AddCheckbox({ Name = "Shield Auto Equip", Flag = "pl_armor_shield_auto" })
+ps1:AddDropdown({ Name = "Shield Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "5", Flag = "pl_armor_shieldslot" })
 
 local pa2 = PArmor:AddGroup("Config", Icons.feather, "Right", 175)
 pa2:AddCheckbox({ Name = "Equip Only Mode", Flag = "pl_armor_equiponly" })
@@ -4072,6 +4079,7 @@ local function TSG_InitArmor(Window, Library, Icons)
 
     local function armorSlot() return tonumber(flag("pl_armor_slot")) or 5 end
     local function spearSlot() return tonumber(flag("pl_armor_spearslot")) or 3 end
+    local function shieldSlot() return tonumber(flag("pl_armor_shieldslot")) or 5 end
     local function craftDelay() return 1 / math.max(0.1, flag("pl_armor_craftspeed") or 3) end
     local function isPiece(name)
         local sel = flag("pl_armor_piece")
@@ -4131,6 +4139,9 @@ local function TSG_InitArmor(Window, Library, Icons)
         if isPiece("Helmet") then pcall(function() R.EquipClothing:InvokeServer("inventory", 1, mat.helmet) end) end
         if isPiece("Chestplate") then pcall(function() R.EquipClothing:InvokeServer("inventory", 2, mat.chest) end) end
         if isPiece("Pants") then pcall(function() R.EquipClothing:InvokeServer("inventory", 3, mat.pants) end) end
+        -- Shields travel through the clothing remote too (slot 5 by default), which
+        -- is exactly what the Cobalt snippet does: equipClothing("inventory", 5, 297).
+        if mat.shield and isPiece("Shield") then pcall(function() R.EquipClothing:InvokeServer("inventory", shieldSlot(), mat.shield) end) end
     end
 
     local function craftArmor(mat)
@@ -4162,13 +4173,10 @@ local function TSG_InitArmor(Window, Library, Icons)
         end
 
         if furnace then
-            local items = { { mat.sword, "Sword" }, { mat.spear, "Spear" }, { mat.helmet, "Helmet" }, { mat.chest, "Chestplate" }, { mat.pants, "Pants" } }
+            local items = { { mat.sword, "Sword" }, { mat.spear, "Spear" }, { mat.helmet, "Helmet" }, { mat.chest, "Chestplate" }, { mat.pants, "Pants" }, { mat.shield, "Shield" } }
             for _, it in ipairs(items) do
                 if it[1] and isPiece(it[2]) then pcall(function() R.Craft:InvokeServer(it[1], furnace, 1, 0) end) end
             end
-            -- The material's shield is crafted alongside the set (same craft
-            -- remote signature as the Cobalt snippet: itemId, forge, 1, 0).
-            if mat.shield then pcall(function() R.Craft:InvokeServer(mat.shield, furnace, 1, 0) end) end
             task.wait(craftDelay())
             if not flag("pl_armor_craftonly") then equipSet(mat) end
             if not usedExisting and R.DeleteStructure then pcall(function() R.DeleteStructure:FireServer(furnace) end) end
@@ -4239,6 +4247,51 @@ local function TSG_InitArmor(Window, Library, Icons)
             end
         end
     end
+
+    -- ---------- SHIELD AUTO EQUIP ----------
+    -- Which shield each weapon should pull in. Bluesteel / Darksteel swords and
+    -- spears and the Atlantean sword pair with their material's shield.
+    local SHIELD_FOR_WEAPON = {
+        [197] = 297, -- Bluesteel Sword  -> Bluesteel Shield
+        [446] = 297, -- Bluesteel Spear  -> Bluesteel Shield
+        [267] = 298, -- Darksteel Sword  -> Darksteel Shield
+        [447] = 298, -- Darksteel Spear  -> Darksteel Shield
+        [357] = 358, -- Atlantean Sword  -> Atlantean Shield
+    }
+
+    local function getEquippedWeaponId()
+        local id = tonumber(LocalPlayer:GetAttribute("equippedTool"))
+        if id then return id end
+        local ch = LocalPlayer.Character
+        if not ch then return nil end
+        for _, tool in ipairs(ch:GetChildren()) do
+            if tool:IsA("Tool") then
+                local model = tool:FindFirstChild("toolModel")
+                local tid = model and tonumber(model:GetAttribute("itemId") or model:GetAttribute("id"))
+                tid = tid or tonumber(tool:GetAttribute("itemId") or tool:GetAttribute("id"))
+                if tid then return tid end
+            end
+        end
+        return nil
+    end
+
+    -- Remembers the last shield we pushed so the watcher only fires on an actual
+    -- weapon change, instead of spamming the remote every poll.
+    local lastShieldEquipped
+    local shieldAcc = 0
+    TSG_Loop.connect(function(dt)
+        if not flag("pl_armor_shield_auto") then lastShieldEquipped = nil; return end
+        shieldAcc += dt or 0
+        if shieldAcc < 0.25 then return end
+        shieldAcc = 0
+        if not R.EquipClothing then return end
+        local weaponId = getEquippedWeaponId()
+        if not weaponId then return end
+        local shieldId = SHIELD_FOR_WEAPON[weaponId]
+        if not shieldId or shieldId == lastShieldEquipped then return end
+        lastShieldEquipped = shieldId
+        pcall(function() R.EquipClothing:InvokeServer("inventory", shieldSlot(), shieldId) end)
+    end)
 
     notify("Armor backend loaded.", "Neverlose")
 end
