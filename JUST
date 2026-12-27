@@ -1343,15 +1343,14 @@ local function TSG_InitCombat(Window, Library, Icons)
 
         -- Camlock is a land-only feature: while in water it steps fully aside so it
         -- never steals the camera or the torso rotation mid-swim (that was what
-        -- mangled the swim animation). The aimbot handles water instead.
+        -- mangled the swim animation). The aimbot handles water instead. It also
+        -- must not touch the mouse lock here -- releasing it every frame was what
+        -- fought shiftlock and sent the character swimming backwards; AutoRotate
+        -- is restored to its default and nothing else is changed.
         local inWater = camlockInWater(LocalPlayer.Character, root)
         if inWater then
             camlockTarget = nil
             hum.AutoRotate = true
-            if not AimlockTargetPlayer then
-                UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-                UserInputService.MouseIconEnabled = true
-            end
             return
         end
 
@@ -3418,7 +3417,10 @@ local function TSG_InitCombat(Window, Library, Icons)
         if not isAlive() then return end
         local camEl = Window.Elements.cb_camlock
         local outEl = Window.Elements.cb_cl_outline
-        local holding = slotAllows(Library.Flags.cb_cl_slotsys_slot)
+        -- Camlock is a land-only feature, so the slot system must not force it on
+        -- while swimming either: in water it behaves as if no slot is held, which
+        -- restores whatever Camlock / Outline state was saved before.
+        local holding = slotAllows(Library.Flags.cb_cl_slotsys_slot) and not isInWater()
         if holding then
             if clSlotSaved.Camlock == nil then clSlotSaved.Camlock = Library.Flags.cb_camlock or false end
             if clSlotSaved.Outline == nil then clSlotSaved.Outline = Library.Flags.cb_cl_outline or false end
@@ -4249,8 +4251,8 @@ local function TSG_InitArmor(Window, Library, Icons)
     end
 
     -- ---------- SHIELD AUTO EQUIP ----------
-    -- Which shield each weapon should pull in. Bluesteel / Darksteel swords and
-    -- spears and the Atlantean sword pair with their material's shield.
+    -- Which shield each weapon pulls in. Bluesteel / Darksteel swords and spears
+    -- and the Atlantean sword pair with their material's shield.
     local SHIELD_FOR_WEAPON = {
         [197] = 297, -- Bluesteel Sword  -> Bluesteel Shield
         [446] = 297, -- Bluesteel Spear  -> Bluesteel Shield
@@ -4258,6 +4260,10 @@ local function TSG_InitArmor(Window, Library, Icons)
         [447] = 298, -- Darksteel Spear  -> Darksteel Shield
         [357] = 358, -- Atlantean Sword  -> Atlantean Shield
     }
+    -- Spears whose material has no shield of its own (Samurai Spear) still equip
+    -- a shield: the best one owned, falling back to the Bluesteel Shield.
+    local SHIELD_SPEAR_FALLBACK = { [448] = true }              -- Samurai Spear
+    local SHIELD_TIER_ORDER = { 358, 298, 297 }                 -- Atlantean -> Darksteel -> Bluesteel
 
     local function getEquippedWeaponId()
         local id = tonumber(LocalPlayer:GetAttribute("equippedTool"))
@@ -4275,21 +4281,27 @@ local function TSG_InitArmor(Window, Library, Icons)
         return nil
     end
 
-    -- Remembers the last shield we pushed so the watcher only fires on an actual
-    -- weapon change, instead of spamming the remote every poll.
-    local lastShieldEquipped
+    -- Re-equips on a short interval for the whole time a mapped weapon is held, so
+    -- the shield is kept on (and comes back if the game strips it) instead of
+    -- firing just once.
     local shieldAcc = 0
     TSG_Loop.connect(function(dt)
-        if not flag("pl_armor_shield_auto") then lastShieldEquipped = nil; return end
+        if not flag("pl_armor_shield_auto") then return end
         shieldAcc += dt or 0
-        if shieldAcc < 0.25 then return end
+        if shieldAcc < 0.5 then return end
         shieldAcc = 0
         if not R.EquipClothing then return end
         local weaponId = getEquippedWeaponId()
         if not weaponId then return end
         local shieldId = SHIELD_FOR_WEAPON[weaponId]
-        if not shieldId or shieldId == lastShieldEquipped then return end
-        lastShieldEquipped = shieldId
+        if not shieldId and SHIELD_SPEAR_FALLBACK[weaponId] then
+            local inventory = (ClientData and ClientData.getInventory()) or {}
+            for _, sid in ipairs(SHIELD_TIER_ORDER) do
+                if ownsItem(inventory, sid) then shieldId = sid; break end
+            end
+            shieldId = shieldId or 297
+        end
+        if not shieldId then return end
         pcall(function() R.EquipClothing:InvokeServer("inventory", shieldSlot(), shieldId) end)
     end)
 
@@ -8109,16 +8121,19 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     local uiScaleObj = main:FindFirstChildOfClass("UIScale")
 
     local isFlying = false
-    -- Fly speed is fixed at 1 (the slider was removed).
-    local currentSpeed = 1
-    local baseStudsPerSec = 45
+    -- Engine state ported 1:1 from FLYTEST.txt: a ramping flySpeed (studs/s) that
+    -- feeds a camera-relative BodyVelocity, plus the current / last input axes so
+    -- the glide keeps its momentum for a moment after you release the keys.
+    local maxFlySpeed = 50
+    local flySpeed = 0
+    local ctrl = { f = 0, b = 0, l = 0, r = 0 }
+    local lastCtrl = { f = 0, b = 0, l = 0, r = 0 }
 
     local isDraggingWindow = false
     local dragStart = Vector3.zero
     local frameStartPos = UDim2.new()
 
     local character, humanoid, hrp, bodyVelocity, bodyGyro
-    local currentVelocity = Vector3.zero
 
     local function isMouseOver(guiObject, mousePos)
         local pos = guiObject.AbsolutePosition
@@ -8169,15 +8184,25 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         hrp = character:FindFirstChild("HumanoidRootPart")
         if not humanoid or not hrp then return end
         cleanupMovers()
+        -- FLYTEST lifts the character out of the walking state with PlatformStand
+        -- and freezes the animator so the walk / swim clips don't fight the flight.
         humanoid.PlatformStand = true
-        humanoid:ChangeState(Enum.HumanoidStateType.Physics)
+        local animate = character:FindFirstChild("Animate")
+        if animate then animate.Disabled = true end
+        for _, track in ipairs(humanoid:GetPlayingAnimationTracks()) do
+            pcall(function() track:AdjustSpeed(0) end)
+        end
+        flySpeed = 0
+        ctrl = { f = 0, b = 0, l = 0, r = 0 }
+        lastCtrl = { f = 0, b = 0, l = 0, r = 0 }
         local bv = Instance.new("BodyVelocity")
         bv.Name = "FlyVelocity"; bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-        bv.Velocity = Vector3.zero; bv.Parent = hrp; bodyVelocity = bv
+        -- The tiny upward bias is FLYTEST's: it un-sticks you from the ground so
+        -- the hover doesn't start pinned to the floor.
+        bv.Velocity = Vector3.new(0, 0.1, 0); bv.Parent = hrp; bodyVelocity = bv
         local bg = Instance.new("BodyGyro")
         bg.Name = "FlyGyro"; bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-        bg.P = 15000; bg.D = 600; bg.CFrame = hrp.CFrame; bg.Parent = hrp; bodyGyro = bg
-        currentVelocity = Vector3.zero
+        bg.P = 9e4; bg.CFrame = hrp.CFrame; bg.Parent = hrp; bodyGyro = bg
     end
 
     local function stopFlight()
@@ -8186,7 +8211,13 @@ local function TSG_InitFlyGui(Window, Library, Icons)
             humanoid.PlatformStand = false
             humanoid:ChangeState(Enum.HumanoidStateType.Running)
         end
-        currentVelocity = Vector3.zero
+        if character then
+            local animate = character:FindFirstChild("Animate")
+            if animate then animate.Disabled = false end
+        end
+        flySpeed = 0
+        ctrl = { f = 0, b = 0, l = 0, r = 0 }
+        lastCtrl = { f = 0, b = 0, l = 0, r = 0 }
     end
 
     local function setFlyState(enable)
@@ -8262,61 +8293,51 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     RunService.RenderStepped:Connect(function(dt)
         if not isFlying then return end
         if not character or not humanoid or not hrp or not hrp.Parent then return end
-        local fwd, side, vert = 0, 0, 0
+
+        -- Read the movement keys into FLYTEST's ctrl axes (f / b = forward-back,
+        -- l / r = strafe). There is no vertical axis in FLYTEST: you rise by
+        -- looking up while moving forward, which the camera look-vector handles.
+        ctrl = { f = 0, b = 0, l = 0, r = 0 }
         if not UserInputService:GetFocusedTextBox() then
-            if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then fwd = fwd + 1 end
-            if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then fwd = fwd - 1 end
-            if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then side = side + 1 end
-            if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then side = side - 1 end
-            if UserInputService:IsKeyDown(Enum.KeyCode.Space) or UserInputService:IsKeyDown(Enum.KeyCode.E) then vert = vert + 1 end
-            if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.Q) then vert = vert - 1 end
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then ctrl.f = ctrl.f + 1 end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then ctrl.b = ctrl.b - 1 end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then ctrl.r = ctrl.r + 1 end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then ctrl.l = ctrl.l - 1 end
         end
-        -- Forward / back follow the camera's full look direction (so you fly
-        -- toward whatever you look at, pitch included); strafe follows the
-        -- camera's right vector. The body is shiftlocked to the view below.
+
+        -- FLYTEST's speed ramp: accelerate while a move key is held, coast down
+        -- once it is released.
+        if ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0 then
+            flySpeed = flySpeed + 0.5 + (flySpeed / maxFlySpeed)
+            if flySpeed > maxFlySpeed then flySpeed = maxFlySpeed end
+        elseif flySpeed ~= 0 then
+            flySpeed = flySpeed - 1
+            if flySpeed < 0 then flySpeed = 0 end
+        end
+
+        -- The full camera-relative velocity -- including its vertical component --
+        -- is handed straight to the BodyVelocity. This is the part that lifts you
+        -- off the ground: with the pitch baked into LookVector, holding forward
+        -- while you look up carries you upward. Velocity zero = gravity cancelled,
+        -- so releasing the keys leaves you hovering in place.
         local camCF = camera.CFrame
-        local lookDir = camCF.LookVector
-        local rightDir = camCF.RightVector
-
-        local moveDir = Vector3.zero
-        if fwd ~= 0 then moveDir = moveDir + (lookDir * fwd) end
-        if side ~= 0 then moveDir = moveDir + (rightDir * side) end
-        if vert ~= 0 then moveDir = moveDir + (Vector3.new(0, 1, 0) * vert) end
-
-        if fwd == 0 and side == 0 and UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
-            if humanoid.MoveDirection.Magnitude > 0.1 then moveDir = moveDir + humanoid.MoveDirection end
-        end
-
-        local maxSpeedStuds = currentSpeed * baseStudsPerSec
-        local targetVel = Vector3.zero
-        if moveDir.Magnitude > 0.01 then targetVel = moveDir.Unit * maxSpeedStuds end
-        local accel = (targetVel.Magnitude > 0) and 14 or 10
-        currentVelocity = currentVelocity:Lerp(targetVel, math.clamp(dt * accel, 0, 1))
-        if currentVelocity.Magnitude < 0.05 and targetVel.Magnitude == 0 then currentVelocity = Vector3.zero end
-        -- Horizontal travel is driven by the BodyVelocity. Vertical travel is
-        -- applied straight through the position instead: airborne characters
-        -- have their upward velocity clamped by the game's anti-fly, so a
-        -- velocity push alone can never lift you off the ground. This is the
-        -- same CFrame nudge the old Up / Down hold-buttons used, just wired to
-        -- the Space / E (up) and Shift / Ctrl / Q (down) keys -- and to looking
-        -- up / down while moving, since currentVelocity follows the camera.
         if bodyVelocity and bodyVelocity.Parent then
-            bodyVelocity.Velocity = Vector3.new(currentVelocity.X, 0, currentVelocity.Z)
+            if ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0 then
+                bodyVelocity.Velocity = ((camCF.LookVector * (ctrl.f + ctrl.b)) +
+                    ((camCF * CFrame.new(ctrl.l + ctrl.r, (ctrl.f + ctrl.b) * 0.2, 0).p) - camCF.p)) * flySpeed
+                lastCtrl = { f = ctrl.f, b = ctrl.b, l = ctrl.l, r = ctrl.r }
+            elseif flySpeed ~= 0 then
+                bodyVelocity.Velocity = ((camCF.LookVector * (lastCtrl.f + lastCtrl.b)) +
+                    ((camCF * CFrame.new(lastCtrl.l + lastCtrl.r, (lastCtrl.f + lastCtrl.b) * 0.2, 0).p) - camCF.p)) * flySpeed
+            else
+                bodyVelocity.Velocity = Vector3.zero
+            end
         end
-        local verticalStep = currentVelocity.Y * dt
-        if math.abs(verticalStep) > 0.0001 then
-            hrp.CFrame = hrp.CFrame + Vector3.new(0, verticalStep, 0)
-        end
+
         if bodyGyro and bodyGyro.Parent then
-            -- Body faces the camera's look direction (shiftlock), with a small
-            -- lean into the direction of travel.
-            local baseCF = CFrame.lookAt(hrp.Position, hrp.Position + lookDir)
-            local forwardRatio = math.clamp(currentVelocity:Dot(lookDir) / math.max(maxSpeedStuds, 1), -1, 1)
-            local pitch = -math.rad(22) * forwardRatio
-            local strafeRatio = math.clamp(currentVelocity:Dot(rightDir) / math.max(maxSpeedStuds, 1), -1, 1)
-            local roll = -math.rad(16) * strafeRatio
-            local targetCF = baseCF * CFrame.Angles(pitch, 0, roll)
-            bodyGyro.CFrame = bodyGyro.CFrame:Lerp(targetCF, math.clamp(dt * 15, 0, 1))
+            -- Shiftlock: the body faces the camera's look direction, leaning into
+            -- forward flight exactly like FLYTEST's gyro target.
+            bodyGyro.CFrame = camCF * CFrame.Angles(-math.rad((ctrl.f + ctrl.b) * 50 * flySpeed / maxFlySpeed), 0, 0)
         end
     end)
 
