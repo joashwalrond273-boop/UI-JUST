@@ -127,7 +127,7 @@ local stg2 = mnSettings:AddGroup(nil, nil, "Right", 273)
 stg2:AddVerticalSliders({
     Height = 150, Gap = 44,
     List = {
-        { Name = "Speed", Width = 110, Min = 16, Max = 100, Default = 24, Decimals = 1, Flag = "mv_speed_value", Bubble = true,
+        { Name = "Speed", Width = 110, Min = 16, Max = 80, Default = 24, Decimals = 1, Flag = "mv_speed_value", Bubble = true,
           Toggle = { Name = "Speed", Flag = "mv_speed" } },
         { Name = "Swim",  Width = 110, Min = 16, Max = 100, Default = 30, Decimals = 1, Flag = "mv_swim_value", Bubble = true,
           Toggle = { Name = "Swim",  Flag = "mv_swim" } },
@@ -239,7 +239,7 @@ ms1:AddCheckbox({ Name = "Speed", Flag = "mv_speed" })
 ms1:AddCheckbox({ Name = "Slot Boost", Flag = "mv_speed_slotboost" })
 ms1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
     Default = { ["1"] = true }, Multi = true, Flag = "mv_speed_slot" })
-ms1:AddSlider({ Name = "Speed Value", Min = 16, Max = 100, Default = 24, Decimals = 1, Flag = "mv_speed_value" })
+ms1:AddSlider({ Name = "Speed Value", Min = 16, Max = 80, Default = 24, Decimals = 1, Flag = "mv_speed_value" })
 
 -- ---------- SWIM ----------
 local mw1 = MMove:AddGroup("Swim", Icons.mouse, "Right", 150)
@@ -1334,7 +1334,19 @@ local function TSG_InitCombat(Window, Library, Icons)
         local hum = getHumanoid()
         if not root or not hum then return end
 
+        -- Camlock is a land-only feature: while in water it steps fully aside so it
+        -- never steals the camera or the torso rotation mid-swim (that was what
+        -- mangled the swim animation). The aimbot handles water instead.
         local inWater = camlockInWater(LocalPlayer.Character, root)
+        if inWater then
+            camlockTarget = nil
+            hum.AutoRotate = true
+            if not AimlockTargetPlayer then
+                UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+                UserInputService.MouseIconEnabled = true
+            end
+            return
+        end
 
         if AimlockTargetPlayer then
             camlockTarget = nil
@@ -4101,11 +4113,11 @@ local function TSG_InitArmor(Window, Library, Icons)
     -- name (e.g. Samurai's forge is the "Asian Forge"), so a plain substring
     -- match on the material key would never locate it.
     local MATERIALS = {
-        Bluesteel  = { name = "Bluesteel",  furnace = 199, sword = 197, helmet = 202, chest = 200, pants = 201, spear = 446,
+        Bluesteel  = { name = "Bluesteel",  furnace = 199, sword = 197, helmet = 202, chest = 200, pants = 201, spear = 446, shield = 297,
             matcher = function(c) return c.Name:lower():find("bluesteel", 1, true) ~= nil end },
-        Atlantean  = { name = "Atlantean",  furnace = 362, sword = 357, helmet = 354, chest = 355, pants = 356,
+        Atlantean  = { name = "Atlantean",  furnace = 362, sword = 357, helmet = 354, chest = 355, pants = 356, shield = 358,
             matcher = function(c) return c.Name:lower():find("atlantean", 1, true) ~= nil end },
-        Darksteel  = { name = "Darksteel",  furnace = 269, sword = 267, helmet = 262, chest = 261, pants = 260, spear = 447,
+        Darksteel  = { name = "Darksteel",  furnace = 269, sword = 267, helmet = 262, chest = 261, pants = 260, spear = 447, shield = 298,
             matcher = function(c) return c.Name == "Darksteel Forge" end },
         Samurai    = { name = "Samurai",    furnace = 423, sword = 406, helmet = 404, chest = 403, pants = 402, spear = 448,
             matcher = function(c) return c.Name == "Asian Forge" end },
@@ -4154,6 +4166,9 @@ local function TSG_InitArmor(Window, Library, Icons)
             for _, it in ipairs(items) do
                 if it[1] and isPiece(it[2]) then pcall(function() R.Craft:InvokeServer(it[1], furnace, 1, 0) end) end
             end
+            -- The material's shield is crafted alongside the set (same craft
+            -- remote signature as the Cobalt snippet: itemId, forge, 1, 0).
+            if mat.shield then pcall(function() R.Craft:InvokeServer(mat.shield, furnace, 1, 0) end) end
             task.wait(craftDelay())
             if not flag("pl_armor_craftonly") then equipSet(mat) end
             if not usedExisting and R.DeleteStructure then pcall(function() R.DeleteStructure:FireServer(furnace) end) end
@@ -7340,10 +7355,11 @@ local function TSG_InitMovement(Window, Library, Icons)
     local atlSlotSaved = nil
 
     -- ---------- run animation speed (tied to the Speed slider) ----------
-    -- The Speed hack keeps WalkSpeed at the default 16 and nudge the body along
-    -- with TranslateBy, so the default walk / run animation keeps playing at 1x
-    -- and the legs look wrong. We scale the walk / run tracks up in step with the
-    -- Speed Value slider so the character actually appears to sprint.
+    -- The Speed hack fakes Humanoid.WalkSpeed back to 16 for everyone else, and
+    -- the default Animate script reads that faked value, so the walk / run tracks
+    -- keep playing at 1x even though we really move faster and the legs look
+    -- wrong. We scale the walk / run tracks up in step with the Speed Value
+    -- slider so the character actually appears to sprint.
     local BASE_WALK_SPEED = 16
     local runAnimAcc = 0
     local function isWalkRunTrack(trackObj)
@@ -7383,41 +7399,79 @@ local function TSG_InitMovement(Window, Library, Icons)
     end
 
     -- ========================================================================
+    -- SPEED (metamethod-hooked WalkSpeed)
+    -- ========================================================================
+    -- The user-supplied approach: instead of nudging the body with TranslateBy
+    -- (which left the real WalkSpeed at 16), this script now owns the real
+    -- WalkSpeed while spoofing every read of it back to the default 16:
+    --   * hookmetamethod(game, "__index")    -> external reads of
+    --     Humanoid.WalkSpeed return BASE_WALK_SPEED, so the game / server / other
+    --     scripts still see us walking at normal speed.
+    --   * hookmetamethod(game, "__newindex") -> external writes to
+    --     Humanoid.WalkSpeed are dropped, so the game cannot fight us back.
+    --   * RunService.Stepped                  -> this script writes the real
+    --     WalkSpeed (our own calls bypass the hooks via checkcaller).
+    -- The fake / block only engage while a Speed feature wants the body fast,
+    -- so normal gameplay is untouched while it is off.
+    do
+        local speedFakeActive = false  -- while true: fake reads / block external writes
+        local speedWanted     = false  -- while true: we currently own the real WalkSpeed
+
+        if hookmetamethod and checkcaller then
+            local oldIndex
+            oldIndex = hookmetamethod(game, "__index", function(self, key)
+                if not checkcaller() and speedFakeActive and typeof(self) == "Instance"
+                    and self:IsA("Humanoid") and key == "WalkSpeed" then
+                    return BASE_WALK_SPEED
+                end
+                return oldIndex(self, key)
+            end)
+
+            local oldNewIndex
+            oldNewIndex = hookmetamethod(game, "__newindex", function(self, key, value)
+                if not checkcaller() and speedFakeActive and typeof(self) == "Instance"
+                    and self:IsA("Humanoid") and key == "WalkSpeed" then
+                    return
+                end
+                return oldNewIndex(self, key, value)
+            end)
+        end
+
+        -- Real WalkSpeed wanted right now, or nil when no Speed feature is active.
+        local function speedTarget()
+            if flag("mv_speed") then return flag("mv_speed_value") or 24 end
+            if flag("mv_speed_slotboost") and isSpeedBoostSlotAllowed(flag("mv_speed_slot")) then
+                return flag("mv_speed_value") or 24
+            end
+            return nil
+        end
+
+        -- Physics-step writer: keeps the real WalkSpeed pinned to the slider
+        -- while a Speed feature is on, and hands the default speed back when it
+        -- turns off.
+        track("SpeedWrite", RunService.Stepped:Connect(function()
+            local target = speedTarget()
+            if not target then
+                if speedWanted then
+                    speedWanted, speedFakeActive = false, false
+                    local humanoid = getHumanoid()
+                    if humanoid then pcall(function() humanoid.WalkSpeed = BASE_WALK_SPEED end) end
+                end
+                return
+            end
+            speedWanted, speedFakeActive = true, true
+            local humanoid = getHumanoid()
+            if humanoid and humanoid.WalkSpeed ~= target then
+                pcall(function() humanoid.WalkSpeed = target end)
+            end
+        end))
+    end
+
+    -- ========================================================================
     -- WATCHERS
     -- ========================================================================
-    onChange("mv_speed", function(v)
-        disconnect("SpeedHack")
-        updateRunAnimState()
-        if not v then return end
-        track("SpeedHack", LoopConnect(function(dt)
-            if not isAlive() or freecamActive() then return end
-            local humanoid, character = getHumanoid(), getCharacter()
-            if not humanoid or not character then return end
-            if humanoid:GetState() == Enum.HumanoidStateType.Swimming or character:GetAttribute("inWater") then return end
-            local factor = (flag("mv_speed_value") or 24) - humanoid.WalkSpeed
-            if factor > 0 and humanoid.MoveDirection.Magnitude > 0 then
-                character:TranslateBy(humanoid.MoveDirection * dt * factor)
-            end
-        end))
-    end)
-
-    onChange("mv_speed_slotboost", function(v)
-        disconnect("PlusSpeedBoost")
-        updateRunAnimState()
-        if not v then return end
-        track("PlusSpeedBoost", LoopConnect(function(dt)
-            if not isAlive() or flag("mv_speed") or freecamActive() then return end
-            local humanoid, character = getHumanoid(), getCharacter()
-            if not humanoid or not character then return end
-            if humanoid:GetState() == Enum.HumanoidStateType.Swimming or character:GetAttribute("inWater") then return end
-            if isSpeedBoostSlotAllowed(flag("mv_speed_slot")) then
-                local factor = (flag("mv_speed_value") or 24) - humanoid.WalkSpeed
-                if factor > 0 and humanoid.MoveDirection.Magnitude > 0 then
-                    character:TranslateBy(humanoid.MoveDirection * dt * factor)
-                end
-            end
-        end))
-    end)
+    onChange("mv_speed", function() updateRunAnimState() end)
+    onChange("mv_speed_slotboost", function() updateRunAnimState() end)
 
     onChange("mv_swim", function(v)
         disconnect("SwimBoost")
@@ -7857,11 +7911,12 @@ pcall(flushPendingFlags)
 
 -- ============================================================================
 -- FLY GUI -- the standalone "flygui" window (ported from the user's flygui.txt).
--- A floating Fly window carrying a speed slider + speed read-out, a Toggle fly
--- switch, Up / Down hold-buttons and a close button. It is shown / hidden by the
--- Movement tab's "Fly" toggle (mv_fly) and re-themed to match the menu live; the
--- window's close button clears that toggle. The flight engine is flygui.txt's own
--- (camera-relative, BodyVelocity + BodyGyro, PlatformStand).
+-- A floating Fly window carrying a Toggle fly switch and a close button (the
+-- Up / Down hold-buttons and speed slider were removed). It is shown / hidden by
+-- the Movement tab's "Fly" toggle (mv_fly) and re-themed to match the menu live;
+-- the window's close button clears that toggle. The flight engine is flygui.txt's
+-- own (camera-relative, BodyVelocity + BodyGyro, PlatformStand): the body is
+-- shiftlocked to the camera look direction and you fly toward wherever you look.
 -- ============================================================================
 local function TSG_InitFlyGui(Window, Library, Icons)
     local Players          = game:GetService("Players")
@@ -7881,7 +7936,6 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     -- them whenever the menu theme changes.
     local COLOR_BG_NORMAL  = Theme.Button
     local COLOR_BG_HOVER   = Theme.ButtonHovered
-    local COLOR_BG_PRESS   = Theme.ButtonActive
     local COLOR_TOGGLE_ON  = Theme.Accent
     local COLOR_TOGGLE_OFF = Theme.FrameInactive
     local COLOR_KNOB       = Theme.Text
@@ -7930,7 +7984,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     local main = ref("Frame", {
         Name = "main", Active = true, BorderSizePixel = 0,
         BackgroundColor3 = Theme.WindowBg,
-        AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 210, 0, 120),
+        AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 210, 0, 84),
         Position = UDim2.new(0.5, 0, 0.5, 0), BorderColor3 = Color3.fromRGB(0, 0, 0),
         Parent = screenGui,
     })
@@ -7986,50 +8040,6 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     })
     corner(toggleKnob, 0, true)
 
-    -- ---------- Up button ----------
-    local upBtn = ref("Frame", {
-        Name = "up", Active = true, BorderSizePixel = 0, BackgroundColor3 = Theme.Button,
-        Size = UDim2.new(0, 88, 0, 36), Position = UDim2.fromOffset(12, 74),
-        BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = main,
-    })
-    corner(upBtn, 10)
-    ref("ImageLabel", {
-        Name = "icon", BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-        Image = "rbxassetid://10709768939", Size = UDim2.new(0, 18, 0, 18),
-        BorderColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 1,
-        Position = UDim2.new(0, 10, 0.5, -9), Parent = upBtn,
-    })
-    local upLbl = ref("TextLabel", {
-        Name = "label", BorderSizePixel = 0, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
-        FontFace = TITLE_FONT,
-        TextColor3 = Theme.Text, BackgroundTransparency = 1,
-        Size = UDim2.new(1, -46, 1, 0), BorderColor3 = Color3.fromRGB(0, 0, 0),
-        Text = "Up", Position = UDim2.new(0, 34, 0, 0), Parent = upBtn,
-    })
-    ref("UIScale", { Parent = upBtn })
-
-    -- ---------- Down button ----------
-    local downBtn = ref("Frame", {
-        Name = "down", Active = true, BorderSizePixel = 0, BackgroundColor3 = Theme.Button,
-        Size = UDim2.new(0, 88, 0, 36), Position = UDim2.fromOffset(110, 74),
-        BorderColor3 = Color3.fromRGB(0, 0, 0), Parent = main,
-    })
-    corner(downBtn, 10)
-    ref("ImageLabel", {
-        Name = "icon", BorderSizePixel = 0, BackgroundColor3 = Color3.fromRGB(255, 255, 255),
-        Image = "rbxassetid://10709767827", Size = UDim2.new(0, 18, 0, 18),
-        BorderColor3 = Color3.fromRGB(0, 0, 0), BackgroundTransparency = 1,
-        Position = UDim2.new(0, 10, 0.5, -9), Parent = downBtn,
-    })
-    local downLbl = ref("TextLabel", {
-        Name = "label", BorderSizePixel = 0, TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left,
-        FontFace = TITLE_FONT,
-        TextColor3 = Theme.Text, BackgroundTransparency = 1,
-        Size = UDim2.new(1, -46, 1, 0), BorderColor3 = Color3.fromRGB(0, 0, 0),
-        Text = "Down", Position = UDim2.new(0, 34, 0, 0), Parent = downBtn,
-    })
-    ref("UIScale", { Parent = downBtn })
-
     local closeBtn = ref("Frame", {
         Name = "closebtn", Active = true, BorderSizePixel = 0, BackgroundColor3 = Theme.Button,
         Size = UDim2.new(0, 20, 0, 20), Position = UDim2.new(1, -32, 0, 12),
@@ -8051,7 +8061,6 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     local baseStudsPerSec = 45
 
     local isDraggingWindow = false
-    local isUpPressed, isDownPressed = false, false
     local dragStart = Vector3.zero
     local frameStartPos = UDim2.new()
 
@@ -8162,44 +8171,10 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         end
     end)
 
-    local function setupButton(btn, onHoldStart, onHoldEnd)
-        local scale = btn:FindFirstChildOfClass("UIScale")
-        if not scale then scale = Instance.new("UIScale"); scale.Parent = btn end
-        btn.MouseEnter:Connect(function()
-            TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                { BackgroundColor3 = COLOR_BG_HOVER }):Play()
-        end)
-        btn.MouseLeave:Connect(function()
-            TweenService:Create(btn, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                { BackgroundColor3 = COLOR_BG_NORMAL }):Play()
-            onHoldEnd()
-        end)
-        btn.InputBegan:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                TweenService:Create(scale, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.93 }):Play()
-                TweenService:Create(btn, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { BackgroundColor3 = COLOR_BG_PRESS }):Play()
-                if not isFlying then setFlyState(true) end
-                onHoldStart()
-            end
-        end)
-        btn.InputEnded:Connect(function(input)
-            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-                TweenService:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 }):Play()
-                TweenService:Create(btn, TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-                    { BackgroundColor3 = isMouseOver(btn, input.Position) and COLOR_BG_HOVER or COLOR_BG_NORMAL }):Play()
-                onHoldEnd()
-            end
-        end)
-    end
-
-    setupButton(upBtn, function() isUpPressed = true end, function() isUpPressed = false end)
-    setupButton(downBtn, function() isDownPressed = true end, function() isDownPressed = false end)
-
     main.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             local pos = input.Position
             if isMouseOver(toggleFrame, pos) or
-               isMouseOver(upBtn, pos) or isMouseOver(downBtn, pos) or
                isMouseOver(closeBtn, pos) then
                 return
             end
@@ -8243,19 +8218,16 @@ local function TSG_InitFlyGui(Window, Library, Icons)
             if UserInputService:IsKeyDown(Enum.KeyCode.Space) or UserInputService:IsKeyDown(Enum.KeyCode.E) then vert = vert + 1 end
             if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.Q) then vert = vert - 1 end
         end
-        if isUpPressed then vert = vert + 1 end
-        if isDownPressed then vert = vert - 1 end
-
+        -- Forward / back follow the camera's full look direction (so you fly
+        -- toward whatever you look at, pitch included); strafe follows the
+        -- camera's right vector. The body is shiftlocked to the view below.
         local camCF = camera.CFrame
-        local rawLook, rawRight = camCF.LookVector, camCF.RightVector
-        local flatLook = Vector3.new(rawLook.X, 0, rawLook.Z)
-        if flatLook.Magnitude > 0.001 then flatLook = flatLook.Unit else flatLook = hrp.CFrame.LookVector end
-        local flatRight = Vector3.new(rawRight.X, 0, rawRight.Z)
-        if flatRight.Magnitude > 0.001 then flatRight = flatRight.Unit else flatRight = hrp.CFrame.RightVector end
+        local lookDir = camCF.LookVector
+        local rightDir = camCF.RightVector
 
         local moveDir = Vector3.zero
-        if fwd ~= 0 then moveDir = moveDir + (flatLook * fwd) end
-        if side ~= 0 then moveDir = moveDir + (flatRight * side) end
+        if fwd ~= 0 then moveDir = moveDir + (lookDir * fwd) end
+        if side ~= 0 then moveDir = moveDir + (rightDir * side) end
         if vert ~= 0 then moveDir = moveDir + (Vector3.new(0, 1, 0) * vert) end
 
         if fwd == 0 and side == 0 and UserInputService.TouchEnabled and not UserInputService.MouseEnabled then
@@ -8270,10 +8242,12 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         if currentVelocity.Magnitude < 0.05 and targetVel.Magnitude == 0 then currentVelocity = Vector3.zero end
         if bodyVelocity and bodyVelocity.Parent then bodyVelocity.Velocity = currentVelocity end
         if bodyGyro and bodyGyro.Parent then
-            local baseCF = CFrame.lookAt(hrp.Position, hrp.Position + flatLook)
-            local forwardRatio = math.clamp(currentVelocity:Dot(flatLook) / math.max(maxSpeedStuds, 1), -1, 1)
+            -- Body faces the camera's look direction (shiftlock), with a small
+            -- lean into the direction of travel.
+            local baseCF = CFrame.lookAt(hrp.Position, hrp.Position + lookDir)
+            local forwardRatio = math.clamp(currentVelocity:Dot(lookDir) / math.max(maxSpeedStuds, 1), -1, 1)
             local pitch = -math.rad(22) * forwardRatio
-            local strafeRatio = math.clamp(currentVelocity:Dot(flatRight) / math.max(maxSpeedStuds, 1), -1, 1)
+            local strafeRatio = math.clamp(currentVelocity:Dot(rightDir) / math.max(maxSpeedStuds, 1), -1, 1)
             local roll = -math.rad(16) * strafeRatio
             local targetCF = baseCF * CFrame.Angles(pitch, 0, roll)
             bodyGyro.CFrame = bodyGyro.CFrame:Lerp(targetCF, math.clamp(dt * 15, 0, 1))
@@ -8301,7 +8275,6 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     local function applyTheme()
         COLOR_BG_NORMAL  = Theme.Button
         COLOR_BG_HOVER   = Theme.ButtonHovered
-        COLOR_BG_PRESS   = Theme.ButtonActive
         COLOR_TOGGLE_ON  = Theme.Accent
         COLOR_TOGGLE_OFF = Theme.FrameInactive
         COLOR_KNOB       = Theme.Text
@@ -8314,10 +8287,6 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         toggleLabel.TextColor3 = Theme.TextDisabled
         toggleKnob.BackgroundColor3 = Theme.Text
         toggleFrame.BackgroundColor3 = isFlying and Theme.Accent or Theme.FrameInactive
-        upBtn.BackgroundColor3 = Theme.Button
-        downBtn.BackgroundColor3 = Theme.Button
-        upLbl.TextColor3 = Theme.Text
-        downLbl.TextColor3 = Theme.Text
         closeBtn.BackgroundColor3 = Theme.Button
         closeLbl.TextColor3 = Theme.Text
     end
