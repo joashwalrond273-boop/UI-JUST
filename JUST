@@ -348,10 +348,9 @@ pa1:AddDropdown({ Name = "Armor Piece", Items = { "Helmet", "Chestplate", "Pants
 
 -- ---------- SHIELD AUTO EQUIP ----------
 -- Watches the weapon you are holding and equips the matching shield through the
--- same clothing remote the Cobalt snippet uses (equipClothing -> "inventory", slot, shieldId).
-local ps1 = PArmor:AddGroup("Shield Auto Equip", Icons.axe_battle, "Left", 120)
+-- same clothing remote the Cobalt snippet uses (equipClothing -> "inventory", 5, shieldId).
+local ps1 = PArmor:AddGroup("Shield Auto Equip", Icons.axe_battle, "Left", 90)
 ps1:AddCheckbox({ Name = "Shield Auto Equip", Flag = "pl_armor_shield_auto" })
-ps1:AddDropdown({ Name = "Shield Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "5", Flag = "pl_armor_shieldslot" })
 
 local pa2 = PArmor:AddGroup("Config", Icons.feather, "Right", 175)
 pa2:AddCheckbox({ Name = "Equip Only Mode", Flag = "pl_armor_equiponly" })
@@ -4081,7 +4080,6 @@ local function TSG_InitArmor(Window, Library, Icons)
 
     local function armorSlot() return tonumber(flag("pl_armor_slot")) or 5 end
     local function spearSlot() return tonumber(flag("pl_armor_spearslot")) or 3 end
-    local function shieldSlot() return tonumber(flag("pl_armor_shieldslot")) or 5 end
     local function craftDelay() return 1 / math.max(0.1, flag("pl_armor_craftspeed") or 3) end
     local function isPiece(name)
         local sel = flag("pl_armor_piece")
@@ -4141,9 +4139,9 @@ local function TSG_InitArmor(Window, Library, Icons)
         if isPiece("Helmet") then pcall(function() R.EquipClothing:InvokeServer("inventory", 1, mat.helmet) end) end
         if isPiece("Chestplate") then pcall(function() R.EquipClothing:InvokeServer("inventory", 2, mat.chest) end) end
         if isPiece("Pants") then pcall(function() R.EquipClothing:InvokeServer("inventory", 3, mat.pants) end) end
-        -- Shields travel through the clothing remote too (slot 5 by default), which
-        -- is exactly what the Cobalt snippet does: equipClothing("inventory", 5, 297).
-        if mat.shield and isPiece("Shield") then pcall(function() R.EquipClothing:InvokeServer("inventory", shieldSlot(), mat.shield) end) end
+        -- Shields travel through the clothing remote too (slot 5), which is exactly
+        -- what the Cobalt snippet does: equipClothing("inventory", 5, 297).
+        if mat.shield and isPiece("Shield") then pcall(function() R.EquipClothing:InvokeServer("inventory", 5, mat.shield) end) end
     end
 
     local function craftArmor(mat)
@@ -4260,8 +4258,8 @@ local function TSG_InitArmor(Window, Library, Icons)
         [447] = 298, -- Darksteel Spear  -> Darksteel Shield
         [357] = 358, -- Atlantean Sword  -> Atlantean Shield
     }
-    -- Spears whose material has no shield of its own (Samurai Spear) still equip
-    -- a shield: the best one owned, falling back to the Bluesteel Shield.
+    -- Spears whose material has no shield of its own (Samurai Spear) still equip a
+    -- shield: the best one owned, tracked from best to basic.
     local SHIELD_SPEAR_FALLBACK = { [448] = true }              -- Samurai Spear
     local SHIELD_TIER_ORDER = { 358, 298, 297 }                 -- Atlantean -> Darksteel -> Bluesteel
 
@@ -4281,28 +4279,35 @@ local function TSG_InitArmor(Window, Library, Icons)
         return nil
     end
 
-    -- Re-equips on a short interval for the whole time a mapped weapon is held, so
-    -- the shield is kept on (and comes back if the game strips it) instead of
-    -- firing just once.
+    -- Fires once each time a mapped weapon is taken out: the shield is equipped the
+    -- moment you swap onto the weapon, and nothing more happens while you keep
+    -- holding it (no re-equipping every tick).
+    local lastShieldWeapon
     local shieldAcc = 0
     TSG_Loop.connect(function(dt)
-        if not flag("pl_armor_shield_auto") then return end
+        if not flag("pl_armor_shield_auto") then lastShieldWeapon = nil; return end
         shieldAcc += dt or 0
-        if shieldAcc < 0.5 then return end
+        if shieldAcc < 0.2 then return end
         shieldAcc = 0
         if not R.EquipClothing then return end
         local weaponId = getEquippedWeaponId()
-        if not weaponId then return end
+        if not weaponId then lastShieldWeapon = nil; return end
+        if not SHIELD_FOR_WEAPON[weaponId] and not SHIELD_SPEAR_FALLBACK[weaponId] then
+            lastShieldWeapon = nil
+            return
+        end
+        if weaponId == lastShieldWeapon then return end
+        lastShieldWeapon = weaponId
+
         local shieldId = SHIELD_FOR_WEAPON[weaponId]
-        if not shieldId and SHIELD_SPEAR_FALLBACK[weaponId] then
+        if not shieldId then
             local inventory = (ClientData and ClientData.getInventory()) or {}
             for _, sid in ipairs(SHIELD_TIER_ORDER) do
                 if ownsItem(inventory, sid) then shieldId = sid; break end
             end
             shieldId = shieldId or 297
         end
-        if not shieldId then return end
-        pcall(function() R.EquipClothing:InvokeServer("inventory", shieldSlot(), shieldId) end)
+        pcall(function() R.EquipClothing:InvokeServer("inventory", 5, shieldId) end)
     end)
 
     notify("Armor backend loaded.", "Neverlose")
@@ -8049,7 +8054,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     local main = ref("Frame", {
         Name = "main", Active = true, BorderSizePixel = 0,
         BackgroundColor3 = Theme.WindowBg,
-        AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 210, 0, 84),
+        AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.new(0, 210, 0, 120),
         Position = UDim2.new(0.5, 0, 0.5, 0), BorderColor3 = Color3.fromRGB(0, 0, 0),
         Parent = screenGui,
     })
@@ -8117,17 +8122,34 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         Size = UDim2.new(1, 0, 1, 0), BorderColor3 = Color3.fromRGB(0, 0, 0), Text = "X", Parent = closeBtn,
     })
 
+    -- ---------- up / down hold-buttons ----------
+    -- Hold these to glide straight up or down, exactly like flygui.txt's up / down.
+    local function makeHoldButton(nm, x, text)
+        local btn = ref("TextButton", {
+            Name = nm, Active = true, BorderSizePixel = 0, AutoButtonColor = false,
+            Position = UDim2.fromOffset(x, 76), Size = UDim2.fromOffset(89, 28),
+            BackgroundColor3 = Theme.Button, Text = text, FontFace = TITLE_FONT,
+            TextSize = 14, TextColor3 = Theme.Text, BorderColor3 = Color3.fromRGB(0, 0, 0),
+            Parent = main,
+        })
+        corner(btn, 8)
+        return btn
+    end
+    local upBtn = makeHoldButton("upbtn", 12, "UP")
+    local downBtn = makeHoldButton("downbtn", 109, "DOWN")
+
     -- ================= logic (ported from flygui.txt's "fly" script) =================
     local uiScaleObj = main:FindFirstChildOfClass("UIScale")
 
     local isFlying = false
-    -- Engine state ported 1:1 from FLYTEST.txt: a ramping flySpeed (studs/s) that
-    -- feeds a camera-relative BodyVelocity, plus the current / last input axes so
-    -- the glide keeps its momentum for a moment after you release the keys.
-    local maxFlySpeed = 50
-    local flySpeed = 0
-    local ctrl = { f = 0, b = 0, l = 0, r = 0 }
-    local lastCtrl = { f = 0, b = 0, l = 0, r = 0 }
+    -- flygui.txt drives speed as (currentSpeed * baseStudsPerSec); this menu carries
+    -- no speed slider, so the multiplier is pinned to its default of 1. Vertical
+    -- travel is driven by the up / down hold-buttons (and Space/E, Shift/Ctrl/Q).
+    local currentSpeed = 1
+    local baseStudsPerSec = 45
+    local currentVelocity = Vector3.zero
+    local isUpPressed = false
+    local isDownPressed = false
 
     local isDraggingWindow = false
     local dragStart = Vector3.zero
@@ -8184,25 +8206,18 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         hrp = character:FindFirstChild("HumanoidRootPart")
         if not humanoid or not hrp then return end
         cleanupMovers()
-        -- FLYTEST lifts the character out of the walking state with PlatformStand
-        -- and freezes the animator so the walk / swim clips don't fight the flight.
+        -- flygui.txt lifts the character into the Physics state so the walk / swim
+        -- clips and gravity stop fighting the movers.
         humanoid.PlatformStand = true
-        local animate = character:FindFirstChild("Animate")
-        if animate then animate.Disabled = true end
-        for _, track in ipairs(humanoid:GetPlayingAnimationTracks()) do
-            pcall(function() track:AdjustSpeed(0) end)
-        end
-        flySpeed = 0
-        ctrl = { f = 0, b = 0, l = 0, r = 0 }
-        lastCtrl = { f = 0, b = 0, l = 0, r = 0 }
+        humanoid:ChangeState(Enum.HumanoidStateType.Physics)
         local bv = Instance.new("BodyVelocity")
         bv.Name = "FlyVelocity"; bv.MaxForce = Vector3.new(9e9, 9e9, 9e9)
-        -- The tiny upward bias is FLYTEST's: it un-sticks you from the ground so
-        -- the hover doesn't start pinned to the floor.
-        bv.Velocity = Vector3.new(0, 0.1, 0); bv.Parent = hrp; bodyVelocity = bv
+        bv.Velocity = Vector3.zero; bv.Parent = hrp; bodyVelocity = bv
         local bg = Instance.new("BodyGyro")
         bg.Name = "FlyGyro"; bg.MaxTorque = Vector3.new(9e9, 9e9, 9e9)
-        bg.P = 9e4; bg.CFrame = hrp.CFrame; bg.Parent = hrp; bodyGyro = bg
+        bg.P = 15000; bg.D = 600; bg.CFrame = hrp.CFrame; bg.Parent = hrp; bodyGyro = bg
+        currentVelocity = Vector3.zero
+        isUpPressed, isDownPressed = false, false
     end
 
     local function stopFlight()
@@ -8211,13 +8226,8 @@ local function TSG_InitFlyGui(Window, Library, Icons)
             humanoid.PlatformStand = false
             humanoid:ChangeState(Enum.HumanoidStateType.Running)
         end
-        if character then
-            local animate = character:FindFirstChild("Animate")
-            if animate then animate.Disabled = false end
-        end
-        flySpeed = 0
-        ctrl = { f = 0, b = 0, l = 0, r = 0 }
-        lastCtrl = { f = 0, b = 0, l = 0, r = 0 }
+        currentVelocity = Vector3.zero
+        isUpPressed, isDownPressed = false, false
     end
 
     local function setFlyState(enable)
@@ -8255,10 +8265,37 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         end
     end)
 
+    -- Hold-to-nudge up / down. As in flygui.txt, pressing either button also arms
+    -- the flight, so the button works straight away.
+    local function hookHold(btn, key)
+        btn.MouseEnter:Connect(function()
+            TweenService:Create(btn, TweenInfo.new(0.15), { BackgroundColor3 = COLOR_BG_HOVER }):Play()
+        end)
+        btn.MouseLeave:Connect(function()
+            TweenService:Create(btn, TweenInfo.new(0.2), { BackgroundColor3 = COLOR_BG_NORMAL }):Play()
+        end)
+        btn.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                if not isFlying then setFlyState(true) end
+                if key == "up" then isUpPressed = true else isDownPressed = true end
+                TweenService:Create(btn, TweenInfo.new(0.08), { BackgroundColor3 = Theme.ButtonActive }):Play()
+            end
+        end)
+        btn.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                if key == "up" then isUpPressed = false else isDownPressed = false end
+                TweenService:Create(btn, TweenInfo.new(0.15), { BackgroundColor3 = COLOR_BG_NORMAL }):Play()
+            end
+        end)
+    end
+    hookHold(upBtn, "up")
+    hookHold(downBtn, "down")
+
     main.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             local pos = input.Position
             if isMouseOver(toggleFrame, pos) or
+               isMouseOver(upBtn, pos) or isMouseOver(downBtn, pos) or
                isMouseOver(closeBtn, pos) then
                 return
             end
@@ -8294,50 +8331,60 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         if not isFlying then return end
         if not character or not humanoid or not hrp or not hrp.Parent then return end
 
-        -- Read the movement keys into FLYTEST's ctrl axes (f / b = forward-back,
-        -- l / r = strafe). There is no vertical axis in FLYTEST: you rise by
-        -- looking up while moving forward, which the camera look-vector handles.
-        ctrl = { f = 0, b = 0, l = 0, r = 0 }
+        -- Read the movement keys into forward / strafe / vertical axes, exactly as
+        -- flygui.txt does, then fold in the up / down hold-buttons on the vertical.
+        local fwd, side, vert = 0, 0, 0
         if not UserInputService:GetFocusedTextBox() then
-            if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then ctrl.f = ctrl.f + 1 end
-            if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then ctrl.b = ctrl.b - 1 end
-            if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then ctrl.r = ctrl.r + 1 end
-            if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then ctrl.l = ctrl.l - 1 end
+            if UserInputService:IsKeyDown(Enum.KeyCode.W) or UserInputService:IsKeyDown(Enum.KeyCode.Up) then fwd = fwd + 1 end
+            if UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down) then fwd = fwd - 1 end
+            if UserInputService:IsKeyDown(Enum.KeyCode.D) or UserInputService:IsKeyDown(Enum.KeyCode.Right) then side = side + 1 end
+            if UserInputService:IsKeyDown(Enum.KeyCode.A) or UserInputService:IsKeyDown(Enum.KeyCode.Left) then side = side - 1 end
+            if UserInputService:IsKeyDown(Enum.KeyCode.Space) or UserInputService:IsKeyDown(Enum.KeyCode.E) then vert = vert + 1 end
+            if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.Q) then vert = vert - 1 end
         end
+        if isUpPressed then vert = vert + 1 end
+        if isDownPressed then vert = vert - 1 end
 
-        -- FLYTEST's speed ramp: accelerate while a move key is held, coast down
-        -- once it is released.
-        if ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0 then
-            flySpeed = flySpeed + 0.5 + (flySpeed / maxFlySpeed)
-            if flySpeed > maxFlySpeed then flySpeed = maxFlySpeed end
-        elseif flySpeed ~= 0 then
-            flySpeed = flySpeed - 1
-            if flySpeed < 0 then flySpeed = 0 end
-        end
-
-        -- The full camera-relative velocity -- including its vertical component --
-        -- is handed straight to the BodyVelocity. This is the part that lifts you
-        -- off the ground: with the pitch baked into LookVector, holding forward
-        -- while you look up carries you upward. Velocity zero = gravity cancelled,
-        -- so releasing the keys leaves you hovering in place.
         local camCF = camera.CFrame
+        local rawLook = camCF.LookVector
+        local rawRight = camCF.RightVector
+
+        local flatLook = Vector3.new(rawLook.X, 0, rawLook.Z)
+        flatLook = flatLook.Magnitude > 0.001 and flatLook.Unit or hrp.CFrame.LookVector
+        local flatRight = Vector3.new(rawRight.X, 0, rawRight.Z)
+        flatRight = flatRight.Magnitude > 0.001 and flatRight.Unit or hrp.CFrame.RightVector
+
+        local moveDir = Vector3.zero
+        if fwd ~= 0 then moveDir = moveDir + (flatLook * fwd) end
+        if side ~= 0 then moveDir = moveDir + (flatRight * side) end
+        if vert ~= 0 then moveDir = moveDir + (Vector3.new(0, 1, 0) * vert) end
+
+        local maxSpeedStuds = currentSpeed * baseStudsPerSec
+        local targetVel = Vector3.zero
+        if moveDir.Magnitude > 0.01 then
+            targetVel = moveDir.Unit * maxSpeedStuds
+        end
+
+        -- Ease into the target velocity while moving (accel 14) and drift to a stop
+        -- when idle (accel 10). At rest the BodyVelocity is zero, which cancels
+        -- gravity, so releasing every key leaves the character hovering in place.
+        local accel = (targetVel.Magnitude > 0) and 14 or 10
+        currentVelocity = currentVelocity:Lerp(targetVel, math.clamp(dt * accel, 0, 1))
+        if currentVelocity.Magnitude < 0.05 and targetVel.Magnitude == 0 then
+            currentVelocity = Vector3.zero
+        end
+
         if bodyVelocity and bodyVelocity.Parent then
-            if ctrl.l + ctrl.r ~= 0 or ctrl.f + ctrl.b ~= 0 then
-                bodyVelocity.Velocity = ((camCF.LookVector * (ctrl.f + ctrl.b)) +
-                    ((camCF * CFrame.new(ctrl.l + ctrl.r, (ctrl.f + ctrl.b) * 0.2, 0).p) - camCF.p)) * flySpeed
-                lastCtrl = { f = ctrl.f, b = ctrl.b, l = ctrl.l, r = ctrl.r }
-            elseif flySpeed ~= 0 then
-                bodyVelocity.Velocity = ((camCF.LookVector * (lastCtrl.f + lastCtrl.b)) +
-                    ((camCF * CFrame.new(lastCtrl.l + lastCtrl.r, (lastCtrl.f + lastCtrl.b) * 0.2, 0).p) - camCF.p)) * flySpeed
-            else
-                bodyVelocity.Velocity = Vector3.zero
-            end
+            bodyVelocity.Velocity = currentVelocity
         end
 
         if bodyGyro and bodyGyro.Parent then
-            -- Shiftlock: the body faces the camera's look direction, leaning into
-            -- forward flight exactly like FLYTEST's gyro target.
-            bodyGyro.CFrame = camCF * CFrame.Angles(-math.rad((ctrl.f + ctrl.b) * 50 * flySpeed / maxFlySpeed), 0, 0)
+            local baseCF = CFrame.lookAt(hrp.Position, hrp.Position + flatLook)
+            local forwardRatio = math.clamp(currentVelocity:Dot(flatLook) / math.max(maxSpeedStuds, 1), -1, 1)
+            local pitch = -math.rad(22) * forwardRatio
+            local strafeRatio = math.clamp(currentVelocity:Dot(flatRight) / math.max(maxSpeedStuds, 1), -1, 1)
+            local roll = -math.rad(16) * strafeRatio
+            bodyGyro.CFrame = bodyGyro.CFrame:Lerp(baseCF * CFrame.Angles(pitch, 0, roll), math.clamp(dt * 15, 0, 1))
         end
     end)
 
@@ -8376,6 +8423,10 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         toggleFrame.BackgroundColor3 = isFlying and Theme.Accent or Theme.FrameInactive
         closeBtn.BackgroundColor3 = Theme.Button
         closeLbl.TextColor3 = Theme.Text
+        upBtn.BackgroundColor3 = Theme.Button
+        upBtn.TextColor3 = Theme.Text
+        downBtn.BackgroundColor3 = Theme.Button
+        downBtn.TextColor3 = Theme.Text
     end
 
     -- Accent glow that slowly breathes around the window border.
