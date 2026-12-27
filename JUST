@@ -4259,9 +4259,10 @@ local function TSG_InitArmor(Window, Library, Icons)
         [357] = 358, -- Atlantean Sword  -> Atlantean Shield
     }
     -- Spears whose material has no shield of its own (Samurai Spear) still equip a
-    -- shield: the best one owned, tracked from best to basic.
+    -- shield: the best one owned, tracked from best to basic. Order from ITEMS.txt
+    -- itemTier (Darksteel 7 > Atlantean/Bluesteel 6 > Steel 5 > Iron 4 > Bronze 3 > Wooden 2).
     local SHIELD_SPEAR_FALLBACK = { [448] = true }              -- Samurai Spear
-    local SHIELD_TIER_ORDER = { 358, 298, 297 }                 -- Atlantean -> Darksteel -> Bluesteel
+    local SHIELD_TIER_ORDER = { 298, 358, 297, 296, 295, 294, 293 }
 
     local function getEquippedWeaponId()
         local id = tonumber(LocalPlayer:GetAttribute("equippedTool"))
