@@ -340,21 +340,19 @@ pa1:AddButton({ Name = "Atlantean", Callback = function() if TSG.Actions.armorAt
 pa1:AddButton({ Name = "Darksteel", Callback = function() if TSG.Actions.armorDarksteel then TSG.Actions.armorDarksteel() end end })
 pa1:AddButton({ Name = "Samurai", Callback = function() if TSG.Actions.armorSamurai then TSG.Actions.armorSamurai() end end })
 pa1:AddButton({ Name = "Juggernaut", Callback = function() if TSG.Actions.armorJuggernaut then TSG.Actions.armorJuggernaut() end end })
+pa1:AddDropdown({ Name = "Armor Piece", Items = { "Helmet", "Chestplate", "Pants", "Sword", "Spear", "Shield" },
+    Default = { Helmet = true, Chestplate = true, Pants = true, Sword = true, Spear = true, Shield = true }, Multi = true, Flag = "pl_armor_piece" })
 pa1:AddSlider({ Name = "Craft Speed", Min = 1, Max = 20, Default = 3, Flag = "pl_armor_craftspeed" })
 pa1:AddDropdown({ Name = "Sword Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "5", Flag = "pl_armor_slot" })
 pa1:AddDropdown({ Name = "Spear Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "3", Flag = "pl_armor_spearslot" })
-pa1:AddDropdown({ Name = "Armor Piece", Items = { "Helmet", "Chestplate", "Pants", "Sword", "Spear", "Shield" },
-    Default = { Helmet = true, Chestplate = true, Pants = true, Sword = true, Spear = true, Shield = true }, Multi = true, Flag = "pl_armor_piece" })
-
--- ---------- SHIELD AUTO EQUIP ----------
--- Watches the weapon you are holding and equips the matching shield through the
--- same clothing remote the Cobalt snippet uses (equipClothing -> "inventory", 5, shieldId).
-local ps1 = PArmor:AddGroup("Shield Auto Equip", Icons.axe_battle, "Left", 90)
-ps1:AddCheckbox({ Name = "Shield Auto Equip", Flag = "pl_armor_shield_auto" })
 
 local pa2 = PArmor:AddGroup("Config", Icons.feather, "Right", 175)
 pa2:AddCheckbox({ Name = "Equip Only Mode", Flag = "pl_armor_equiponly" })
 pa2:AddCheckbox({ Name = "Craft Only", Flag = "pl_armor_craftonly" })
+-- Watches the weapon you are holding and equips the matching shield through the
+-- same clothing remote the Cobalt snippet uses (equipClothing -> "inventory", 5, shieldId).
+pa2:AddCheckbox({ Name = "Shield Auto Equip", Flag = "pl_armor_shield_auto" })
+pa2:AddSlider({ Name = "Equip Delay", Min = 0, Max = 10, Default = 2, Decimals = 1, Suffix = "s", Flag = "pl_armor_shieldspeed" })
 pa2:AddButton({ Name = "Equip Best Armor", Callback = function() if TSG.Actions.equipBestArmor then TSG.Actions.equipBestArmor() end end })
 pa2:AddButton({ Name = "Equip Best Sword", Callback = function() if TSG.Actions.equipBestSword then TSG.Actions.equipBestSword() end end })
 
@@ -3551,7 +3549,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- off the tab bar.
     local PInteract = PlayersTab:AddSubtab("Interactions")
 
-    local spg1 = PInteract:AddGroup("Spectate", Icons.ghost, "Left", 210)
+    local spg1 = PInteract:AddGroup("Freecam", Icons.ghost, "Left", 210)
     spg1:AddCheckbox({ Name = "Freecam", Flag = "mn_spec_freecam" })
     spg1:AddSlider({ Name = "Freecam Speed", Min = 5, Max = 300, Default = 50, Flag = "mn_spec_freecam_speed" })
     spg1:AddSlider({ Name = "Turn Speed", Min = 10, Max = 150, Default = 100, Flag = "mn_spec_turn" })
@@ -4280,25 +4278,37 @@ local function TSG_InitArmor(Window, Library, Icons)
         return nil
     end
 
-    -- Fires once each time a mapped weapon is taken out: the shield is equipped the
-    -- moment you swap onto the weapon, and nothing more happens while you keep
-    -- holding it (no re-equipping every tick).
-    local lastShieldWeapon
+    -- Fires once each time a mapped weapon is taken out, after the "Equip Delay"
+    -- (default 2s): the shield is equipped once you have held the weapon that long,
+    -- and nothing more happens while you keep holding it (no re-equipping every tick).
+    local shieldState = { weapon = nil, since = 0, equipped = false }
     local shieldAcc = 0
+    local function resetShieldState()
+        shieldState.weapon = nil
+        shieldState.equipped = false
+    end
     TSG_Loop.connect(function(dt)
-        if not flag("pl_armor_shield_auto") then lastShieldWeapon = nil; return end
+        if not flag("pl_armor_shield_auto") then resetShieldState(); return end
         shieldAcc += dt or 0
         if shieldAcc < 0.2 then return end
         shieldAcc = 0
         if not R.EquipClothing then return end
         local weaponId = getEquippedWeaponId()
-        if not weaponId then lastShieldWeapon = nil; return end
+        if not weaponId then resetShieldState(); return end
         if not SHIELD_FOR_WEAPON[weaponId] and not SHIELD_SPEAR_FALLBACK[weaponId] then
-            lastShieldWeapon = nil
+            resetShieldState()
             return
         end
-        if weaponId == lastShieldWeapon then return end
-        lastShieldWeapon = weaponId
+        if weaponId ~= shieldState.weapon then
+            shieldState.weapon = weaponId
+            shieldState.since = tick()
+            shieldState.equipped = false
+        end
+        if shieldState.equipped then return end
+        local delay = tonumber(flag("pl_armor_shieldspeed"))
+        if delay == nil then delay = 2 end
+        if tick() - shieldState.since < delay then return end
+        shieldState.equipped = true
 
         local shieldId = SHIELD_FOR_WEAPON[weaponId]
         if not shieldId then
