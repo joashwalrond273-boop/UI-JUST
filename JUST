@@ -1386,16 +1386,16 @@ local function TSG_InitCombat(Window, Library, Icons)
 
         -- Camlock splits by terrain: on land it also steers the camera lock and the
         -- torso rotation, but in water those are what mangled the swim animation, so
-        -- only the aimbot runs there. The water aim keeps the same target / FOV /
-        -- Spear-Sword preset / Slot System config, but never touches the mouse lock
-        -- (releasing it every frame fought shiftlock and sent the character swimming
-        -- backwards) and leaves AutoRotate at its default.
+        -- only the aim runs there. The water aim keeps the same target / FOV /
+        -- Spear-Sword preset / Slot System config, but touches NOTHING else - no mouse
+        -- lock, no AutoRotate, no torso / root CFrame. (Releasing the mouse every frame
+        -- fought shiftlock, and forcing AutoRotate every frame fought the swim state:
+        -- either one sent the character swimming backwards.)
         local inWater = camlockInWater(LocalPlayer.Character, root)
-        if inWater then hum.AutoRotate = true end
 
         if AimlockTargetPlayer then
             camlockTarget = nil
-            hum.AutoRotate = true
+            if not inWater then hum.AutoRotate = true end
             return
         end
 
@@ -1691,7 +1691,9 @@ local function TSG_InitCombat(Window, Library, Icons)
                 UserInputService.MouseBehavior = Enum.MouseBehavior.Default
                 UserInputService.MouseIconEnabled = true
             end
-            hum.AutoRotate = true
+            -- AutoRotate is a land-only write too: forcing it in water fights the
+            -- swim state / shiftlock.
+            if not inWater then hum.AutoRotate = true end
             if outlineActive and not inWater and (root.Position - myPos).Magnitude > 0.01 then
                 root.CFrame = CFrame.new(root.Position, root.Position + root.CFrame.LookVector)
             end
@@ -3556,10 +3558,16 @@ local function TSG_InitCombat(Window, Library, Icons)
                 track("Camlock", RunService.RenderStepped:Connect(camlockFrame))
                 Window:Notify("Enabled", "Camlock")
             else
-                UserInputService.MouseBehavior = Enum.MouseBehavior.Default
-                UserInputService.MouseIconEnabled = true
-                local hum = getHumanoid()
-                if hum then hum.AutoRotate = true end
+                -- Only restore the mouse / AutoRotate on land. In water camlock never
+                -- touched them, so forcing "Default" here would fight shiftlock and
+                -- glitch the swim on the exact frame the slot system turns it off.
+                local inWater = camlockInWater(LocalPlayer.Character, getRootPart())
+                if not inWater then
+                    UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+                    UserInputService.MouseIconEnabled = true
+                    local hum = getHumanoid()
+                    if hum then hum.AutoRotate = true end
+                end
             end
         end,
     })
