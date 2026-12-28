@@ -7538,6 +7538,8 @@ local function TSG_InitMovement(Window, Library, Icons)
     --     WalkSpeed (our own calls bypass the hooks via checkcaller).
     -- The fake / block only engage while a Speed feature wants the body fast,
     -- so normal gameplay is untouched while it is off.
+    local syncSpeedWrite  -- assigned in the block below; re-checks if the writer loop should run
+
     do
         local speedFakeActive = false  -- while true: fake reads / block external writes
         local speedWanted     = false  -- while true: we currently own the real WalkSpeed
@@ -7573,8 +7575,10 @@ local function TSG_InitMovement(Window, Library, Icons)
 
         -- Physics-step writer: keeps the real WalkSpeed pinned to the slider
         -- while a Speed feature is on, and hands the default speed back when it
-        -- turns off.
-        track("SpeedWrite", RunService.Stepped:Connect(function()
+        -- turns off. It is only connected while a Speed feature actually wants
+        -- the body fast, so the physics step carries no callback at all (and the
+        -- read / newindex hooks stay disarmed) the rest of the time.
+        local function speedStep()
             local target = speedTarget()
             if not target then
                 if speedWanted then
@@ -7589,14 +7593,28 @@ local function TSG_InitMovement(Window, Library, Icons)
             if humanoid and humanoid.WalkSpeed ~= target then
                 pcall(function() humanoid.WalkSpeed = target end)
             end
-        end))
+        end
+        syncSpeedWrite = function()
+            -- Connect only while a Speed feature is switched on. The loop itself
+            -- still re-checks the slot allowance every step, so switching away
+            -- from the boost slot mid-use behaves exactly as it did before.
+            if flag("mv_speed") or flag("mv_speed_slotboost") then
+                if not Connections["SpeedWrite"] then
+                    track("SpeedWrite", RunService.Stepped:Connect(speedStep))
+                end
+            elseif Connections["SpeedWrite"] then
+                speedStep()  -- final pass: hands the default speed back
+                disconnect("SpeedWrite")
+            end
+        end
+        syncSpeedWrite()
     end
 
     -- ========================================================================
     -- WATCHERS
     -- ========================================================================
-    onChange("mv_speed", function() updateRunAnimState() end)
-    onChange("mv_speed_slotboost", function() updateRunAnimState() end)
+    onChange("mv_speed", function() updateRunAnimState(); if syncSpeedWrite then syncSpeedWrite() end end)
+    onChange("mv_speed_slotboost", function() updateRunAnimState(); if syncSpeedWrite then syncSpeedWrite() end end)
 
     onChange("mv_swim", function(v)
         disconnect("SwimBoost")
@@ -8212,6 +8230,11 @@ local function TSG_InitFlyGui(Window, Library, Icons)
 
     local character, humanoid, hrp, bodyVelocity, bodyGyro
 
+    -- Per-frame flight mover. It is only connected while flight is engaged, so a
+    -- RenderStepped callback is not sitting in the frame loop whenever fly is off.
+    local flyStep
+    local flyConn
+
     local function isMouseOver(guiObject, mousePos)
         local pos = guiObject.AbsolutePosition
         local size = guiObject.AbsoluteSize
@@ -8288,6 +8311,14 @@ local function TSG_InitFlyGui(Window, Library, Icons)
     local function setFlyState(enable)
         if isFlying == enable then return end
         isFlying = enable
+        -- Attach the per-frame mover only while flying, and drop it the moment
+        -- flight ends, so it contributes nothing to the frame loop when off.
+        if isFlying then
+            if not flyConn then flyConn = RunService.RenderStepped:Connect(function(dt) flyStep(dt) end) end
+        elseif flyConn then
+            flyConn:Disconnect()
+            flyConn = nil
+        end
         local tInfo = TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
         if isFlying then
             TweenService:Create(toggleFrame, tInfo, { BackgroundColor3 = COLOR_TOGGLE_ON }):Play()
@@ -8382,7 +8413,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         end
     end)
 
-    RunService.RenderStepped:Connect(function(dt)
+    flyStep = function(dt)
         if not isFlying then return end
         if not character or not humanoid or not hrp or not hrp.Parent then return end
 
@@ -8460,7 +8491,7 @@ local function TSG_InitFlyGui(Window, Library, Icons)
             local roll = -math.rad(16) * strafeRatio
             bodyGyro.CFrame = bodyGyro.CFrame:Lerp(baseCF * CFrame.Angles(pitch, 0, roll), math.clamp(dt * 15, 0, 1))
         end
-    end)
+    end
 
     local function onCharacterAdded(newChar)
         character = newChar
