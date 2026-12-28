@@ -75,54 +75,7 @@ local MovementTab = Window:AddTab("Movement", Icons.mouse, 2)
 Window:AddCategory("Miscellaneous")
 local EspTab = Window:AddTab("ESP", Icons.ghost, 2)
 local TeleportTab = Window:AddTab("Teleport", Icons.dagger, 2)
-local ItemsTab = Window:AddTab("Items", Icons.hammer, 2)
 local Config = Window:AddTab("Config", Icons.code, 0)
-
--- ---------- ITEMS: live item database ----------
--- Full-width, searchable browser over the game's Items registry. The board keeps
--- re-querying GetItems() until it returns rows, so it fills in on its own once the
--- registry module has been required during backend init (the module is NOT
--- required here, keeping the UI build side-effect free).
-do
-    local sub = ItemsTab:AddSubtab("Database")
-
-    local function loadItems()
-        local RS = game:GetService("ReplicatedStorage")
-        local gameFolder = RS:FindFirstChild("game")
-        local mod = gameFolder and gameFolder:FindFirstChild("Items")
-        if not mod then return nil end
-        local ok, res = pcall(require, mod)
-        if ok and type(res) == "table" then return res end
-        return nil
-    end
-
-    local built
-    local ok, err = pcall(function()
-        sub:AddItemBrowser({
-            Title = "ITEM DATABASE",
-            GetItems = function()
-                if built then return built end
-                local mod = loadItems()
-                if not mod then return {} end
-                local src
-                if type(mod.getAllItems) == "function" then
-                    local ok2, r = pcall(mod.getAllItems); if ok2 then src = r end
-                end
-                if type(src) ~= "table" and type(mod.getItemNames) == "function" then
-                    local ok2, r = pcall(mod.getItemNames); if ok2 then src = r end
-                end
-                if type(src) ~= "table" then return {} end
-                local out = {}
-                for name, data in pairs(src) do
-                    if type(data) == "table" then out[#out + 1] = { Name = tostring(name), Data = data } end
-                end
-                if #out > 0 then built = out end
-                return built or {}
-            end,
-        })
-    end)
-    if not ok then warn("[Neverlose] item browser unavailable: " .. tostring(err)) end
-end
 
 -- Forward-declared backend action registry. Every menu button below dispatches
 -- through this table so the real implementation can live in the backend module
@@ -422,6 +375,52 @@ ph2:AddSlider({ Name = "Eat Cooldown (s)", Min = 0.3, Max = 5.0, Default = 0.3, 
 -- Source layout: AI AURA / RESOURCE FARM / ORE ESP / AUTO MINE / AUTO CHOP / FARMING.
 local AuAuto    = AurasTab:AddSubtab("Auto Farm")
 local AuRes     = AurasTab:AddSubtab("Resources")
+
+-- ---------- ITEM DATABASE (built right next to Resources) ----------
+-- Full-width, searchable browser over the game's Items registry. The board keeps
+-- re-querying GetItems() until it returns rows, so it fills in on its own once the
+-- registry module has been required during backend init (the module is NOT
+-- required here, keeping the UI build side-effect free).
+do
+    local sub = AurasTab:AddSubtab("Database")
+
+    local function loadItems()
+        local RS = game:GetService("ReplicatedStorage")
+        local gameFolder = RS:FindFirstChild("game")
+        local mod = gameFolder and gameFolder:FindFirstChild("Items")
+        if not mod then return nil end
+        local ok, res = pcall(require, mod)
+        if ok and type(res) == "table" then return res end
+        return nil
+    end
+
+    local built
+    local ok, err = pcall(function()
+        sub:AddItemBrowser({
+            Title = "ITEM DATABASE",
+            GetItems = function()
+                if built then return built end
+                local mod = loadItems()
+                if not mod then return {} end
+                local src
+                if type(mod.getAllItems) == "function" then
+                    local ok2, r = pcall(mod.getAllItems); if ok2 then src = r end
+                end
+                if type(src) ~= "table" and type(mod.getItemNames) == "function" then
+                    local ok2, r = pcall(mod.getItemNames); if ok2 then src = r end
+                end
+                if type(src) ~= "table" then return {} end
+                local out = {}
+                for name, data in pairs(src) do
+                    if type(data) == "table" then out[#out + 1] = { Name = tostring(name), Data = data } end
+                end
+                if #out > 0 then built = out end
+                return built or {}
+            end,
+        })
+    end)
+    if not ok then warn("[Neverlose] item browser unavailable: " .. tostring(err)) end
+end
 
 -- ---------- AI AURA ----------
 local aai1 = AuAuto:AddGroup("AI Aura", Icons.ghost, "Left", 300)
@@ -8387,6 +8386,17 @@ local function TSG_InitFlyGui(Window, Library, Icons)
         if not isFlying then return end
         if not character or not humanoid or not hrp or not hrp.Parent then return end
 
+        -- Camera-relative ground plane. Computed first so the thumbstick input below
+        -- can be projected onto the very same axes the keys use.
+        local camCF = camera.CFrame
+        local rawLook = camCF.LookVector
+        local rawRight = camCF.RightVector
+
+        local flatLook = Vector3.new(rawLook.X, 0, rawLook.Z)
+        flatLook = flatLook.Magnitude > 0.001 and flatLook.Unit or hrp.CFrame.LookVector
+        local flatRight = Vector3.new(rawRight.X, 0, rawRight.Z)
+        flatRight = flatRight.Magnitude > 0.001 and flatRight.Unit or hrp.CFrame.RightVector
+
         -- Read the movement keys into forward / strafe / vertical axes, exactly as
         -- flygui.txt does, then fold in the up / down hold-buttons on the vertical.
         local fwd, side, vert = 0, 0, 0
@@ -8398,17 +8408,25 @@ local function TSG_InitFlyGui(Window, Library, Icons)
             if UserInputService:IsKeyDown(Enum.KeyCode.Space) or UserInputService:IsKeyDown(Enum.KeyCode.E) then vert = vert + 1 end
             if UserInputService:IsKeyDown(Enum.KeyCode.LeftShift) or UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.Q) then vert = vert - 1 end
         end
+
+        -- Touch / gamepad: the on-screen thumbstick (and any hardware stick) feeds
+        -- Humanoid.MoveDirection, which PlatformStand leaves untouched, so project it
+        -- onto the camera axes whenever no key is held. Without this the fly was
+        -- keyboard-only and could not be steered on a phone / tablet at all.
+        if fwd == 0 and side == 0 then
+            local md = humanoid.MoveDirection
+            if md and md.Magnitude > 0.05 then
+                local flatMD = Vector3.new(md.X, 0, md.Z)
+                if flatMD.Magnitude > 0.05 then
+                    local u = flatMD.Unit
+                    fwd = u:Dot(flatLook)
+                    side = u:Dot(flatRight)
+                end
+            end
+        end
+
         if isUpPressed then vert = vert + 1 end
         if isDownPressed then vert = vert - 1 end
-
-        local camCF = camera.CFrame
-        local rawLook = camCF.LookVector
-        local rawRight = camCF.RightVector
-
-        local flatLook = Vector3.new(rawLook.X, 0, rawLook.Z)
-        flatLook = flatLook.Magnitude > 0.001 and flatLook.Unit or hrp.CFrame.LookVector
-        local flatRight = Vector3.new(rawRight.X, 0, rawRight.Z)
-        flatRight = flatRight.Magnitude > 0.001 and flatRight.Unit or hrp.CFrame.RightVector
 
         local moveDir = Vector3.zero
         if fwd ~= 0 then moveDir = moveDir + (flatLook * fwd) end
