@@ -75,7 +75,54 @@ local MovementTab = Window:AddTab("Movement", Icons.mouse, 2)
 Window:AddCategory("Miscellaneous")
 local EspTab = Window:AddTab("ESP", Icons.ghost, 2)
 local TeleportTab = Window:AddTab("Teleport", Icons.dagger, 2)
+local ItemsTab = Window:AddTab("Items", Icons.hammer, 2)
 local Config = Window:AddTab("Config", Icons.code, 0)
+
+-- ---------- ITEMS: live item database ----------
+-- Full-width, searchable browser over the game's Items registry. The board keeps
+-- re-querying GetItems() until it returns rows, so it fills in on its own once the
+-- registry module has been required during backend init (the module is NOT
+-- required here, keeping the UI build side-effect free).
+do
+    local sub = ItemsTab:AddSubtab("Database")
+
+    local function loadItems()
+        local RS = game:GetService("ReplicatedStorage")
+        local gameFolder = RS:FindFirstChild("game")
+        local mod = gameFolder and gameFolder:FindFirstChild("Items")
+        if not mod then return nil end
+        local ok, res = pcall(require, mod)
+        if ok and type(res) == "table" then return res end
+        return nil
+    end
+
+    local built
+    local ok, err = pcall(function()
+        sub:AddItemBrowser({
+            Title = "ITEM DATABASE",
+            GetItems = function()
+                if built then return built end
+                local mod = loadItems()
+                if not mod then return {} end
+                local src
+                if type(mod.getAllItems) == "function" then
+                    local ok2, r = pcall(mod.getAllItems); if ok2 then src = r end
+                end
+                if type(src) ~= "table" and type(mod.getItemNames) == "function" then
+                    local ok2, r = pcall(mod.getItemNames); if ok2 then src = r end
+                end
+                if type(src) ~= "table" then return {} end
+                local out = {}
+                for name, data in pairs(src) do
+                    if type(data) == "table" then out[#out + 1] = { Name = tostring(name), Data = data } end
+                end
+                if #out > 0 then built = out end
+                return built or {}
+            end,
+        })
+    end)
+    if not ok then warn("[Neverlose] item browser unavailable: " .. tostring(err)) end
+end
 
 -- Forward-declared backend action registry. Every menu button below dispatches
 -- through this table so the real implementation can live in the backend module
