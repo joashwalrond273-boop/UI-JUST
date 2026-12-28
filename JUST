@@ -1463,6 +1463,13 @@ local function TSG_InitCombat(Window, Library, Icons)
         if not camlockTarget or camlockNow >= camlockNextPick then
             camlockNextPick = camlockNow + 0.1
             local bestPlayer, bestDist, bestHealth, bestScore = nil, math.huge, nil, -math.huge
+            -- Give the HP priority modes a sentinel so the first candidate compares
+            -- cleanly (a nil would error on "<"/">" and skew "Highest HP Kill").
+            if camlockPriority == "Lowest HP Kill" then
+                bestHealth = math.huge
+            elseif camlockPriority == "Highest HP Kill" then
+                bestHealth = -math.huge
+            end
             for _, otherPlayer in ipairs(camlockPlayers) do
                 local ok, otherRoot = camlockTargetValid(otherPlayer)
                 if ok then
@@ -1529,7 +1536,11 @@ local function TSG_InitCombat(Window, Library, Icons)
                                         myPos.Y,
                                         otherPos.Z + pushDir.Z * minOutlineStuds
                                     )
-                                    root.CFrame = CFrame.new(myPos, myPos + root.CFrame.LookVector)
+                                    -- Guarded: the root can be destroyed mid-loop; a
+                                    -- failed write must not abort the rest of the frame.
+                                    pcall(function()
+                                        root.CFrame = CFrame.new(myPos, myPos + root.CFrame.LookVector)
+                                    end)
                                     pcall(function()
                                         local vel = root.AssemblyLinearVelocity or root.Velocity
                                         if vel then
@@ -1672,10 +1683,13 @@ local function TSG_InitCombat(Window, Library, Icons)
                 end
             end
         else
-            local camLerp = true -- camera lock is built in (always on)
+            -- No target: hand the mouse back instead of holding it locked on centre.
+            -- LockCenter is re-applied the instant a target is picked again in the
+            -- branch above, so the camlock feel is unchanged - this only stops the
+            -- script from hogging the player's mouse while nothing is targeted.
             if not inWater then
-                UserInputService.MouseBehavior = Enum.MouseBehavior.LockCenter
-                UserInputService.MouseIconEnabled = false
+                UserInputService.MouseBehavior = Enum.MouseBehavior.Default
+                UserInputService.MouseIconEnabled = true
             end
             hum.AutoRotate = true
             if outlineActive and not inWater and (root.Position - myPos).Magnitude > 0.01 then
@@ -1737,8 +1751,14 @@ local function TSG_InitCombat(Window, Library, Icons)
         return bestPlayer
     end
 
-    local function aimlockStep()
-        if not (isWaterBypassActive() or isCamlockListActive()) then
+    -- Single gate shared by the frame loop and the connect/disconnect sync so the
+    -- two can never disagree about whether aimlock should be running.
+    local function aimlockShouldRun()
+        return isWaterBypassActive() or isCamlockListActive()
+    end
+
+    local function aimlockStep(dt)
+        if not aimlockShouldRun() then
             AimlockTargetPlayer = nil
             aimlockTarget = nil
             aimlockNextPick = 0
@@ -1746,7 +1766,12 @@ local function TSG_InitCombat(Window, Library, Icons)
             return
         end
         if not isAlive() then
+            -- Dying used to leave the mouse locked on centre; hand it back and clear
+            -- the target so the lock resumes cleanly after respawn.
             AimlockTargetPlayer = nil
+            aimlockTarget = nil
+            aimlockNextPick = 0
+            aimlockReleaseMouse()
             return
         end
         local root = getRootPart()
@@ -1766,6 +1791,16 @@ local function TSG_InitCombat(Window, Library, Icons)
         local closest = aimlockTarget
         if not closest or not closest.Character then
             AimlockTargetPlayer = nil
+            aimlockTarget = nil
+            return
+        end
+        -- Cheap per-frame validity so a target that dies between the 0.15s picks is
+        -- dropped at once instead of being aimed at as a corpse.
+        local targetHum = closest.Character:FindFirstChildOfClass("Humanoid")
+        if not targetHum or targetHum.Health <= 0 then
+            AimlockTargetPlayer = nil
+            aimlockTarget = nil
+            aimlockNextPick = 0
             return
         end
         AimlockTargetPlayer = closest
@@ -1775,13 +1810,18 @@ local function TSG_InitCombat(Window, Library, Icons)
         local aimPart = closest.Character:FindFirstChild(aimPartName) or targetRoot
         local camera = workspace.CurrentCamera
         if not (aimPart and camera) then return end
+        -- Never fight the player while they are typing in a chat / name box.
+        if UserInputService:GetFocusedTextBox() then return end
         local smoothness = Library.Flags.cb_cl_smooth or 0.2
-        local lerpFactor = math.clamp(smoothness, 0.01, 1)
-        camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPart.Position), lerpFactor)
+        -- Frame-rate independent approach: the raw slider lerp moved faster on a
+        -- high-FPS client. The exp() curve makes the same slider feel identical at
+        -- any dt while landing on the same spot.
+        local alpha = 1 - math.exp(-math.clamp(smoothness, 0.01, 1) * 60 * (dt or 0))
+        camera.CFrame = camera.CFrame:Lerp(CFrame.new(camera.CFrame.Position, aimPart.Position), alpha)
     end
 
     local function aimlockSync()
-        local should = isCamlockListActive()
+        local should = aimlockShouldRun()
         if should == aimlockConnected then return end
         aimlockConnected = should
         disconnect("Aimlock")
@@ -2131,11 +2171,20 @@ local function TSG_InitCombat(Window, Library, Icons)
         if not original then return end
         -- Filter on the method first: the vast majority of namecall traffic in a
         -- game is neither Raycast nor a remote call, so those bail out before we
-        -- ever touch the flag table.
+        -- pay for the guarded rewrite below.
         local method = getnamecallmethod()
         if method ~= "Raycast" and method ~= "FireServer" and method ~= "InvokeServer" then
             return original(...)
         end
+        -- Candidate call: run the rewrite under pcall so a throw in our own logic
+        -- can never poison the game's remote / raycast. On failure we fall straight
+        -- through to the untouched original with the raw arguments.
+        local packed = table.pack(pcall(SilentAim.namecallInner, method, original, ...))
+        if not packed[1] then return original(...) end
+        return table.unpack(packed, 2, packed.n)
+    end
+
+    function SilentAim.namecallInner(method, original, ...)
         if not SilentAim.isEnabled() then return original(...) end
         if checkcaller() then return original(...) end
 
@@ -2220,9 +2269,19 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- Optional Mouse.Hit interception. Only installed while "Mouse.Hit" is one
     -- of the chosen Aim Methods.
     function SilentAim.mouseIndex(original, self, key)
+        if not original then return end
+        -- Cheap reject first so ordinary game indexing never pays for the pcall.
         if not SilentAim.MouseKeys[key] or self ~= SilentAim.CachedMouse then
             return original(self, key)
         end
+        -- Guarded like the namecall hook: a throw inside our __index must fall
+        -- through to the real value, never break the mouse.
+        local ok, result = pcall(SilentAim.mouseIndexInner, original, self, key)
+        if not ok then return original(self, key) end
+        return result
+    end
+
+    function SilentAim.mouseIndexInner(original, self, key)
         if not SilentAim.isEnabled() or (typeof(checkcaller) == "function" and checkcaller()) then
             return original(self, key)
         end
