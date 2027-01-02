@@ -95,11 +95,12 @@ local mnSettings  = MainTab:AddSubtab("Settings")
 -- and the live player count.
 mnSettings:AddHeader({ Height = 124, Lifeline = true })
 
--- ---------- SETTINGS: FPS / ping (left column) ----------
--- One organised instrument strip holds the two live network read-outs side by
--- side with a hairline divider: the fps counter and the round-trip ping.
-local stg1 = mnSettings:AddGroup(nil, nil, "Left", 0)
-local statStrip = stg1:AddStatStrip({
+-- ---------- SETTINGS: one consolidated main menu ----------
+-- The fps / ping read-outs, the session uptime and the Speed / Swim controls all
+-- live inside a single full-width menu sitting directly under the profile header,
+-- so the Main section reads as one panel instead of three scattered cards.
+local mnMain = mnSettings:AddFullGroup(nil, nil)
+local statStrip = mnMain:AddStatStrip({
     Height = 88,
     Items = {
         { Name = "FPS",     Default = "0",        ValueSize = 26 },
@@ -108,11 +109,7 @@ local statStrip = stg1:AddStatStrip({
 })
 local fpsStat, pingStat = statStrip[1], statStrip[2]
 
--- ---------- SETTINGS: session uptime (its own panel, under the fps/ping card) ----------
--- How long the script has been running this session, split into its own menu so
--- it reads as a distinct read-out instead of a third segment on the strip above.
-local stg1b = mnSettings:AddGroup(nil, nil, "Left", 0)
-local sessionStrip = stg1b:AddStatStrip({
+local sessionStrip = mnMain:AddStatStrip({
     Height = 76,
     Items = {
         { Name = "Session", Default = "00:00:00", ValueSize = 24 },
@@ -120,12 +117,9 @@ local sessionStrip = stg1b:AddStatStrip({
 })
 local sessionStat = sessionStrip[1]
 
--- ---------- SETTINGS: Speed / Swim (right column) ----------
--- Name-less panel: the Speed and Swim toggles are round crown buttons that rest
--- on top of their matching vertical slider. Each slider sits in its own rounded
--- bubble that shares the menu pulse.
-local stg2 = mnSettings:AddGroup(nil, nil, "Right", 273)
-stg2:AddVerticalSliders({
+-- Speed and Swim toggles are round crown buttons that rest on top of their
+-- matching vertical slider, each inside its own rounded bubble.
+mnMain:AddVerticalSliders({
     Height = 150, Gap = 44,
     List = {
         { Name = "Speed", Width = 110, Min = 16, Max = 80, Default = 24, Decimals = 1, Flag = "mv_speed_value", Bubble = true,
@@ -301,14 +295,17 @@ pa1:AddDropdown({ Name = "Sword Slot", Items = { "1", "2", "3", "4", "5", "6", "
 pa1:AddDropdown({ Name = "Spear Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "3", Flag = "pl_armor_spearslot" })
 
 pa1:AddSeparator()
-pa1:AddCheckbox({ Name = "Equip Only Mode", Flag = "pl_armor_equiponly" })
-pa1:AddCheckbox({ Name = "Craft Only", Flag = "pl_armor_craftonly" })
+-- Equip / auto-equip controls live in their own name-less menu beneath the
+-- craft menu so the two stack cleanly instead of piling onto each other.
+local pa2 = PArmor:AddFullGroup(nil, nil)
+pa2:AddCheckbox({ Name = "Equip Only Mode", Flag = "pl_armor_equiponly" })
+pa2:AddCheckbox({ Name = "Craft Only", Flag = "pl_armor_craftonly" })
 -- Watches the weapon you are holding and equips the matching shield through the
 -- same clothing remote the Cobalt snippet uses (equipClothing -> "inventory", 5, shieldId).
-pa1:AddCheckbox({ Name = "Shield Auto Equip", Flag = "pl_armor_shield_auto" })
-pa1:AddSlider({ Name = "Equip Delay", Min = 0, Max = 10, Default = 2, Decimals = 1, Suffix = "s", Flag = "pl_armor_shieldspeed" })
-pa1:AddButton({ Name = "Equip Best Armor", Callback = function() if TSG.Actions.equipBestArmor then TSG.Actions.equipBestArmor() end end })
-pa1:AddButton({ Name = "Equip Best Sword", Callback = function() if TSG.Actions.equipBestSword then TSG.Actions.equipBestSword() end end })
+pa2:AddCheckbox({ Name = "Shield Auto Equip", Flag = "pl_armor_shield_auto" })
+pa2:AddSlider({ Name = "Equip Delay", Min = 0, Max = 10, Default = 2, Decimals = 1, Suffix = "s", Flag = "pl_armor_shieldspeed" })
+pa2:AddButton({ Name = "Equip Best Armor", Callback = function() if TSG.Actions.equipBestArmor then TSG.Actions.equipBestArmor() end end })
+pa2:AddButton({ Name = "Equip Best Sword", Callback = function() if TSG.Actions.equipBestSword then TSG.Actions.equipBestSword() end end })
 
 -- ---------- PLAYERS (each section is a bubble) ----------
 local plGrid = PGen:AddBubbleGrid()
@@ -2533,7 +2530,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- (kaToggle/kaTargetDD/kaSlotDD/orbitalToggle are declared at the top of this
     -- function so the feature loops close over them; assign here, do not re-declare.)
     local autoSwingToggle, smartSwingToggle
-    local camlockToggle, clTargetDD, clOutlineTargetDD, clIgnoreTeamsDD, clPlayerListDD
+    local camlockToggle, clOutlineTargetDD, clIgnoreTeamsDD, clPlayerListDD
     local orbTargetDD
 
     -- KILL AURA -------------------------------------------------
@@ -2608,36 +2605,13 @@ local function TSG_InitCombat(Window, Library, Icons)
     local reachG = reachBubble:AddSettings("REACH")
     ReachCfg.range = reachG:AddSlider({ Name = "Reach Range", Min = 1, Max = 30, Default = 15, Decimals = 1, Suffix = "m", Flag = "cb_reach_range" })
     ReachCfg.angle = reachG:AddSlider({ Name = "Hitbox Angle", Min = 5, Max = 120, Default = 35, Decimals = 0, Suffix = "°", Flag = "cb_reach_angle" })
-    reachG:AddSeparator()
-    reachG:AddCheckbox({ Name = "Smart Ping Reach", Flag = "cb_reach_smart", Notify = false })
-    reachG:AddSlider({ Name = "Min Reach", Min = 0, Max = 30, Default = 1, Decimals = 1, Suffix = "m", Flag = "cb_reach_min" })
-    reachG:AddDropdown({
-        Name = "Advance PRESET", Items = { "Sword", "Spear" }, Default = "", Flag = "cb_reach_preset",
-        Callback = function(v)
-            if not ReachCfg.range then return end
-            if v == "Sword" then
-                ReachCfg.range:Set(5)
-                if ReachCfg.angle then ReachCfg.angle:Set(35) end
-                Window:Notify("Preset: Sword (5) applied!", "Advance Preset")
-            elseif v == "Spear" then
-                ReachCfg.range:Set(7)
-                if ReachCfg.angle then ReachCfg.angle:Set(35) end
-                Window:Notify("Preset: Spear (7) applied!", "Advance Preset")
-            end
-        end,
-    })
-    reachG:AddCheckbox({ Name = "Team Check", Flag = "cb_reach_teamcheck" })
-    ReachCfg.ignore = reachG:AddDropdown({ Name = "Ignore List", Multi = true, Items = {}, Flag = "cb_reach_ignore" })
 
     -- Reach logic: baked onto the held tool's Activated signal, always live, and
-    -- gated on the Reach / Smart Ping Reach flags at swing time (so it follows
-    -- the toggles instantly).
+    -- gated on the Reach flag at swing time (so it follows the toggle instantly).
     local function connectReachTool(tool)
         disconnect("ReachToolConn")
         track("ReachToolConn", tool.Activated:Connect(function()
-            -- Fires when either toggle is on: plain Reach, or Smart Ping Reach on
-            -- its own (dynamic reach without the base Reach toggle).
-            if not (Library.Flags.cb_reach or Library.Flags.cb_reach_smart) then return end
+            if not Library.Flags.cb_reach then return end
             local range = Library.Flags.cb_reach_range or 15
             local maxAngle = Library.Flags.cb_reach_angle or 35
             local coneThreshold = math.cos(math.rad(maxAngle / 2))
@@ -2648,29 +2622,6 @@ local function TSG_InitCombat(Window, Library, Icons)
             local forward = rawLook.Magnitude > 0 and rawLook.Unit or root.CFrame.LookVector
             local reachTargetSetting = "All"
 
-            -- Smart Ping Reach: Reach Range becomes the ceiling, Min Reach the
-            -- floor. The effective reach only opens up toward the ceiling when the
-            -- target is far away, moving, or our ping is high - the three things
-            -- that make a swing miss from desync. A target sitting still inside
-            -- reach needs no help, so it stays down at the floor.
-            local smartReach = Library.Flags.cb_reach_smart
-            local minRange = Library.Flags.cb_reach_min or 1
-            local pingSeconds = 0
-            if smartReach then
-                local ok, p = pcall(function() return LocalPlayer:GetNetworkPing() end)
-                if ok and type(p) == "number" and p > 0 then pingSeconds = p end
-            end
-            local function effectiveReach(dist, targetRoot)
-                if not smartReach then return range end
-                local distFactor = math.clamp(dist / math.max(range, 0.001), 0, 1)
-                local velocity = targetRoot and targetRoot.AssemblyLinearVelocity
-                local speedFactor = math.clamp(((velocity and velocity.Magnitude) or 0) / 10, 0, 1)
-                local pingFactor = math.clamp(pingSeconds / 0.15, 0, 1)
-                local factor = math.clamp(math.max(distFactor, speedFactor) + pingFactor * 0.5, 0, 1)
-                local minR = math.min(minRange, range)
-                return minR + (range - minR) * factor
-            end
-
             local function passesAngleCheck(targetPos)
                 local dir = Vector3.new(targetPos.X - pos.X, 0, targetPos.Z - pos.Z)
                 if dir.Magnitude <= 0 then return true end
@@ -2679,30 +2630,15 @@ local function TSG_InitCombat(Window, Library, Icons)
 
             local targetsToHit = {}
 
-            -- Team Check / Ignore List. The ignore dropdown is a multi-select, so
-            -- its value is either {name = true} or {name, name} - both shapes are
-            -- read so the picked names resolve either way.
-            local teamCheck = Library.Flags.cb_reach_teamcheck
-            local ignoreSetting = Library.Flags.cb_reach_ignore
-            local ignoreSet = {}
-            if type(ignoreSetting) == "table" then
-                for key, selected in pairs(ignoreSetting) do
-                    if type(key) == "string" then ignoreSet[key] = true end
-                    if type(selected) == "string" then ignoreSet[selected] = true end
-                end
-            end
-
             -- Scan Players
             for _, otherPlayer in ipairs(PlayerList) do
                 if otherPlayer ~= LocalPlayer and otherPlayer.Character then
-                    if (reachTargetSetting == "All" or otherPlayer.Name == reachTargetSetting)
-                        and not ignoreSet[otherPlayer.Name]
-                        and not (teamCheck and isTeammate(otherPlayer)) then
+                    if (reachTargetSetting == "All" or otherPlayer.Name == reachTargetSetting) then
                         local otherHum = otherPlayer.Character:FindFirstChildOfClass("Humanoid")
                         local otherRoot = otherPlayer.Character:FindFirstChild("HumanoidRootPart")
                         if otherHum and otherHum.Health > 0 and otherRoot then
                             local d = (otherRoot.Position - pos).Magnitude
-                            if d <= effectiveReach(d, otherRoot) and passesAngleCheck(otherRoot.Position) then
+                            if d <= range and passesAngleCheck(otherRoot.Position) then
                                 table.insert(targetsToHit, { model = otherPlayer.Character, dist = d, isPlayer = true, player = otherPlayer })
                             end
                         end
@@ -2719,7 +2655,7 @@ local function TSG_InitCombat(Window, Library, Icons)
                         local npcRoot = npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart
                         if npcHum and npcHum.Health > 0 and npcRoot then
                             local d = (npcRoot.Position - pos).Magnitude
-                            if d <= effectiveReach(d, npcRoot) and passesAngleCheck(npcRoot.Position) then
+                            if d <= range and passesAngleCheck(npcRoot.Position) then
                                 table.insert(targetsToHit, { model = npc, dist = d, isPlayer = false })
                             end
                         end
@@ -2732,7 +2668,7 @@ local function TSG_InitCombat(Window, Library, Icons)
                         local npcRoot = npc:FindFirstChild("HumanoidRootPart") or npc.PrimaryPart
                         if (not npcHum or npcHum.Health > 0) and npcRoot then
                             local d = (npcRoot.Position - pos).Magnitude
-                            if d <= effectiveReach(d, npcRoot) and passesAngleCheck(npcRoot.Position) then
+                            if d <= range and passesAngleCheck(npcRoot.Position) then
                                 table.insert(targetsToHit, { model = npc, dist = d, isPlayer = false })
                             end
                         end
@@ -3666,8 +3602,6 @@ local function TSG_InitCombat(Window, Library, Icons)
         end })
     clG:AddDropdown({ Name = "Tool Slot", Multi = true, Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { ["1"] = true }, Flag = "cb_cl_slotsys_slot",
         Callback = function() updateCamlockSlotState() end })
-    clTargetDD = clG:AddDropdown({ Name = "Target", Items = { "All" }, Flag = "cb_cl_target" })
-    clG:AddDropdown({ Name = "Priority", Items = { "Normal", "Lowest HP Kill", "Highest HP Kill", "Closest to Crosshair" }, Flag = "cb_cl_priority" })
     clG:AddSlider({ Name = "Studs", Min = 1, Max = 100, Default = 20, Flag = "cb_cl_studs" })
     clG:AddDropdown({ Name = "Aim part", Items = { "Head", "HumanoidRootPart", "UpperTorso" }, Default = "Head", Flag = "cb_cl_aimpart" })
     clG:AddSlider({ Name = "Smoothness", Min = 0.01, Max = 1, Default = 0.2, Decimals = 2, Flag = "cb_cl_smooth" })
@@ -3781,7 +3715,6 @@ local function TSG_InitCombat(Window, Library, Icons)
                     if p ~= LocalPlayer then table.insert(names, p.Name) end
                 end
                 syncSingle(kaTargetDD, names)
-                syncSingle(clTargetDD, names)
                 syncSingle(clOutlineTargetDD, names)
                 syncSingle(orbTargetDD, names)
 
@@ -3790,7 +3723,6 @@ local function TSG_InitCombat(Window, Library, Icons)
                     if p ~= LocalPlayer then table.insert(plist, p.Name) end
                 end
                 clPlayerListDD:Refresh(plist)
-                ReachCfg.ignore:Refresh(plist)
             end
 
             local function refreshTeamList()
