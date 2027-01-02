@@ -3695,9 +3695,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     flg1:AddButton({ Name = "Stop Fling", Callback = function() if TSG.Actions.flingStop then TSG.Actions.flingStop() end end })
     flg1:AddButton({ Name = "Select All", Callback = function() if TSG.Actions.flingSelectAll then TSG.Actions.flingSelectAll(true) end end })
     flg1:AddButton({ Name = "Deselect All", Callback = function() if TSG.Actions.flingSelectAll then TSG.Actions.flingSelectAll(false) end end })
-    flg1:AddSeparator()
-    flg1:AddCheckbox({ Name = "Dropkick", Flag = "mn_fling_dropkick" })
-    flg1:AddDropdown({ Name = "Fling Animation", Items = { "Dropkick", "Dropkicking [TRENDY]", "Tenna Kick", "MMA Kick", "Slap", "Slap2", "Push", "Push2" }, Default = "Dropkick", Flag = "mn_fling_anim" })
 
     -- Hit Sounds now lives here, landing directly under the Freecam bubble.
     local hsBubble = pIntGrid:AddBubble("Hit Sounds", Icons.feather, {
@@ -3706,6 +3703,14 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- The URIEL source fills this list from the game's GameSounds/UISounds folders.
     msc1:AddDropdown({ Name = "Hit Sound", Items = { "None" }, Default = "None", Flag = "mn_misc_hitsound_sel" })
     msc1:AddButton({ Name = "Redeem Codes", Callback = function() if TSG.Actions.redeemCodes then TSG.Actions.redeemCodes() end end })
+
+    -- Dropkick is its own main toggle now, sitting right next to Hit Sounds. Its
+    -- main toggle drives the same mn_fling_dropkick flag the backend already
+    -- watches, and the emote-fling animation picker lives in its gear sheet.
+    local dkBubble = pIntGrid:AddBubble("Dropkick", Icons.dagger, {
+        Flag = "mn_fling_dropkick", Notify = false })
+    local dkg1 = dkBubble:AddSettings("DROPKICK")
+    dkg1:AddDropdown({ Name = "Fling Animation", Items = { "Dropkick", "Dropkicking [TRENDY]", "Tenna Kick", "MMA Kick", "Slap", "Slap2", "Push", "Push2" }, Default = "Dropkick", Flag = "mn_fling_anim" })
 
     -- ---------- dynamic target / team dropdown refresh ----------
     -- Every line below reaches into live rosters / engine events, so the whole
@@ -8905,12 +8910,17 @@ local function TSG_InitEmoteGui(Window, Library, Icons)
     end)
 
     applyTheme()
-    -- Sweep the top bar's highlight back and forth forever.
+    -- Sweep the top bar's highlight back and forth while the window is open; it
+    -- idles whenever the HUD is hidden so a closed window costs nothing.
     task.spawn(function()
         while screenGui and screenGui.Parent do
-            topGrad.Offset = Vector2.new(-1, 0)
-            TweenService:Create(topGrad, TweenInfo.new(1.8, Enum.EasingStyle.Linear), { Offset = Vector2.new(1, 0) }):Play()
-            task.wait(1.8)
+            if visible then
+                topGrad.Offset = Vector2.new(-1, 0)
+                TweenService:Create(topGrad, TweenInfo.new(1.8, Enum.EasingStyle.Linear), { Offset = Vector2.new(1, 0) }):Play()
+                task.wait(1.8)
+            else
+                task.wait(0.5)
+            end
         end
     end)
 
@@ -9253,12 +9263,17 @@ local function TSG_InitInvisFlyGui(Window, Library, Icons)
 
     applyTheme()
     refreshState()
-    -- Sweep the top bar's highlight back and forth forever.
+    -- Sweep the top bar's highlight back and forth while the window is open; it
+    -- idles whenever the HUD is hidden so a closed window costs nothing.
     task.spawn(function()
         while screenGui and screenGui.Parent do
-            topGrad.Offset = Vector2.new(-1, 0)
-            TweenService:Create(topGrad, TweenInfo.new(1.8, Enum.EasingStyle.Linear), { Offset = Vector2.new(1, 0) }):Play()
-            task.wait(1.8)
+            if visible then
+                topGrad.Offset = Vector2.new(-1, 0)
+                TweenService:Create(topGrad, TweenInfo.new(1.8, Enum.EasingStyle.Linear), { Offset = Vector2.new(1, 0) }):Play()
+                task.wait(1.8)
+            else
+                task.wait(0.5)
+            end
         end
     end)
     notify("Invis Fly window ready", "Invis Fly")
@@ -9581,12 +9596,17 @@ local function TSG_InitMountFlyGui(Window, Library, Icons)
 
     applyTheme()
     refreshState()
-    -- Sweep the top bar's highlight back and forth forever.
+    -- Sweep the top bar's highlight back and forth while the window is open; it
+    -- idles whenever the HUD is hidden so a closed window costs nothing.
     task.spawn(function()
         while screenGui and screenGui.Parent do
-            topGrad.Offset = Vector2.new(-1, 0)
-            TweenService:Create(topGrad, TweenInfo.new(1.8, Enum.EasingStyle.Linear), { Offset = Vector2.new(1, 0) }):Play()
-            task.wait(1.8)
+            if visible then
+                topGrad.Offset = Vector2.new(-1, 0)
+                TweenService:Create(topGrad, TweenInfo.new(1.8, Enum.EasingStyle.Linear), { Offset = Vector2.new(1, 0) }):Play()
+                task.wait(1.8)
+            else
+                task.wait(0.5)
+            end
         end
     end)
     notify("Mount Fly window ready", "Mount Fly")
@@ -9898,11 +9918,17 @@ local function TSG_InitBoatFlyGui(Window, Library, Icons)
 
     applyTheme()
     refreshState()
+    -- Sweep the top bar's highlight back and forth while the window is open; it
+    -- idles whenever the HUD is hidden so a closed window costs nothing.
     task.spawn(function()
         while screenGui and screenGui.Parent do
-            topGrad.Offset = Vector2.new(-1, 0)
-            TweenService:Create(topGrad, TweenInfo.new(1.8, Enum.EasingStyle.Linear), { Offset = Vector2.new(1, 0) }):Play()
-            task.wait(1.8)
+            if visible then
+                topGrad.Offset = Vector2.new(-1, 0)
+                TweenService:Create(topGrad, TweenInfo.new(1.8, Enum.EasingStyle.Linear), { Offset = Vector2.new(1, 0) }):Play()
+                task.wait(1.8)
+            else
+                task.wait(0.5)
+            end
         end
     end)
     notify("Boat Fly window ready", "Boat Fly")
@@ -10232,9 +10258,13 @@ local function TSG_InitBoatSpeedGui(Window, Library, Icons)
     updateSlider(tonumber(flag("mv_boatspeedval")) or 60, false)
     task.spawn(function()
         while screenGui and screenGui.Parent do
-            topGrad.Offset = Vector2.new(-1, 0)
-            TweenService:Create(topGrad, TweenInfo.new(1.8, Enum.EasingStyle.Linear), { Offset = Vector2.new(1, 0) }):Play()
-            task.wait(1.8)
+            if visible then
+                topGrad.Offset = Vector2.new(-1, 0)
+                TweenService:Create(topGrad, TweenInfo.new(1.8, Enum.EasingStyle.Linear), { Offset = Vector2.new(1, 0) }):Play()
+                task.wait(1.8)
+            else
+                task.wait(0.5)
+            end
         end
     end)
     notify("Boat Speed window ready", "Boat Speed")
