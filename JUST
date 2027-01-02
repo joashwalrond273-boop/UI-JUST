@@ -101,10 +101,10 @@ mnSettings:AddHeader({ Height = 124, Lifeline = true })
 -- so the Main section reads as one panel instead of three scattered cards.
 local mnMain = mnSettings:AddFullGroup(nil, nil)
 local statStrip = mnMain:AddStatStrip({
-    Height = 88,
+    Height = 56,
     Items = {
-        { Name = "FPS",     Default = "0",        ValueSize = 26 },
-        { Name = "Ping",    Default = "0", Suffix = " ms", ValueSize = 26 },
+        { Name = "FPS",     Default = "0",        ValueSize = 18 },
+        { Name = "Ping",    Default = "0", Suffix = " ms", ValueSize = 18 },
     },
 })
 local fpsStat, pingStat = statStrip[1], statStrip[2]
@@ -274,6 +274,10 @@ mb1:AddCheckbox({ Name = "Boat Speed", Flag = "mv_boatspeed" })
 -- Interactions section; IMMUNE now lives inside the Player section.
 local PArmor = PlayersTab:AddSubtab("Armor", nil, true)
 local PGen   = PlayersTab:AddSubtab("Player")
+
+-- Lead the page with the two side-by-side menus: the Armor Craft / equip pair
+-- sits at the top, above the Utility / Immunity / Auto Jump bubble grid.
+PArmor:SetColumnsFirst(true)
 
 -- ---------- ARMOR CRAFT (left column) ----------
 -- The craft controls sit in the left column and the equip controls in the right,
