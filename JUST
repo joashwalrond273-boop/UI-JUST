@@ -66,7 +66,6 @@ Window:AddCategory("Aimbot")
 local MainTab = Window:AddTab("Main", Icons.crosshairs, 1)
 local PlayersTab = Window:AddTab("Players", Icons.user, 1)
 local CombatTab = Window:AddTab("Attack", Icons.dagger, 1)
-local ShieldTab = Window:AddTab("Shield", Icons.axe_battle, 1)
 
 Window:AddCategory("Visuals")
 local AurasTab   = Window:AddTab("Auras", Icons.pallet, 2)
@@ -422,7 +421,7 @@ local AuRes     = AurasTab:AddSubtab("Resources")
 -- registry module has been required during backend init (the module is NOT
 -- required here, keeping the UI build side-effect free).
 do
-    local sub = AurasTab:AddSubtab("Database")
+    local sub = AurasTab:AddSubtab("Database", true)
 
     local function loadItems()
         local RS = game:GetService("ReplicatedStorage")
@@ -3415,8 +3414,8 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- Manual blocking (right-click / shield button) mirrors into the no-swing state.
     track("ShieldAnimShielding", LocalPlayer:GetAttributeChangedSignal("IsShieldingClient"):Connect(applySwingBlock))
 
-    -- ---------- SHIELD UI (own "Shield" section, next to Attack) ----------
-    local ShieldSub = ShieldTab:AddSubtab("Shield")
+    -- ---------- SHIELD UI (bubbles merged into the Attack tab) ----------
+    local ShieldSub = CombatTab:AddSubtab("Shield")
     local shGrid = ShieldSub:AddBubbleGrid()
     local shBubble = shGrid:AddBubble("Shield", Icons.axe_battle, {
         Flag = "cb_sh_autoparry", Notify = false,
@@ -3509,7 +3508,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- ---------- SILENT AIM section (own sub-tab, right of Shield) ----------
     -- One bubble for the feature; every targeting / config control lives in its
     -- gear panel.
-    local saSub = ShieldTab:AddSubtab("SILENT AIM")
+    local saSub = CombatTab:AddSubtab("SILENT AIM")
     local saGrid = saSub:AddBubbleGrid()
     local saBubble = saGrid:AddBubble("Silent Aim", Icons.crosshairs, {
         Flag = "SilentAimHK", Notify = false,
@@ -10378,7 +10377,7 @@ local function TSG_InitSearch(Window, Library, Icons)
     -- the spectate HUD and the Teleport-menu helpers — were removed.
 
     -- ---------- build the "Search" section on the Main tab (right of "Misc") ----------
-    local SearchSub = MainTab:AddSubtab("Search")
+    local SearchSub = MainTab:AddSubtab("Search", true)
     local board = SearchSub:AddPlayerSearch({
         Title = "Player Search",
         Placeholder = "Search players...",
