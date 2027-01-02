@@ -109,18 +109,13 @@ local statStrip = mnMain:AddStatStrip({
 })
 local fpsStat, pingStat = statStrip[1], statStrip[2]
 
-local sessionStrip = mnMain:AddStatStrip({
-    Height = 76,
-    Items = {
-        { Name = "Session", Default = "00:00:00", ValueSize = 24 },
-    },
-})
-local sessionStat = sessionStrip[1]
-
 -- Speed and Swim toggles are round crown buttons that rest on top of their
--- matching vertical slider, each inside its own rounded bubble.
-mnMain:AddVerticalSliders({
-    Height = 150, Gap = 44,
+-- matching vertical slider, each inside its own rounded bubble. The Session
+-- read-out sits between the two sliders, so it reads as the middle of the row.
+local _, midStat = mnMain:AddVerticalSliders({
+    Height = 150, Gap = 24,
+    Middle = { Width = 168, Height = 120,
+        Items = { { Name = "Session", Default = "00:00:00", ValueSize = 28 } } },
     List = {
         { Name = "Speed", Width = 110, Min = 16, Max = 80, Default = 24, Decimals = 1, Flag = "mv_speed_value", Bubble = true,
           Toggle = { Name = "Speed", Flag = "mv_speed" } },
@@ -128,6 +123,7 @@ mnMain:AddVerticalSliders({
           Toggle = { Name = "Swim",  Flag = "mv_swim" } },
     },
 })
+local sessionStat = midStat and midStat[1]
 
 -- Live FPS / ping read-outs, driven off the one shared heartbeat (2 Hz).
 do
@@ -161,8 +157,10 @@ do
         local secs = math.floor(elapsed)
         if secs ~= lastShown then
             lastShown = secs
-            sessionStat:Set(string.format("%02d:%02d:%02d",
-                math.floor(secs / 3600), math.floor((secs % 3600) / 60), secs % 60))
+            if sessionStat then
+                sessionStat:Set(string.format("%02d:%02d:%02d",
+                    math.floor(secs / 3600), math.floor((secs % 3600) / 60), secs % 60))
+            end
         end
     end)
 end
@@ -277,10 +275,10 @@ mb1:AddCheckbox({ Name = "Boat Speed", Flag = "mv_boatspeed" })
 local PArmor = PlayersTab:AddSubtab("Armor", nil, true)
 local PGen   = PlayersTab:AddSubtab("Player")
 
--- ---------- ARMOR CRAFT (full-width menu across both columns) ----------
--- One wide menu sitting above the Player bubbles, holding every craft / equip
--- control for the armor system.
-local pa1 = PArmor:AddFullGroup("Armor Craft", Icons.crown)
+-- ---------- ARMOR CRAFT (left column) ----------
+-- The craft controls sit in the left column and the equip controls in the right,
+-- so both menus read at once side by side instead of stacking in one tall sheet.
+local pa1 = PArmor:AddGroup("Armor Craft", Icons.crown, "Left")
 pa1:AddButton({ Name = "Toilet/Bed", Callback = function() if TSG.Actions.armorToiletBed then TSG.Actions.armorToiletBed() end end })
 pa1:AddSlider({ Name = "Place Speed", Min = 1, Max = 20, Default = 5, Flag = "pl_armor_placespeed" })
 pa1:AddButton({ Name = "Bluesteel", Callback = function() if TSG.Actions.armorBluesteel then TSG.Actions.armorBluesteel() end end })
@@ -294,10 +292,9 @@ pa1:AddSlider({ Name = "Craft Speed", Min = 1, Max = 20, Default = 3, Flag = "pl
 pa1:AddDropdown({ Name = "Sword Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "5", Flag = "pl_armor_slot" })
 pa1:AddDropdown({ Name = "Spear Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "3", Flag = "pl_armor_spearslot" })
 
-pa1:AddSeparator()
--- Equip / auto-equip controls live in their own name-less menu beneath the
--- craft menu so the two stack cleanly instead of piling onto each other.
-local pa2 = PArmor:AddFullGroup(nil, nil)
+-- Equip / auto-equip controls live in their own name-less menu, sat in the right
+-- column directly beside the craft menu.
+local pa2 = PArmor:AddGroup(nil, nil, "Right")
 pa2:AddCheckbox({ Name = "Equip Only Mode", Flag = "pl_armor_equiponly" })
 pa2:AddCheckbox({ Name = "Craft Only", Flag = "pl_armor_craftonly" })
 -- Watches the weapon you are holding and equips the matching shield through the
