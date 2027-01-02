@@ -280,8 +280,35 @@ mb1:AddCheckbox({ Name = "Boat Speed", Flag = "mv_boatspeed" })
 -- Source layout: ARMOR / PLAYER / IMMUNE / HEAL / MISC. Mapped onto this
 -- library's subtabs + left/right groups. MISC now lives in the Main tab's
 -- Interactions section; IMMUNE now lives inside the Player section.
-local PArmor = PlayersTab:AddSubtab("Armor")
+local PArmor = PlayersTab:AddSubtab("Armor", nil, true)
 local PGen   = PlayersTab:AddSubtab("Player")
+
+-- ---------- ARMOR CRAFT (full-width menu across both columns) ----------
+-- One wide menu sitting above the Player bubbles, holding every craft / equip
+-- control for the armor system.
+local pa1 = PArmor:AddFullGroup("Armor Craft", Icons.crown)
+pa1:AddButton({ Name = "Toilet/Bed", Callback = function() if TSG.Actions.armorToiletBed then TSG.Actions.armorToiletBed() end end })
+pa1:AddSlider({ Name = "Place Speed", Min = 1, Max = 20, Default = 5, Flag = "pl_armor_placespeed" })
+pa1:AddButton({ Name = "Bluesteel", Callback = function() if TSG.Actions.armorBluesteel then TSG.Actions.armorBluesteel() end end })
+pa1:AddButton({ Name = "Atlantean", Callback = function() if TSG.Actions.armorAtlantean then TSG.Actions.armorAtlantean() end end })
+pa1:AddButton({ Name = "Darksteel", Callback = function() if TSG.Actions.armorDarksteel then TSG.Actions.armorDarksteel() end end })
+pa1:AddButton({ Name = "Samurai", Callback = function() if TSG.Actions.armorSamurai then TSG.Actions.armorSamurai() end end })
+pa1:AddButton({ Name = "Juggernaut", Callback = function() if TSG.Actions.armorJuggernaut then TSG.Actions.armorJuggernaut() end end })
+pa1:AddDropdown({ Name = "Armor Piece", Items = { "Helmet", "Chestplate", "Pants", "Sword", "Spear", "Shield" },
+    Default = { Helmet = true, Chestplate = true, Pants = true, Sword = true, Spear = true, Shield = true }, Multi = true, Flag = "pl_armor_piece" })
+pa1:AddSlider({ Name = "Craft Speed", Min = 1, Max = 20, Default = 3, Flag = "pl_armor_craftspeed" })
+pa1:AddDropdown({ Name = "Sword Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "5", Flag = "pl_armor_slot" })
+pa1:AddDropdown({ Name = "Spear Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "3", Flag = "pl_armor_spearslot" })
+
+pa1:AddSeparator()
+pa1:AddCheckbox({ Name = "Equip Only Mode", Flag = "pl_armor_equiponly" })
+pa1:AddCheckbox({ Name = "Craft Only", Flag = "pl_armor_craftonly" })
+-- Watches the weapon you are holding and equips the matching shield through the
+-- same clothing remote the Cobalt snippet uses (equipClothing -> "inventory", 5, shieldId).
+pa1:AddCheckbox({ Name = "Shield Auto Equip", Flag = "pl_armor_shield_auto" })
+pa1:AddSlider({ Name = "Equip Delay", Min = 0, Max = 10, Default = 2, Decimals = 1, Suffix = "s", Flag = "pl_armor_shieldspeed" })
+pa1:AddButton({ Name = "Equip Best Armor", Callback = function() if TSG.Actions.equipBestArmor then TSG.Actions.equipBestArmor() end end })
+pa1:AddButton({ Name = "Equip Best Sword", Callback = function() if TSG.Actions.equipBestSword then TSG.Actions.equipBestSword() end end })
 
 -- ---------- PLAYERS (each section is a bubble) ----------
 local plGrid = PGen:AddBubbleGrid()
@@ -342,44 +369,8 @@ pu3:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7
 pu3:AddSlider({ Name = "Auto Jump Studs", Min = 1, Max = 50, Default = 20, Flag = "pl_autojump_studs" })
 pu3:AddSlider({ Name = "Auto Jump Delay", Min = 0, Max = 2, Default = 0.25, Decimals = 2, Flag = "pl_autojump_delay" })
 
--- ---------- ARMOR (craft / equip) ----------
-local paGrid = PArmor:AddBubbleGrid()
-local ARMOR_FLAGS = { "pl_armor_equiponly", "pl_armor_craftonly", "pl_armor_shield_auto" }
-local paBubble = paGrid:AddBubble("Armor Craft", Icons.crown, {
-    Flag = "pl_armorcraft",
-    Callback = function(v)
-        for _, f in ipairs(ARMOR_FLAGS) do
-            local el = Window.Elements[f]
-            if el and el.Get and el:Get() ~= v then el:Set(v) end
-        end
-    end,
-})
-local pa1 = paBubble:AddSettings("ARMOR CRAFT")
-pa1:AddButton({ Name = "Toilet/Bed", Callback = function() if TSG.Actions.armorToiletBed then TSG.Actions.armorToiletBed() end end })
-pa1:AddSlider({ Name = "Place Speed", Min = 1, Max = 20, Default = 5, Flag = "pl_armor_placespeed" })
-pa1:AddButton({ Name = "Bluesteel", Callback = function() if TSG.Actions.armorBluesteel then TSG.Actions.armorBluesteel() end end })
-pa1:AddButton({ Name = "Atlantean", Callback = function() if TSG.Actions.armorAtlantean then TSG.Actions.armorAtlantean() end end })
-pa1:AddButton({ Name = "Darksteel", Callback = function() if TSG.Actions.armorDarksteel then TSG.Actions.armorDarksteel() end end })
-pa1:AddButton({ Name = "Samurai", Callback = function() if TSG.Actions.armorSamurai then TSG.Actions.armorSamurai() end end })
-pa1:AddButton({ Name = "Juggernaut", Callback = function() if TSG.Actions.armorJuggernaut then TSG.Actions.armorJuggernaut() end end })
-pa1:AddDropdown({ Name = "Armor Piece", Items = { "Helmet", "Chestplate", "Pants", "Sword", "Spear", "Shield" },
-    Default = { Helmet = true, Chestplate = true, Pants = true, Sword = true, Spear = true, Shield = true }, Multi = true, Flag = "pl_armor_piece" })
-pa1:AddSlider({ Name = "Craft Speed", Min = 1, Max = 20, Default = 3, Flag = "pl_armor_craftspeed" })
-pa1:AddDropdown({ Name = "Sword Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "5", Flag = "pl_armor_slot" })
-pa1:AddDropdown({ Name = "Spear Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "3", Flag = "pl_armor_spearslot" })
-
-pa1:AddSeparator()
-pa1:AddCheckbox({ Name = "Equip Only Mode", Flag = "pl_armor_equiponly" })
-pa1:AddCheckbox({ Name = "Craft Only", Flag = "pl_armor_craftonly" })
--- Watches the weapon you are holding and equips the matching shield through the
--- same clothing remote the Cobalt snippet uses (equipClothing -> "inventory", 5, shieldId).
-pa1:AddCheckbox({ Name = "Shield Auto Equip", Flag = "pl_armor_shield_auto" })
-pa1:AddSlider({ Name = "Equip Delay", Min = 0, Max = 10, Default = 2, Decimals = 1, Suffix = "s", Flag = "pl_armor_shieldspeed" })
-pa1:AddButton({ Name = "Equip Best Armor", Callback = function() if TSG.Actions.equipBestArmor then TSG.Actions.equipBestArmor() end end })
-pa1:AddButton({ Name = "Equip Best Sword", Callback = function() if TSG.Actions.equipBestSword then TSG.Actions.equipBestSword() end end })
-
 -- ---------- AUTO HEAL ----------
-local phBubble = paGrid:AddBubble("Auto Heal", Icons.ad, { Flag = "pl_heal_auto" })
+local phBubble = plGrid:AddBubble("Auto Heal", Icons.ad, { Flag = "pl_heal_auto" })
 local ph1 = phBubble:AddSettings("AUTO HEAL")
 ph1:AddCheckbox({ Name = "Slot System", Flag = "pl_heal_slotsys" })
 ph1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
@@ -1608,8 +1599,8 @@ local function TSG_InitCombat(Window, Library, Icons)
             end
         end
 
-        -- Slight pull in
-        local isPullActive = Library.Flags.cb_cl_pull
+        -- Slight pull in (built in: always on, distance 8, strength 0.01)
+        local isPullActive = true
         if isPullActive and closestPlayer and closestPlayer.Character and not inWater then
             local targetRoot = closestPlayer.Character:FindFirstChild("HumanoidRootPart")
             if targetRoot then
@@ -1617,7 +1608,7 @@ local function TSG_InitCombat(Window, Library, Icons)
                 local offset = targetPos - myPos
                 local flatOffset = Vector3.new(offset.X, 0, offset.Z)
                 local currentDist = flatOffset.Magnitude
-                local pullTriggerDist = Library.Flags.cb_cl_pulldist or 8
+                local pullTriggerDist = 8
                 local stopBoundary = outlineActive and minOutlineStuds or 7
                 local pullDir = flatOffset.Magnitude > 0.0001 and flatOffset.Unit or Vector3.zero
                 local isMovingAway = false
@@ -1627,7 +1618,7 @@ local function TSG_InitCombat(Window, Library, Icons)
                 if not isMovingAway and (UserInputService:IsKeyDown(Enum.KeyCode.S) or UserInputService:IsKeyDown(Enum.KeyCode.Down)) then
                     isMovingAway = true
                 end
-                local pullStrength = Library.Flags.cb_cl_pullstrength or 5
+                local pullStrength = 0.01
                 local maxStep = pullStrength * 0.08
                 local velMag = pullStrength * 2.8
                 if not isMovingAway and currentDist <= pullTriggerDist and currentDist > stopBoundary then
@@ -2007,7 +1998,7 @@ local function TSG_InitCombat(Window, Library, Icons)
     function SilentAim.getTargetPart(character)
         local mode = flagVal("SAHKTargetPart") or "Head"
         if mode == "Random" then
-            local chance = flagVal("SAHKHeadshotChance") or 100
+            local chance = 100 -- built in: always headshot
             if math.random(1, 100) <= chance then
                 return character:FindFirstChild("Head") or character:FindFirstChild("HumanoidRootPart")
             end
@@ -2032,8 +2023,8 @@ local function TSG_InitCombat(Window, Library, Icons)
         local threeSixty = flagVal("SAHK360Mode") or false
         local radius = flagVal("SAHKFOVRadius") or 100
         local range = flagVal("SAHKTargetRange") or 10000
-        local priority = flagVal("SAHKPriorityMode") or "Crosshair"
-        local targetPlayer = flagVal("SAHKTargetPlayer") or "All"
+        local priority = "Crosshair" -- built in: always prioritise crosshair
+        local targetPlayer = "All" -- built in: always target all players
 
         local center = Vector2.new(camera.ViewportSize.X / 2, camera.ViewportSize.Y / 2)
         local bestPart, bestScore = nil, math.huge
@@ -2253,7 +2244,7 @@ local function TSG_InitCombat(Window, Library, Icons)
             if not SilentAim.matchesRemote(remote.Name) then return original(...) end
         end
 
-        local chance = flagVal("SAHKHitChance") or 100
+        local chance = 100 -- built in: always hit
         if chance <= 0 or (chance < 100 and math.random(1, 100) > chance) then
             return original(...)
         end
@@ -2516,7 +2507,7 @@ local function TSG_InitCombat(Window, Library, Icons)
                     SilentAim.HeldWeapon = isHoldingWeapon()
                 end
                 SilentAim.SlotAllowed = (not flagVal("SAHKSlotSystem")) or slotAllows(flagVal("SAHKSlotSystemSlot"))
-                local responsiveness = flagVal("SAHKResponsiveness") or 0.5
+                local responsiveness = 0.5 -- built in
                 SilentAim.Accum = SilentAim.Accum + (dt or 0)
                 if SilentAim.Accum < responsiveness then return end
                 SilentAim.Accum = 0
@@ -2544,7 +2535,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     local autoSwingToggle, smartSwingToggle
     local camlockToggle, clTargetDD, clOutlineTargetDD, clIgnoreTeamsDD, clPlayerListDD
     local orbTargetDD
-    local saTargetPlayerDD
 
     -- KILL AURA -------------------------------------------------
     local kaBubble = kaGrid:AddBubble("Kill Aura", Icons.crosshairs, {
@@ -2616,7 +2606,6 @@ local function TSG_InitCombat(Window, Library, Icons)
         end,
     })
     local reachG = reachBubble:AddSettings("REACH")
-    ReachCfg.target = reachG:AddDropdown({ Name = "Target Player", Items = { "All" }, Flag = "cb_reach_target" })
     ReachCfg.range = reachG:AddSlider({ Name = "Reach Range", Min = 1, Max = 30, Default = 15, Decimals = 1, Suffix = "m", Flag = "cb_reach_range" })
     ReachCfg.angle = reachG:AddSlider({ Name = "Hitbox Angle", Min = 5, Max = 120, Default = 35, Decimals = 0, Suffix = "°", Flag = "cb_reach_angle" })
     reachG:AddSeparator()
@@ -2657,7 +2646,7 @@ local function TSG_InitCombat(Window, Library, Icons)
             local pos = root.Position
             local rawLook = Vector3.new(root.CFrame.LookVector.X, 0, root.CFrame.LookVector.Z)
             local forward = rawLook.Magnitude > 0 and rawLook.Unit or root.CFrame.LookVector
-            local reachTargetSetting = Library.Flags.cb_reach_target or "All"
+            local reachTargetSetting = "All"
 
             -- Smart Ping Reach: Reach Range becomes the ceiling, Min Reach the
             -- floor. The effective reach only opens up toward the ceiling when the
@@ -3526,11 +3515,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     local saCfgG = saG
     saCfgG:AddCheckbox({ Name = "WallBang", Flag = "SAHKWallBang" })
     saCfgG:AddCheckbox({ Name = "Bullet Teleport", Flag = "SAHKBulletTeleport" })
-    saTargetPlayerDD = saCfgG:AddDropdown({ Name = "Target Player", Items = { "All" }, Flag = "SAHKTargetPlayer" })
-    saCfgG:AddDropdown({ Name = "Priority Mode", Items = { "Crosshair", "Distance", "Health" }, Default = "Crosshair", Flag = "SAHKPriorityMode" })
-    saCfgG:AddSlider({ Name = "Hit Chance", Min = 0, Max = 100, Default = 100, Suffix = "%", Flag = "SAHKHitChance" })
-    saCfgG:AddSlider({ Name = "Headshot Chance", Min = 0, Max = 100, Default = 100, Suffix = "%", Flag = "SAHKHeadshotChance" })
-    saCfgG:AddSlider({ Name = "Responsiveness", Min = 0.01, Max = 2, Default = 0.5, Decimals = 2, Flag = "SAHKResponsiveness" })
     saCfgG:AddDropdown({ Name = "Aim Methods", Multi = true, Items = { "Raycast", "FireServer", "InvokeServer", "Mouse.Hit" }, Default = { Raycast = true }, Flag = "SAHKAimMethods",
         Callback = function() SilentAim.syncMouseHook() end })
 
@@ -3695,9 +3679,6 @@ local function TSG_InitCombat(Window, Library, Icons)
     clG:AddCheckbox({ Name = "Outline", Flag = "cb_cl_outline" })
     clOutlineTargetDD = clG:AddDropdown({ Name = "Outline target", Items = { "All" }, Flag = "cb_cl_outlinetarget" })
     clG:AddSlider({ Name = "Outline studs", Min = 1, Max = 50, Default = 7, Flag = "cb_cl_outlinestuds" })
-    clG:AddCheckbox({ Name = "Slight pull in", Default = true, Flag = "cb_cl_pull" })
-    clG:AddSlider({ Name = "Pull distance", Min = 1, Max = 20, Default = 8, Flag = "cb_cl_pulldist" })
-    clG:AddSlider({ Name = "Pull strength", Min = 0.01, Max = 5, Default = 5, Decimals = 2, Flag = "cb_cl_pullstrength" })
 
     clG:AddSeparator()
     clG:AddCheckbox({ Name = "Ignore ally teams", Flag = "cb_cl_ignoreally" })
@@ -3802,9 +3783,7 @@ local function TSG_InitCombat(Window, Library, Icons)
                 syncSingle(kaTargetDD, names)
                 syncSingle(clTargetDD, names)
                 syncSingle(clOutlineTargetDD, names)
-                syncSingle(saTargetPlayerDD, names)
                 syncSingle(orbTargetDD, names)
-                syncSingle(ReachCfg.target, names)
 
                 local plist = {}
                 for _, p in ipairs(Players:GetPlayers()) do
