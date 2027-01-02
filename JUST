@@ -66,6 +66,8 @@ Window:AddCategory("Aimbot")
 local MainTab = Window:AddTab("Main", Icons.crosshairs, 1)
 local PlayersTab = Window:AddTab("Players", Icons.user, 1)
 local CombatTab = Window:AddTab("Attack", Icons.dagger, 1)
+-- Item browser now lives in its own top-level tab, sat directly under Attack.
+local DatabaseTab = Window:AddTab("Database", Icons.save, 1)
 
 Window:AddCategory("Visuals")
 local AurasTab   = Window:AddTab("Auras", Icons.pallet, 2)
@@ -171,22 +173,10 @@ do
     end)
 end
 
--- ---------- MISC (moved into the library's built-in "Misc" section) ----------
--- The library exposes the music section it builds; these bubbles flow into its
--- right column, stacked under the animation studio.
-local miscSection = (Library.BGM and Library.BGM.Section) or mnSettings
-local mscGrid = miscSection:AddBubbleGrid({ Column = "Right" })
-
-local hsBubble = mscGrid:AddBubble("Hit Sounds", Icons.feather, {
-    Flag = "mn_misc_hitsound", Notify = false })
-local msc1 = hsBubble:AddSettings("HIT SOUNDS")
--- The URIEL source fills this list from the game's GameSounds/UISounds folders.
-msc1:AddDropdown({ Name = "Hit Sound", Items = { "None" }, Default = "None", Flag = "mn_misc_hitsound_sel" })
-msc1:AddButton({ Name = "Redeem Codes", Callback = function() if TSG.Actions.redeemCodes then TSG.Actions.redeemCodes() end end })
-
 -- ---------- EMOTES ----------
 -- Copied from ReplicatedStorage.game.EmoteAnimations (name -> animation id).
--- Shared by the controls below and by the emote backend at the bottom of this file.
+-- Shared by the emote backend at the bottom of this file and by the Emote bubble
+-- that now lives in the Attack tab under Shield.
 local EMOTE_ANIMS = {
     { "Agree", "rbxassetid://4841397952" },
     { "No", "rbxassetid://4841401869" },
@@ -221,13 +211,6 @@ local EMOTE_ANIMS = {
 }
 local emoteNames = {}
 for i = 1, #EMOTE_ANIMS do emoteNames[i] = EMOTE_ANIMS[i][1] end
-
-local emBubble = mscGrid:AddBubble("Emote", Icons.baby, {
-    Flag = "mn_emote_menu", Notify = false })
-local emG = emBubble:AddSettings("EMOTE")
-emG:AddDropdown({ Name = "Emote", Items = emoteNames, Default = "Wave", Flag = "mn_emote_sel" })
-emG:AddButton({ Name = "Play Emote", Callback = function() if TSG.Actions.playEmote then TSG.Actions.playEmote() end end })
-emG:AddButton({ Name = "Stop Emote", Callback = function() if TSG.Actions.stopEmote then TSG.Actions.stopEmote() end end })
 
 -- ==== Movement tab (ported from the URIEL script's MOVEMENT menu) ====
 -- Source layout: SPEED / SWIM / ADVANCE FLY / SINK / ATLANTEAN SWAP / MOUNT AURA.
@@ -415,13 +398,13 @@ ph1:AddSlider({ Name = "Eat Cooldown (s)", Min = 0.3, Max = 5.0, Default = 0.3, 
 local AuAuto    = AurasTab:AddSubtab("Auto Farm")
 local AuRes     = AurasTab:AddSubtab("Resources")
 
--- ---------- ITEM DATABASE (built right next to Resources) ----------
+-- ---------- ITEM DATABASE (its own tab, under Attack) ----------
 -- Full-width, searchable browser over the game's Items registry. The board keeps
 -- re-querying GetItems() until it returns rows, so it fills in on its own once the
 -- registry module has been required during backend init (the module is NOT
 -- required here, keeping the UI build side-effect free).
 do
-    local sub = AurasTab:AddSubtab("Database", true)
+    local sub = DatabaseTab:AddSubtab("Database", true)
 
     local function loadItems()
         local RS = game:GetService("ReplicatedStorage")
@@ -530,7 +513,9 @@ aufm:AddDropdown({ Name = "Harvest Slot", Items = { "1", "2", "3", "4", "5", "6"
 
 -- ==== Teleport tab (ported from the URIEL script's TELEPORT menu) ====
 -- Source layout: METEOR SEARCH / BOSS LOCATIONS / EXTRA LOCATIONS / WAYPOINTS / MOUNTS / MERCHANTS.
-local TpLocations = TeleportTab:AddSubtab("Locations")
+-- Whole tab scrolls as one page: the Meteor / Waypoint bubbles and both
+-- location columns ride a single shared scrollbar (3rd arg = scrollPage).
+local TpLocations = TeleportTab:AddSubtab("Locations", nil, true)
 local TpMeteor    = TeleportTab:AddSubtab("Meteor")
 
 -- ---------- METEOR / WAYPOINTS (each a bubble; details in the gear panel) ----------
@@ -3722,6 +3707,14 @@ local function TSG_InitCombat(Window, Library, Icons)
         Callback = function() aimlockSync() end,
     })
 
+    -- Emote now sits in the Attack tab, landing directly under the Shield bubble.
+    local shEmBubble = shGrid:AddBubble("Emote", Icons.baby, {
+        Flag = "mn_emote_menu", Notify = false })
+    local shEmG = shEmBubble:AddSettings("EMOTE")
+    shEmG:AddDropdown({ Name = "Emote", Items = emoteNames, Default = "Wave", Flag = "mn_emote_sel" })
+    shEmG:AddButton({ Name = "Play Emote", Callback = function() if TSG.Actions.playEmote then TSG.Actions.playEmote() end end })
+    shEmG:AddButton({ Name = "Stop Emote", Callback = function() if TSG.Actions.stopEmote then TSG.Actions.stopEmote() end end })
+
     -- ---------- INTERACTIONS (own section, sits right of "Player") ----------
     -- Source layout: SPECTATE / ATTACH / FLING. Spectating itself now lives on
     -- the Player Search board; only the freecam controls remain here.
@@ -3776,6 +3769,14 @@ local function TSG_InitCombat(Window, Library, Icons)
     flg1:AddSeparator()
     flg1:AddCheckbox({ Name = "Dropkick", Flag = "mn_fling_dropkick" })
     flg1:AddDropdown({ Name = "Fling Animation", Items = { "Dropkick", "Dropkicking [TRENDY]", "Tenna Kick", "MMA Kick", "Slap", "Slap2", "Push", "Push2" }, Default = "Dropkick", Flag = "mn_fling_anim" })
+
+    -- Hit Sounds now lives here, landing directly under the Freecam bubble.
+    local hsBubble = pIntGrid:AddBubble("Hit Sounds", Icons.feather, {
+        Flag = "mn_misc_hitsound", Notify = false })
+    local msc1 = hsBubble:AddSettings("HIT SOUNDS")
+    -- The URIEL source fills this list from the game's GameSounds/UISounds folders.
+    msc1:AddDropdown({ Name = "Hit Sound", Items = { "None" }, Default = "None", Flag = "mn_misc_hitsound_sel" })
+    msc1:AddButton({ Name = "Redeem Codes", Callback = function() if TSG.Actions.redeemCodes then TSG.Actions.redeemCodes() end end })
 
     -- ---------- dynamic target / team dropdown refresh ----------
     -- Every line below reaches into live rosters / engine events, so the whole
