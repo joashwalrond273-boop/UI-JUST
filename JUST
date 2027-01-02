@@ -102,6 +102,7 @@ mnSettings:AddHeader({ Height = 124, Lifeline = true })
 local mnMain = mnSettings:AddFullGroup(nil, nil)
 local statStrip = mnMain:AddStatStrip({
     Height = 56,
+    HideUnderline = true,
     Items = {
         { Name = "FPS",     Default = "0",        ValueSize = 18 },
         { Name = "Ping",    Default = "0", Suffix = " ms", ValueSize = 18 },
@@ -113,9 +114,9 @@ local fpsStat, pingStat = statStrip[1], statStrip[2]
 -- matching vertical slider, each inside its own rounded bubble. The Session
 -- read-out sits between the two sliders, so it reads as the middle of the row.
 local _, midStat = mnMain:AddVerticalSliders({
-    Height = 150, Gap = 24,
-    Middle = { Width = 168, Height = 120,
-        Items = { { Name = "Session", Default = "00:00:00", ValueSize = 28 } } },
+    Height = 112, Gap = 24,
+    Middle = { Width = 168, Height = 112,
+        Items = { { Name = "Session", Default = "00:00:00", ValueSize = 24 } } },
     List = {
         { Name = "Speed", Width = 110, Min = 16, Max = 80, Default = 24, Decimals = 1, Flag = "mv_speed_value", Bubble = true,
           Toggle = { Name = "Speed", Flag = "mv_speed" } },
@@ -208,7 +209,7 @@ for i = 1, #EMOTE_ANIMS do emoteNames[i] = EMOTE_ANIMS[i][1] end
 -- Source layout: SPEED / SWIM / ADVANCE FLY / SINK / ATLANTEAN SWAP / MOUNT AURA.
 -- The old "Fly" subtab was folded into "Movement": Advance Fly + Highlight now
 -- sit directly under the Sink group.
-local MMove  = MovementTab:AddSubtab("Movement")
+local MMove  = MovementTab:AddSubtab("Movement", nil, true)
 local MMount = MovementTab:AddSubtab("Mount")
 
 -- ---------- MOVEMENT (each feature is a bubble) ----------
@@ -268,6 +269,21 @@ local mvBoat = mvGrid:AddBubble("Boat Control", Icons.mouse, { Flag = "mv_boatfl
 local mb1 = mvBoat:AddSettings("BOAT CONTROL")
 mb1:AddCheckbox({ Name = "Boat Speed", Flag = "mv_boatspeed" })
 
+-- ---------- MOUNT LOCATIONS ----------
+-- The eight mount teleports sit on the page itself, beneath the bubble grid:
+-- four in the left column and four in the right, instead of being buried inside
+-- the Mount bubble's settings sheet.
+local mvLocL = MMove:AddGroup("Mount Locations", Icons.user, "Left")
+mvLocL:AddButton({ Name = "Lion", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Lion") end end })
+mvLocL:AddButton({ Name = "White Wolf", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("White Wolf") end end })
+mvLocL:AddButton({ Name = "Horse", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Horse") end end })
+mvLocL:AddButton({ Name = "Grey Wolf", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Grey Wolf") end end })
+local mvLocR = MMove:AddGroup(nil, nil, "Right")
+mvLocR:AddButton({ Name = "Elephant", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Elephant") end end })
+mvLocR:AddButton({ Name = "Snow Bear", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Snow Bear") end end })
+mvLocR:AddButton({ Name = "Panda", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Panda") end end })
+mvLocR:AddButton({ Name = "Pig", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Pig") end end })
+
 -- ==== Players tab (ported from the URIEL script's PLAYER menu) ====
 -- Source layout: ARMOR / PLAYER / IMMUNE / HEAL / MISC. Mapped onto this
 -- library's subtabs + left/right groups. MISC now lives in the Main tab's
@@ -292,9 +308,6 @@ pa1:AddButton({ Name = "Samurai", Callback = function() if TSG.Actions.armorSamu
 pa1:AddButton({ Name = "Juggernaut", Callback = function() if TSG.Actions.armorJuggernaut then TSG.Actions.armorJuggernaut() end end })
 pa1:AddDropdown({ Name = "Armor Piece", Items = { "Helmet", "Chestplate", "Pants", "Sword", "Spear", "Shield" },
     Default = { Helmet = true, Chestplate = true, Pants = true, Sword = true, Spear = true, Shield = true }, Multi = true, Flag = "pl_armor_piece" })
-pa1:AddSlider({ Name = "Craft Speed", Min = 1, Max = 20, Default = 3, Flag = "pl_armor_craftspeed" })
-pa1:AddDropdown({ Name = "Sword Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "5", Flag = "pl_armor_slot" })
-pa1:AddDropdown({ Name = "Spear Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "3", Flag = "pl_armor_spearslot" })
 
 -- Equip / auto-equip controls live in their own name-less menu, sat in the right
 -- column directly beside the craft menu.
@@ -307,6 +320,10 @@ pa2:AddCheckbox({ Name = "Shield Auto Equip", Flag = "pl_armor_shield_auto" })
 pa2:AddSlider({ Name = "Equip Delay", Min = 0, Max = 10, Default = 2, Decimals = 1, Suffix = "s", Flag = "pl_armor_shieldspeed" })
 pa2:AddButton({ Name = "Equip Best Armor", Callback = function() if TSG.Actions.equipBestArmor then TSG.Actions.equipBestArmor() end end })
 pa2:AddButton({ Name = "Equip Best Sword", Callback = function() if TSG.Actions.equipBestSword then TSG.Actions.equipBestSword() end end })
+-- Craft/slot controls sit directly under "Equip Best Sword", inside the equip menu.
+pa2:AddSlider({ Name = "Craft Speed", Min = 1, Max = 20, Default = 3, Flag = "pl_armor_craftspeed" })
+pa2:AddDropdown({ Name = "Sword Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "5", Flag = "pl_armor_slot" })
+pa2:AddDropdown({ Name = "Spear Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "3", Flag = "pl_armor_spearslot" })
 
 -- ---------- PLAYERS (each section is a bubble) ----------
 local plGrid = PGen:AddBubbleGrid()
@@ -548,17 +565,6 @@ tw1:AddDropdown({ Name = "Select Spot", Items = {}, Default = "", Flag = "tp_wp_
 tw1:AddButton({ Name = "Teleport To Spot", Callback = function() if TSG.Actions.teleportWaypoint then TSG.Actions.teleportWaypoint() end end })
 tw1:AddButton({ Name = "Delete Spot", Callback = function() if TSG.Actions.deleteWaypoint then TSG.Actions.deleteWaypoint() end end })
 
--- ---------- MOUNT LOCATIONS (inside the Mount bubble's settings) ----------
-mm1:AddSeparator()
-mm1:AddButton({ Name = "Lion", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Lion") end end })
-mm1:AddButton({ Name = "White Wolf", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("White Wolf") end end })
-mm1:AddButton({ Name = "Horse", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Horse") end end })
-mm1:AddButton({ Name = "Grey Wolf", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Grey Wolf") end end })
-mm1:AddButton({ Name = "Elephant", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Elephant") end end })
-mm1:AddButton({ Name = "Snow Bear", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Snow Bear") end end })
-mm1:AddButton({ Name = "Panda", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Panda") end end })
-mm1:AddButton({ Name = "Pig", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Pig") end end })
-
 -- ---------- MERCHANTS ----------
 local tme1 = TpLocations:AddGroup("Merchants", Icons.hammer, "Right", 250)
 tme1:AddButton({ Name = "Mainland", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Merchant Mainland") end end })
@@ -583,11 +589,18 @@ menuG:AddSlider({ Name = "Background transparency", Min = 0, Max = 100, Default 
 menuG:AddKeybind({ Name = "Menu keybind", Default = Enum.KeyCode.Insert, Flag = "ui_menukey" })
 menuG:AddButton({ Name = "Unload", Callback = function() Window:Destroy() end })
 
+-- Theme drop list now lives in the header strip, immediately left of the Config
+-- button (the active-tab wordmark moved onto the tab rail to free that slot).
+Window:AddHeaderDropdown({
+    Name = "Theme", Width = 168,
+    Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker", "Cyberpunk", "Firework" },
+    Default = "Icy", Flag = "m_theme",
+    Callback = function(v) Window:SetTheme(v) end,
+})
+
 -- INTERFACE group, placed directly below MENU
 local ifaceG = UIGen:AddGroup("INTERFACE", Icons.code, "Left", 260)
 ifaceG:AddColorPicker({ Name = "Accent color", Default = Theme.Accent, Flag = "m_accent" })
-ifaceG:AddDropdown({ Name = "Theme", Items = { "Crimson", "Golden", "Icy", "Violet", "Lavender", "Cyan", "Hacker", "Cyberpunk", "Firework" }, Default = "Violet",
-    Callback = function(v) Window:SetTheme(v) end, Flag = "m_theme" })
 ifaceG:AddDropdown({ Name = "Font", Items = FONT_LIST, Default = "Museo",
     Callback = function(v) Window:SetFont(v) end, Flag = "m_font" })
 ifaceG:AddCheckbox({ Name = "Watermark", Default = true, Flag = "m_watermark" })
