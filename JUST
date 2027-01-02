@@ -173,15 +173,17 @@ do
 end
 
 -- ---------- MISC (moved into the library's built-in "Misc" section) ----------
--- The library exposes the music section it builds; this group is dropped in
--- there (right column, next to the music player) instead of the Interactions tab.
+-- The library exposes the music section it builds; these bubbles flow into its
+-- right column, stacked under the animation studio.
 local miscSection = (Library.BGM and Library.BGM.Section) or mnSettings
-local msc1 = miscSection:AddGroup(nil, nil, "Right", 140)
-msc1:AddCheckbox({ Name = "Hit Sounds", Flag = "mn_misc_hitsound" })
+local mscGrid = miscSection:AddBubbleGrid({ Column = "Right" })
+
+local hsBubble = mscGrid:AddBubble("Hit Sounds", Icons.feather, {
+    Flag = "mn_misc_hitsound", Notify = false })
+local msc1 = hsBubble:AddSettings("HIT SOUNDS")
 -- The URIEL source fills this list from the game's GameSounds/UISounds folders.
 msc1:AddDropdown({ Name = "Hit Sound", Items = { "None" }, Default = "None", Flag = "mn_misc_hitsound_sel" })
 msc1:AddButton({ Name = "Redeem Codes", Callback = function() if TSG.Actions.redeemCodes then TSG.Actions.redeemCodes() end end })
-msc1:AddSeparator()
 
 -- ---------- EMOTES ----------
 -- Copied from ReplicatedStorage.game.EmoteAnimations (name -> animation id).
@@ -221,10 +223,12 @@ local EMOTE_ANIMS = {
 local emoteNames = {}
 for i = 1, #EMOTE_ANIMS do emoteNames[i] = EMOTE_ANIMS[i][1] end
 
-msc1:AddDropdown({ Name = "Emote", Items = emoteNames, Default = "Wave", Flag = "mn_emote_sel" })
-msc1:AddButton({ Name = "Play Emote", Callback = function() if TSG.Actions.playEmote then TSG.Actions.playEmote() end end })
-msc1:AddButton({ Name = "Stop Emote", Callback = function() if TSG.Actions.stopEmote then TSG.Actions.stopEmote() end end })
-msc1:AddCheckbox({ Name = "Emote Menu", Flag = "mn_emote_menu" })
+local emBubble = mscGrid:AddBubble("Emote", Icons.baby, {
+    Flag = "mn_emote_menu", Notify = false })
+local emG = emBubble:AddSettings("EMOTE")
+emG:AddDropdown({ Name = "Emote", Items = emoteNames, Default = "Wave", Flag = "mn_emote_sel" })
+emG:AddButton({ Name = "Play Emote", Callback = function() if TSG.Actions.playEmote then TSG.Actions.playEmote() end end })
+emG:AddButton({ Name = "Stop Emote", Callback = function() if TSG.Actions.stopEmote then TSG.Actions.stopEmote() end end })
 
 -- ==== Movement tab (ported from the URIEL script's MOVEMENT menu) ====
 -- Source layout: SPEED / SWIM / ADVANCE FLY / SINK / ATLANTEAN SWAP / MOUNT AURA.
@@ -233,48 +237,50 @@ msc1:AddCheckbox({ Name = "Emote Menu", Flag = "mn_emote_menu" })
 local MMove  = MovementTab:AddSubtab("Movement")
 local MMount = MovementTab:AddSubtab("Mount")
 
+-- ---------- MOVEMENT (each feature is a bubble) ----------
+local mvGrid = MMove:AddBubbleGrid()
+
 -- ---------- SPEED ----------
-local ms1 = MMove:AddGroup("Speed", Icons.mouse, "Left", 150)
-ms1:AddCheckbox({ Name = "Speed", Flag = "mv_speed" })
+local mvSpeed = mvGrid:AddBubble("Speed", Icons.mouse, { Flag = "mv_speed" })
+local ms1 = mvSpeed:AddSettings("SPEED")
 ms1:AddCheckbox({ Name = "Slot Boost", Flag = "mv_speed_slotboost" })
 ms1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
     Default = { ["1"] = true }, Multi = true, Flag = "mv_speed_slot" })
 ms1:AddSlider({ Name = "Speed Value", Min = 16, Max = 80, Default = 24, Decimals = 1, Flag = "mv_speed_value" })
 
 -- ---------- SWIM ----------
-local mw1 = MMove:AddGroup("Swim", Icons.mouse, "Right", 150)
-mw1:AddCheckbox({ Name = "Swim", Flag = "mv_swim" })
+local mvSwim = mvGrid:AddBubble("Swim", Icons.mouse, { Flag = "mv_swim" })
+local mw1 = mvSwim:AddSettings("SWIM")
 mw1:AddCheckbox({ Name = "Slot Boost", Flag = "mv_swim_slotboost" })
 mw1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
     Default = { ["1"] = true }, Multi = true, Flag = "mv_swim_slot" })
 mw1:AddSlider({ Name = "Swim Speed Value", Min = 16, Max = 100, Default = 30, Decimals = 1, Flag = "mv_swim_value" })
 
--- ---------- SINK ----------
-local mk1 = MMove:AddGroup("Sink", Icons.dagger, "Left", 120)
-mk1:AddDropdown({ Name = "Sink Function", Items = { "Sink Fast PVP", "Rise Fast PVP" }, Default = {}, Multi = true, Flag = "mv_sink_fn" })
-mk1:AddSlider({ Name = "Fast PVP Speed", Min = 10, Max = 100, Default = 60, Flag = "mv_sink_speed" })
-mk1:AddSlider({ Name = "Sink Delay", Min = 0, Max = 5, Default = 0.5, Decimals = 1, Suffix = "s", Flag = "mv_sink_delay" })
+-- ---------- SINK (folded into the SPEED bubble's settings) ----------
+ms1:AddSeparator()
+ms1:AddDropdown({ Name = "Sink Function", Items = { "Sink Fast PVP", "Rise Fast PVP" }, Default = {}, Multi = true, Flag = "mv_sink_fn" })
+ms1:AddSlider({ Name = "Fast PVP Speed", Min = 10, Max = 100, Default = 60, Flag = "mv_sink_speed" })
+ms1:AddSlider({ Name = "Sink Delay", Min = 0, Max = 5, Default = 0.5, Decimals = 1, Suffix = "s", Flag = "mv_sink_delay" })
 
--- ---------- ADVANCE FLY (folded in under Sink) ----------
-local mf1 = MMove:AddGroup("Advance Fly", Icons.axe_battle, "Left", 150)
+-- ---------- FLY ----------
+local mvFly = mvGrid:AddBubble("Fly", Icons.axe_battle, { Flag = "mv_fly" })
+local mf1 = mvFly:AddSettings("FLY")
 mf1:AddCheckbox({ Name = "Invis Fly", Flag = "mv_invisfly" })
--- URIEL fly floating window (the flygui.txt port). Toggling this shows the
--- on-screen fly window; the window's close button clears it again.
-mf1:AddCheckbox({ Name = "Fly", Flag = "mv_fly" })
 mf1:AddSeparator()
 mf1:AddColorPicker({ Name = "Highlight Fill Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_fill" })
 mf1:AddColorPicker({ Name = "Highlight Outline Color", Default = Color3.fromRGB(255, 0, 0), Flag = "mv_invisfly_outline" })
 
 -- ---------- MOUNT ----------
-local mm1 = MMount:AddGroup("Mount Aura", Icons.user, "Left", 150)
-mm1:AddCheckbox({ Name = "Mount Speed", Flag = "mv_mount_speed" })
+local mvMountGrid = MMount:AddBubbleGrid()
+local mvMount = mvMountGrid:AddBubble("Mount", Icons.user, { Flag = "mv_mount_speed" })
+local mm1 = mvMount:AddSettings("MOUNT")
 mm1:AddCheckbox({ Name = "Mount Fly", Flag = "mv_mount_fly" })
 mm1:AddSlider({ Name = "Mount Speed Value", Min = 16, Max = 150, Default = 35, Decimals = 1, Flag = "mv_mount_speedval" })
 mm1:AddSlider({ Name = "Mount Fly Speed", Min = 10, Max = 50, Default = 50, Flag = "mv_mount_flyval" })
 
 -- ---------- ATLANTEAN SWAP ----------
-local ma1 = MMove:AddGroup("Atlantean Swap", Icons.crown, "Right", 175)
-ma1:AddCheckbox({ Name = "Atlantean Auto Swap", Flag = "mv_atl_autoswap" })
+local mvAtl = mvGrid:AddBubble("Atlantean Swap", Icons.crown, { Flag = "mv_atl_autoswap" })
+local ma1 = mvAtl:AddSettings("ATLANTEAN SWAP")
 ma1:AddCheckbox({ Name = "Slot System", Flag = "mv_atl_slotsys" })
 ma1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
     Default = { ["1"] = true }, Multi = true, Flag = "mv_atl_slot" })
@@ -284,8 +290,8 @@ ma1:AddSlider({ Name = "Seconds In Water", Min = 0, Max = 10, Default = 0.5, Dec
 -- ---------- BOAT CONTROLLER (sits under Atlantean Swap) ----------
 -- Boat Fly / Boat Speed. Each opens its own floating HUD: Boat Fly ships a
 -- toggle + Up / Down hold-buttons, Boat Speed ships a toggle + speed slider.
-local mb1 = MMove:AddGroup("Boat Controller", Icons.mouse, "Right", 110)
-mb1:AddCheckbox({ Name = "Boat Fly", Flag = "mv_boatfly" })
+local mvBoat = mvGrid:AddBubble("Boat Control", Icons.mouse, { Flag = "mv_boatfly" })
+local mb1 = mvBoat:AddSettings("BOAT CONTROL")
 mb1:AddCheckbox({ Name = "Boat Speed", Flag = "mv_boatspeed" })
 
 -- ==== Players tab (ported from the URIEL script's PLAYER menu) ====
@@ -295,12 +301,24 @@ mb1:AddCheckbox({ Name = "Boat Speed", Flag = "mv_boatspeed" })
 local PArmor = PlayersTab:AddSubtab("Armor")
 local PGen   = PlayersTab:AddSubtab("Player")
 
--- ---------- KILLSWITCH (sits above Utility) ----------
-local pk0 = PGen:AddGroup("Killswitch", Icons.dagger, "Left", 90)
-pk0:AddButton({ Name = "Kill Character", Callback = function() if Library.KillCharacter then Library.KillCharacter() end end })
+-- ---------- PLAYERS (each section is a bubble) ----------
+local plGrid = PGen:AddBubbleGrid()
 
--- ---------- PLAYER (utility) ----------
-local pu1 = PGen:AddGroup("Utility", Icons.user, "Left", 185)
+-- ---------- UTILITY ----------
+-- The big key is a master switch: it drives every utility checkbox at once.
+-- Reset Character is left out on purpose so the master can never reset you.
+local UTIL_FLAGS = { "pl_infbackpack", "pl_infstamina", "pl_infjump", "pl_walkwater",
+    "pl_noclip", "pl_fastpickup", "pl_antiafk", "mn_fling_anti", "pl_imm_bossnotify" }
+local puBubble = plGrid:AddBubble("Utility", Icons.user, {
+    Flag = "pl_utility",
+    Callback = function(v)
+        for _, f in ipairs(UTIL_FLAGS) do
+            local el = Window.Elements[f]
+            if el and el.Get and el:Get() ~= v then el:Set(v) end
+        end
+    end,
+})
+local pu1 = puBubble:AddSettings("UTILITY")
 pu1:AddCheckbox({ Name = "Infinite Backpack", Flag = "pl_infbackpack" })
 pu1:AddCheckbox({ Name = "Unlimited Stamina", Flag = "pl_infstamina" })
 pu1:AddCheckbox({ Name = "Infinite Jump", Flag = "pl_infjump" })
@@ -312,8 +330,19 @@ pu1:AddCheckbox({ Name = "Anti Fling", Flag = "mn_fling_anti" })
 pu1:AddCheckbox({ Name = "Boss Spawn Notifier", Flag = "pl_imm_bossnotify" })
 pu1:AddCheckbox({ Name = "Reset Character", Flag = "pl_reset_character" })
 
--- ---------- IMMUNITY (right column, stacked above Auto Jump) ----------
-local pi1 = PGen:AddGroup("Immunity", Icons.ghost, "Right", 185)
+-- ---------- IMMUNITY ----------
+local IMM_FLAGS = { "pl_imm_boss", "pl_imm_fall", "pl_imm_bear", "pl_imm_poison",
+    "pl_imm_firearrow", "pl_imm_lava", "pl_imm_bubbles" }
+local piBubble = plGrid:AddBubble("Immunity", Icons.ghost, {
+    Flag = "pl_immunity",
+    Callback = function(v)
+        for _, f in ipairs(IMM_FLAGS) do
+            local el = Window.Elements[f]
+            if el and el.Get and el:Get() ~= v then el:Set(v) end
+        end
+    end,
+})
+local pi1 = piBubble:AddSettings("IMMUNITY")
 pi1:AddCheckbox({ Name = "No Boss Damage", Flag = "pl_imm_boss" })
 pi1:AddCheckbox({ Name = "No Fall Damage", Flag = "pl_imm_fall" })
 pi1:AddCheckbox({ Name = "No Bear Trap DMG", Flag = "pl_imm_bear" })
@@ -322,9 +351,9 @@ pi1:AddCheckbox({ Name = "No Fire Arrow Effect", Flag = "pl_imm_firearrow" })
 pi1:AddCheckbox({ Name = "Anti Fire / Lava", Flag = "pl_imm_lava" })
 pi1:AddCheckbox({ Name = "Auto Air Bubbles", Flag = "pl_imm_bubbles" })
 
--- ---------- AUTO JUMP (its own menu) ----------
-local pu3 = PGen:AddGroup("Auto Jump", Icons.mouse, "Right", 185)
-pu3:AddCheckbox({ Name = "Auto Jump", Flag = "pl_autojump" })
+-- ---------- AUTO JUMP ----------
+local pu3Bubble = plGrid:AddBubble("Auto Jump", Icons.mouse, { Flag = "pl_autojump" })
+local pu3 = pu3Bubble:AddSettings("AUTO JUMP")
 pu3:AddCheckbox({ Name = "Slot System", Flag = "pl_autojump_slotsys" })
 pu3:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
     Default = { ["1"] = true }, Multi = true, Flag = "pl_autojump_slot" })
@@ -332,7 +361,18 @@ pu3:AddSlider({ Name = "Auto Jump Studs", Min = 1, Max = 50, Default = 20, Flag 
 pu3:AddSlider({ Name = "Auto Jump Delay", Min = 0, Max = 2, Default = 0.25, Decimals = 2, Flag = "pl_autojump_delay" })
 
 -- ---------- ARMOR (craft / equip) ----------
-local pa1 = PArmor:AddGroup("Armor Craft", Icons.crown, "Left", 360)
+local paGrid = PArmor:AddBubbleGrid()
+local ARMOR_FLAGS = { "pl_armor_equiponly", "pl_armor_craftonly", "pl_armor_shield_auto" }
+local paBubble = paGrid:AddBubble("Armor Craft", Icons.crown, {
+    Flag = "pl_armorcraft",
+    Callback = function(v)
+        for _, f in ipairs(ARMOR_FLAGS) do
+            local el = Window.Elements[f]
+            if el and el.Get and el:Get() ~= v then el:Set(v) end
+        end
+    end,
+})
+local pa1 = paBubble:AddSettings("ARMOR CRAFT")
 pa1:AddButton({ Name = "Toilet/Bed", Callback = function() if TSG.Actions.armorToiletBed then TSG.Actions.armorToiletBed() end end })
 pa1:AddSlider({ Name = "Place Speed", Min = 1, Max = 20, Default = 5, Flag = "pl_armor_placespeed" })
 pa1:AddButton({ Name = "Bluesteel", Callback = function() if TSG.Actions.armorBluesteel then TSG.Actions.armorBluesteel() end end })
@@ -346,30 +386,30 @@ pa1:AddSlider({ Name = "Craft Speed", Min = 1, Max = 20, Default = 3, Flag = "pl
 pa1:AddDropdown({ Name = "Sword Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "5", Flag = "pl_armor_slot" })
 pa1:AddDropdown({ Name = "Spear Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9" }, Default = "3", Flag = "pl_armor_spearslot" })
 
-local pa2 = PArmor:AddGroup("Config", Icons.feather, "Right", 175)
-pa2:AddCheckbox({ Name = "Equip Only Mode", Flag = "pl_armor_equiponly" })
-pa2:AddCheckbox({ Name = "Craft Only", Flag = "pl_armor_craftonly" })
+pa1:AddSeparator()
+pa1:AddCheckbox({ Name = "Equip Only Mode", Flag = "pl_armor_equiponly" })
+pa1:AddCheckbox({ Name = "Craft Only", Flag = "pl_armor_craftonly" })
 -- Watches the weapon you are holding and equips the matching shield through the
 -- same clothing remote the Cobalt snippet uses (equipClothing -> "inventory", 5, shieldId).
-pa2:AddCheckbox({ Name = "Shield Auto Equip", Flag = "pl_armor_shield_auto" })
-pa2:AddSlider({ Name = "Equip Delay", Min = 0, Max = 10, Default = 2, Decimals = 1, Suffix = "s", Flag = "pl_armor_shieldspeed" })
-pa2:AddButton({ Name = "Equip Best Armor", Callback = function() if TSG.Actions.equipBestArmor then TSG.Actions.equipBestArmor() end end })
-pa2:AddButton({ Name = "Equip Best Sword", Callback = function() if TSG.Actions.equipBestSword then TSG.Actions.equipBestSword() end end })
+pa1:AddCheckbox({ Name = "Shield Auto Equip", Flag = "pl_armor_shield_auto" })
+pa1:AddSlider({ Name = "Equip Delay", Min = 0, Max = 10, Default = 2, Decimals = 1, Suffix = "s", Flag = "pl_armor_shieldspeed" })
+pa1:AddButton({ Name = "Equip Best Armor", Callback = function() if TSG.Actions.equipBestArmor then TSG.Actions.equipBestArmor() end end })
+pa1:AddButton({ Name = "Equip Best Sword", Callback = function() if TSG.Actions.equipBestSword then TSG.Actions.equipBestSword() end end })
 
--- ---------- HEAL (auto heal, moved under the Armor Config) ----------
-local ph1 = PArmor:AddGroup("Auto Heal", Icons.ad, "Right", 185)
-ph1:AddCheckbox({ Name = "Auto Heal", Flag = "pl_heal_auto" })
+-- ---------- AUTO HEAL ----------
+local phBubble = paGrid:AddBubble("Auto Heal", Icons.ad, { Flag = "pl_heal_auto" })
+local ph1 = phBubble:AddSettings("AUTO HEAL")
 ph1:AddCheckbox({ Name = "Slot System", Flag = "pl_heal_slotsys" })
 ph1:AddDropdown({ Name = "Tool Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" },
     Default = { ["1"] = true }, Multi = true, Flag = "pl_heal_slot" })
 ph1:AddSlider({ Name = "Eat HP Threshold", Min = 10, Max = 130, Default = 100, Flag = "pl_heal_hp" })
 ph1:AddSlider({ Name = "Eat Hunger Threshold", Min = 10, Max = 1300, Default = 50, Flag = "pl_heal_hunger" })
 
-local ph2 = PArmor:AddGroup("Config", Icons.hammer, "Right", 150)
-ph2:AddDropdown({ Name = "Food Type", Items = { "Cabbage", "Banana", "Spicy Meal", "Hearty Stew", "Cabbage Meal", "Rib Meal", "Sandwich", "Egg", "Delicious Stew", "Carrot", "Berries", "Delicious Meal", "Spicy Fish Meal" },
+ph1:AddSeparator()
+ph1:AddDropdown({ Name = "Food Type", Items = { "Cabbage", "Banana", "Spicy Meal", "Hearty Stew", "Cabbage Meal", "Rib Meal", "Sandwich", "Egg", "Delicious Stew", "Carrot", "Berries", "Delicious Meal", "Spicy Fish Meal" },
     Default = "Cabbage", Flag = "pl_heal_food" })
-ph2:AddDropdown({ Name = "Eat Trigger Mode", Items = { "HP Only", "Hunger Only", "Both" }, Default = "HP Only", Flag = "pl_heal_mode" })
-ph2:AddSlider({ Name = "Eat Cooldown (s)", Min = 0.3, Max = 5.0, Default = 0.3, Decimals = 1, Flag = "pl_heal_cooldown" })
+ph1:AddDropdown({ Name = "Eat Trigger Mode", Items = { "HP Only", "Hunger Only", "Both" }, Default = "HP Only", Flag = "pl_heal_mode" })
+ph1:AddSlider({ Name = "Eat Cooldown (s)", Min = 0.3, Max = 5.0, Default = 0.3, Decimals = 1, Flag = "pl_heal_cooldown" })
 
 -- ==== Auras tab (ported from the URIEL script's AURAS menu) ====
 -- Source layout: AI AURA / RESOURCE FARM / ORE ESP / AUTO MINE / AUTO CHOP / FARMING.
@@ -422,17 +462,34 @@ do
     if not ok then warn("[Neverlose] item browser unavailable: " .. tostring(err)) end
 end
 
+-- ---------- AURAS (each feature is a bubble) ----------
+local auGrid = AuAuto:AddBubbleGrid()
+
 -- ---------- AI AURA ----------
-local aai1 = AuAuto:AddGroup("AI Aura", Icons.ghost, "Left", 300)
-aai1:AddCheckbox({ Name = "AI Aura", Flag = "au_ai" })
+local aaiBubble = auGrid:AddBubble("AI Aura", Icons.ghost, { Flag = "au_ai" })
+local aai1 = aaiBubble:AddSettings("AI AURA")
 aai1:AddCheckbox({ Name = "Boss Tag", Flag = "au_ai_bosstag" })
 aai1:AddDropdown({ Name = "Attack Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "1", Flag = "au_ai_slot" })
 -- URIEL fills this list from the game's AI folders at runtime.
 aai1:AddDropdown({ Name = "Name Filter", Items = {}, Default = {}, Multi = true, Flag = "au_ai_namefilter" })
 aai1:AddSlider({ Name = "Range", Min = 5, Max = 60, Default = 30, Decimals = 1, Flag = "au_ai_range" })
 
+-- ---------- RESOURCES (each feature is a bubble) ----------
+local auResGrid = AuRes:AddBubbleGrid()
+
 -- ---------- RESOURCE FARM ----------
-local auf1 = AuRes:AddGroup("Resource Farm", Icons.hammer, "Left", 240)
+-- The big key starts / stops the farm using the selected mineable / choppable.
+local rfBubble = auResGrid:AddBubble("Resource Farm", Icons.hammer, {
+    Flag = "au_farm",
+    Callback = function(v)
+        if v then
+            if TSG.Actions.resourceFarm then TSG.Actions.resourceFarm() end
+        elseif TSG.Actions.stopResourceFarm then
+            TSG.Actions.stopResourceFarm()
+        end
+    end,
+})
+local auf1 = rfBubble:AddSettings("RESOURCE FARM")
 auf1:AddDropdown({ Name = "Select Mineable", Items = { "None" }, Default = "None", Flag = "au_farm_mine" })
 auf1:AddDropdown({ Name = "Select Choppable", Items = { "None" }, Default = "None", Flag = "au_farm_chop" })
 auf1:AddButton({ Name = "Farm", Callback = function() if TSG.Actions.resourceFarm then TSG.Actions.resourceFarm() end end })
@@ -440,31 +497,31 @@ auf1:AddSlider({ Name = "Teleports Before Reset", Min = 1, Max = 10, Default = 3
 auf1:AddSlider({ Name = "Teleport Delay", Min = 0.1, Max = 5, Default = 1.5, Decimals = 1, Flag = "au_farm_delay" })
 
 -- ---------- AUTO MINE ----------
-local aum1 = AuAuto:AddGroup("Auto Mine", Icons.axe_battle, "Right", 300)
-aum1:AddCheckbox({ Name = "Auto Mine", Flag = "au_mine" })
+local aumBubble = auGrid:AddBubble("Auto Mine", Icons.axe_battle, { Flag = "au_mine" })
+local aum1 = aumBubble:AddSettings("AUTO MINE")
 aum1:AddDropdown({ Name = "Attack Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "1", Flag = "au_mine_slot" })
 aum1:AddDropdown({ Name = "Node Name Filter", Items = {}, Default = {}, Multi = true, Flag = "au_mine_namefilter" })
 aum1:AddSlider({ Name = "Range", Min = 5, Max = 60, Default = 30, Decimals = 1, Flag = "au_mine_range" })
 aum1:AddSlider({ Name = "Speed", Min = 1, Max = 20, Default = 5, Flag = "au_mine_speed" })
 
 -- ---------- AUTO CHOP ----------
-local auc1 = AuAuto:AddGroup("Auto Chop", Icons.axe_battle, "Left", 300)
-auc1:AddCheckbox({ Name = "Auto Chop", Flag = "au_chop" })
+local aucBubble = auGrid:AddBubble("Auto Chop", Icons.axe_battle, { Flag = "au_chop" })
+local auc1 = aucBubble:AddSettings("AUTO CHOP")
 auc1:AddDropdown({ Name = "Attack Slot", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "1", Flag = "au_chop_slot" })
 auc1:AddDropdown({ Name = "Node Name Filter", Items = {}, Default = {}, Multi = true, Flag = "au_chop_namefilter" })
 auc1:AddSlider({ Name = "Range", Min = 5, Max = 60, Default = 30, Decimals = 1, Flag = "au_chop_range" })
 auc1:AddSlider({ Name = "Speed", Min = 1, Max = 20, Default = 5, Flag = "au_chop_speed" })
 
--- ---------- ORE ESP ----------
-local aue1 = AuRes:AddGroup("Ore ESP", Icons.ghost, "Right", 180)
-aue1:AddCheckbox({ Name = "Mineable ESP", Flag = "au_esp" })
+-- ---------- MINE ESP ----------
+local aueBubble = auResGrid:AddBubble("Mine ESP", Icons.ghost, { Flag = "au_esp" })
+local aue1 = aueBubble:AddSettings("MINE ESP")
 aue1:AddCheckbox({ Name = "Remove Names", Flag = "au_esp_noname" })
 aue1:AddCheckbox({ Name = "Show Chams", Flag = "au_esp_chams" })
 aue1:AddSlider({ Name = "Max Distance", Min = 50, Max = 1500, Default = 500, Flag = "au_esp_dist" })
 
--- ---------- FARMING (moved under Auto Mine) ----------
-local aufm = AuAuto:AddGroup("Farming", Icons.user, "Right", 300)
-aufm:AddCheckbox({ Name = "Farmland", Flag = "au_farmland" })
+-- ---------- FARMLAND ----------
+local aufmBubble = auGrid:AddBubble("Farmland", Icons.user, { Flag = "au_farmland" })
+local aufm = aufmBubble:AddSettings("FARMLAND")
 aufm:AddDropdown({ Name = "Crop", Items = { "Cabbage", "Carrot", "Berries", "Peppers", "Wheat" }, Default = "Carrot", Flag = "au_farmland_crop" })
 aufm:AddCheckbox({ Name = "Plant", Flag = "au_farmland_plant" })
 aufm:AddCheckbox({ Name = "Harvest", Flag = "au_farmland_harvest" })
@@ -477,9 +534,11 @@ aufm:AddDropdown({ Name = "Harvest Slot", Items = { "1", "2", "3", "4", "5", "6"
 local TpLocations = TeleportTab:AddSubtab("Locations")
 local TpMeteor    = TeleportTab:AddSubtab("Meteor")
 
--- ---------- METEOR ----------
-local tm1 = TpMeteor:AddGroup("Meteor Search", Icons.feather, "Left", 190)
-tm1:AddCheckbox({ Name = "Auto Teleport", Flag = "tp_meteor_auto" })
+-- ---------- METEOR / WAYPOINTS (each a bubble; details in the gear panel) ----------
+local tpGrid = TpMeteor:AddBubbleGrid()
+
+local tmBubble = tpGrid:AddBubble("Meteor", Icons.feather, { Flag = "tp_meteor_auto", Notify = false })
+local tm1 = tmBubble:AddSettings("METEOR SEARCH")
 tm1:AddButton({ Name = "Teleport to Meteor", Callback = function() if TSG.Actions.teleportMeteor then TSG.Actions.teleportMeteor() end end })
 tm1:AddSlider({ Name = "Height Above", Min = 5, Max = 150, Default = 30, Flag = "tp_meteor_height" })
 tm1:AddCheckbox({ Name = "Meteor Alert (300 studs)", Flag = "tp_meteor_alert" })
@@ -508,23 +567,24 @@ tl1:AddButton({ Name = "Waterfall", Callback = function() if TSG.Actions.telepor
 tl1:AddButton({ Name = "Hacker", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Hacker") end end })
 
 -- ---------- WAYPOINTS ----------
-local tw1 = TpMeteor:AddGroup("Waypoints", Icons.save, "Right", 210)
+local twBubble = tpGrid:AddBubble("Waypoint", Icons.save, { Flag = "tp_wp_toggle", Notify = false })
+local tw1 = twBubble:AddSettings("WAYPOINTS")
 tw1:AddTextbox({ Name = "Spot Name", Placeholder = "Spawn", Flag = "tp_wp_name" })
 tw1:AddButton({ Name = "Save Current Spot", Callback = function() if TSG.Actions.saveWaypoint then TSG.Actions.saveWaypoint() end end })
 tw1:AddDropdown({ Name = "Select Spot", Items = {}, Default = "", Flag = "tp_wp_list" })
 tw1:AddButton({ Name = "Teleport To Spot", Callback = function() if TSG.Actions.teleportWaypoint then TSG.Actions.teleportWaypoint() end end })
 tw1:AddButton({ Name = "Delete Spot", Callback = function() if TSG.Actions.deleteWaypoint then TSG.Actions.deleteWaypoint() end end })
 
--- ---------- MOUNTS (right side of the Mount Aura group in the Movement tab) ----------
-local tmo1 = MMount:AddGroup("Mounts", Icons.user, "Right", 330)
-tmo1:AddButton({ Name = "Lion", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Lion") end end })
-tmo1:AddButton({ Name = "White Wolf", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("White Wolf") end end })
-tmo1:AddButton({ Name = "Horse", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Horse") end end })
-tmo1:AddButton({ Name = "Grey Wolf", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Grey Wolf") end end })
-tmo1:AddButton({ Name = "Elephant", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Elephant") end end })
-tmo1:AddButton({ Name = "Snow Bear", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Snow Bear") end end })
-tmo1:AddButton({ Name = "Panda", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Panda") end end })
-tmo1:AddButton({ Name = "Pig", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Pig") end end })
+-- ---------- MOUNT LOCATIONS (inside the Mount bubble's settings) ----------
+mm1:AddSeparator()
+mm1:AddButton({ Name = "Lion", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Lion") end end })
+mm1:AddButton({ Name = "White Wolf", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("White Wolf") end end })
+mm1:AddButton({ Name = "Horse", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Horse") end end })
+mm1:AddButton({ Name = "Grey Wolf", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Grey Wolf") end end })
+mm1:AddButton({ Name = "Elephant", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Elephant") end end })
+mm1:AddButton({ Name = "Snow Bear", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Snow Bear") end end })
+mm1:AddButton({ Name = "Panda", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Panda") end end })
+mm1:AddButton({ Name = "Pig", Callback = function() if TSG.Actions.teleportNamed then TSG.Actions.teleportNamed("Pig") end end })
 
 -- ---------- MERCHANTS ----------
 local tme1 = TpLocations:AddGroup("Merchants", Icons.hammer, "Right", 250)
@@ -2488,6 +2548,9 @@ local function TSG_InitCombat(Window, Library, Icons)
 
     -- ================= UI =================
     local CombatSub = CombatTab:AddSubtab("KILL AURA")
+    -- Each combat feature is a bubble: name + big ON/OFF key, with its finer
+    -- controls tucked behind the little gear in the corner.
+    local kaGrid = CombatSub:AddBubbleGrid()
 
     local KA_SLOTS = {}
     for i = 1, 10 do KA_SLOTS[i] = tostring(i) end
@@ -2500,9 +2563,8 @@ local function TSG_InitCombat(Window, Library, Icons)
     local saTargetPlayerDD
 
     -- KILL AURA -------------------------------------------------
-    local kaG = CombatSub:AddGroup("KILL AURA", Icons.crosshairs, "Left", 330)
-    kaToggle = kaG:AddCheckbox({
-        Name = "Kill Aura", Flag = "cb_killaura", Notify = false,
+    local kaBubble = kaGrid:AddBubble("Kill Aura", Icons.crosshairs, {
+        Flag = "cb_killaura", Notify = false,
         Callback = function(v)
             disconnect("KillAura")
             if v then
@@ -2516,6 +2578,8 @@ local function TSG_InitCombat(Window, Library, Icons)
             end
         end,
     })
+    kaToggle = kaBubble.Toggle
+    local kaG = kaBubble:AddSettings("KILL AURA")
     kaSlotDD = kaG:AddDropdown({ Name = "Attack Slot", Items = KA_SLOTS, Default = "1", Flag = "cb_ka_slot" })
     kaTargetDD = kaG:AddDropdown({ Name = "Target", Items = { "All" }, Flag = "cb_ka_target" })
     kaG:AddSlider({ Name = "Range", Min = 5, Max = 30, Default = 15, Suffix = "m", Flag = "cb_ka_range" })
@@ -2523,9 +2587,8 @@ local function TSG_InitCombat(Window, Library, Icons)
     kaG:AddSlider({ Name = "Speed", Min = 0.1, Max = 2, Default = 0.2, Decimals = 1, Flag = "cb_ka_speed" })
 
     -- ORBITAL RAGE ----------------------------------------------
-    local orbG = CombatSub:AddGroup("ORBITAL RAGE", Icons.ghost, "Right", 190)
-    orbitalToggle = orbG:AddCheckbox({
-        Name = "Orbital Rage", Flag = "cb_orbital", Notify = false,
+    local orbBubble = kaGrid:AddBubble("Orbital Rage", Icons.ghost, {
+        Flag = "cb_orbital", Notify = false,
         Callback = function(v)
             disconnect("PhantomMode")
             if v then
@@ -2549,6 +2612,8 @@ local function TSG_InitCombat(Window, Library, Icons)
             end
         end,
     })
+    orbitalToggle = orbBubble.Toggle
+    local orbG = orbBubble:AddSettings("ORBITAL RAGE")
     orbTargetDD = orbG:AddDropdown({ Name = "Target", Items = { "All" }, Flag = "cb_orb_target" })
     orbG:AddSlider({ Name = "Orbit adjust", Min = -10, Max = 15, Default = 2, Flag = "cb_orbit_adjust",
         Callback = function(v) phantomVars.orbitHeight = v end })
@@ -2556,17 +2621,17 @@ local function TSG_InitCombat(Window, Library, Icons)
         Callback = function(v) phantomVars.orbitSpeed = v end })
 
     -- REACH -----------------------------------------------------
-    -- Ported from URIEL. Sits in the right column directly under ORBITAL RAGE.
-    -- When the held melee tool is activated it hits every valid target inside a
-    -- forward cone within Reach Range (players, plus NPCs when Target is "All").
+    -- Ported from URIEL. When the held melee tool is activated it hits every valid
+    -- target inside a forward cone within Reach Range (players, plus NPCs when
+    -- Target is "All").
     local ReachCfg = {}
-    local reachG = CombatSub:AddGroup("REACH", Icons.dagger, "Right", 290)
-    reachG:AddCheckbox({
-        Name = "Reach", Flag = "cb_reach", Notify = false,
+    local reachBubble = kaGrid:AddBubble("Reach", Icons.dagger, {
+        Flag = "cb_reach", Notify = false,
         Callback = function(v)
             if v then Window:Notify("Enabled", "Reach") end
         end,
     })
+    local reachG = reachBubble:AddSettings("REACH")
     ReachCfg.target = reachG:AddDropdown({ Name = "Target Player", Items = { "All" }, Flag = "cb_reach_target" })
     ReachCfg.range = reachG:AddSlider({ Name = "Reach Range", Min = 1, Max = 30, Default = 15, Decimals = 1, Suffix = "m", Flag = "cb_reach_range" })
     ReachCfg.angle = reachG:AddSlider({ Name = "Hitbox Angle", Min = 5, Max = 120, Default = 35, Decimals = 0, Suffix = "°", Flag = "cb_reach_angle" })
@@ -2798,11 +2863,10 @@ local function TSG_InitCombat(Window, Library, Icons)
     end
 
     -- AUTO SWING ------------------------------------------------
-    local asG = CombatSub:AddGroup("AUTO SWING", Icons.axe_battle, "Left", 160)
     local lastAutoSwing, lastSmartSwing = 0, 0
 
-    autoSwingToggle = asG:AddCheckbox({
-        Name = "Auto Swing", Flag = "cb_autoswing", Notify = false,
+    local asBubble = kaGrid:AddBubble("Auto Swing", Icons.axe_battle, {
+        Flag = "cb_autoswing", Notify = false,
         Callback = function(v)
             disconnect("AutoSwing")
             if v then
@@ -2825,12 +2889,13 @@ local function TSG_InitCombat(Window, Library, Icons)
             end
         end,
     })
+    autoSwingToggle = asBubble.Toggle
+    local asG = asBubble:AddSettings("AUTO SWING")
     asG:AddDropdown({ Name = "Slot", Multi = true, Items = { "Normal", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { Normal = true }, Flag = "cb_as_slot" })
     asG:AddSlider({ Name = "Speed", Min = 0.5, Max = 10, Default = 10, Decimals = 1, Flag = "cb_as_speed" })
-    -- SMART DETECTION (its own menu, under AUTO SWING) ----------
-    local sdG = CombatSub:AddGroup("SMART DETECTION", Icons.feather, "Left", 190)
-    smartSwingToggle = sdG:AddCheckbox({
-        Name = "Smart Detection", Flag = "cb_smartswing", Notify = false,
+    -- SMART DETECTION (its own bubble next to AUTO SWING) --------
+    local sdBubble = kaGrid:AddBubble("Smart Detection", Icons.feather, {
+        Flag = "cb_smartswing", Notify = false,
         Callback = function(v)
             disconnect("SmartSwing")
             if v then
@@ -2870,6 +2935,8 @@ local function TSG_InitCombat(Window, Library, Icons)
             end
         end,
     })
+    smartSwingToggle = sdBubble.Toggle
+    local sdG = sdBubble:AddSettings("SMART DETECTION")
     sdG:AddSlider({ Name = "Player Studs", Min = 1, Max = 100, Default = 20, Flag = "cb_as_studs" })
     sdG:AddCheckbox({ Name = "Ignore Team", Default = true, Flag = "cb_ss_ignoreteam" })
     sdG:AddSeparator()
@@ -3350,9 +3417,9 @@ local function TSG_InitCombat(Window, Library, Icons)
 
     -- ---------- SHIELD UI (own "Shield" section, next to Attack) ----------
     local ShieldSub = ShieldTab:AddSubtab("Shield")
-    local shG = ShieldSub:AddGroup("SHIELD SYSTEM", Icons.axe_battle, "Left", 330)
-    shG:AddCheckbox({
-        Name = "Auto Shield", Flag = "cb_sh_autoparry", Notify = false,
+    local shGrid = ShieldSub:AddBubbleGrid()
+    local shBubble = shGrid:AddBubble("Shield", Icons.axe_battle, {
+        Flag = "cb_sh_autoparry", Notify = false,
         Callback = function(v)
             disconnect("ShieldAutoParry_Loop")
             disconnect("ShieldAutoParry_CharacterAdded")
@@ -3368,12 +3435,14 @@ local function TSG_InitCombat(Window, Library, Icons)
             track("ShieldAutoParry_Loop", LoopConnect(updateAutoParry))
         end,
     })
+    local shG = shBubble:AddSettings("SHIELD")
     shG:AddSlider({ Name = "Auto Shield Distance", Min = 5, Max = 30, Default = 12, Decimals = 0, Flag = "sl_sh_parrystuds" })
     shG:AddSlider({ Name = "Block Hold", Min = 0.1, Max = 1.5, Default = 0.35, Decimals = 2, Flag = "sl_sh_parryhold" })
     shG:AddCheckbox({ Name = "Parry Punish", Flag = "cb_sh_punish", Notify = false })
     shG:AddCheckbox({ Name = "Shield on Damage", Flag = "cb_sh_ondamage", Notify = false })
 
-    local shCfgG = ShieldSub:AddGroup("SHIELD CONFIG", Icons.save, "Right", 330)
+    shG:AddSeparator()
+    local shCfgG = shG
     shCfgG:AddCheckbox({
         Name = "Infinite Shield", Flag = "cb_sh_immortal", Notify = false,
         Callback = function(v)
@@ -3438,16 +3507,16 @@ local function TSG_InitCombat(Window, Library, Icons)
         Callback = function() updateAdvanceState() end })
 
     -- ---------- SILENT AIM section (own sub-tab, right of Shield) ----------
-    -- The SR "SILENT AIM" menu holds the core targeting controls (down to and
-    -- including Target Range); everything past it lives in the "CONFIG" menu
-    -- placed to its right.
+    -- One bubble for the feature; every targeting / config control lives in its
+    -- gear panel.
     local saSub = ShieldTab:AddSubtab("SILENT AIM")
-    local saG = saSub:AddGroup("SILENT AIM", Icons.crosshairs, "Left", 330)
-
-    saG:AddCheckbox({
-        Name = "Silent Aim", Flag = "SilentAimHK", Notify = false,
+    local saGrid = saSub:AddBubbleGrid()
+    local saBubble = saGrid:AddBubble("Silent Aim", Icons.crosshairs, {
+        Flag = "SilentAimHK", Notify = false,
         Callback = function() SilentAim.sync() end,
     })
+    local saG = saBubble:AddSettings("SILENT AIM")
+
     saG:AddCheckbox({
         Name = "Slot System", Flag = "SAHKSlotSystem",
         Callback = function() SilentAim.sync() end,
@@ -3469,7 +3538,8 @@ local function TSG_InitCombat(Window, Library, Icons)
     saG:AddDropdown({ Name = "Target Part", Items = { "Random", "Head", "HumanoidRootPart" }, Default = "Head", Flag = "SAHKTargetPart" })
     saG:AddSlider({ Name = "Target Range", Min = 5, Max = 10000, Default = 10000, Flag = "SAHKTargetRange" })
 
-    local saCfgG = saSub:AddGroup("CONFIG", Icons.save, "Right", 330)
+    saG:AddSeparator()
+    local saCfgG = saG
     saCfgG:AddCheckbox({ Name = "WallBang", Flag = "SAHKWallBang" })
     saCfgG:AddCheckbox({ Name = "Bullet Teleport", Flag = "SAHKBulletTeleport" })
     saTargetPlayerDD = saCfgG:AddDropdown({ Name = "Target Player", Items = { "All" }, Flag = "SAHKTargetPlayer" })
@@ -3542,9 +3612,9 @@ local function TSG_InitCombat(Window, Library, Icons)
 
     -- CAMLOCK ---------------------------------------------------
     local CamSub = CombatTab:AddSubtab("CAMLOCK")
-    local clG = CamSub:AddGroup("CAMLOCK", Icons.mouse, "Left", 190)
-    camlockToggle = clG:AddCheckbox({
-        Name = "Camlock", Flag = "cb_camlock", Notify = false,
+    local clGrid = CamSub:AddBubbleGrid()
+    local clBubble = clGrid:AddBubble("Camlock", Icons.mouse, {
+        Flag = "cb_camlock", Notify = false,
         Callback = function(v)
             disconnect("Camlock")
             disconnect("CamlockPlayerAdded")
@@ -3571,6 +3641,8 @@ local function TSG_InitCombat(Window, Library, Icons)
             end
         end,
     })
+    camlockToggle = clBubble.Toggle
+    local clG = clBubble:AddSettings("CAMLOCK")
     clG:AddCheckbox({ Name = "Spear/Sword PRESET", Flag = "cb_cl_spearsword",
         Callback = function(v)
             -- Mirrors URIEL exactly: on enable, evaluate the currently held tool
@@ -3601,8 +3673,8 @@ local function TSG_InitCombat(Window, Library, Icons)
     clG:AddDropdown({ Name = "Sword", Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = "5", Flag = "cb_cl_swordslot",
         Callback = function() checkSpearSwordHeld() end })
 
-    local clCfgG = CamSub:AddGroup("CONFIG", Icons.save, "Right", 280)
-    clCfgG:AddCheckbox({ Name = "Slot System", Flag = "cb_cl_slotsys",
+    clG:AddSeparator()
+    clG:AddCheckbox({ Name = "Slot System", Flag = "cb_cl_slotsys",
         Callback = function(v)
             -- Arm the poll only while the slot system is on (same shape as the
             -- other slot systems in this script) and evaluate once immediately
@@ -3624,30 +3696,29 @@ local function TSG_InitCombat(Window, Library, Icons)
                 end
             end
         end })
-    clCfgG:AddDropdown({ Name = "Tool Slot", Multi = true, Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { ["1"] = true }, Flag = "cb_cl_slotsys_slot",
+    clG:AddDropdown({ Name = "Tool Slot", Multi = true, Items = { "1", "2", "3", "4", "5", "6", "7", "8", "9", "10" }, Default = { ["1"] = true }, Flag = "cb_cl_slotsys_slot",
         Callback = function() updateCamlockSlotState() end })
-    clTargetDD = clCfgG:AddDropdown({ Name = "Target", Items = { "All" }, Flag = "cb_cl_target" })
-    clCfgG:AddDropdown({ Name = "Priority", Items = { "Normal", "Lowest HP Kill", "Highest HP Kill", "Closest to Crosshair" }, Flag = "cb_cl_priority" })
-    clCfgG:AddSlider({ Name = "Studs", Min = 1, Max = 100, Default = 20, Flag = "cb_cl_studs" })
-    clCfgG:AddDropdown({ Name = "Aim part", Items = { "Head", "HumanoidRootPart", "UpperTorso" }, Default = "Head", Flag = "cb_cl_aimpart" })
-    clCfgG:AddSlider({ Name = "Smoothness", Min = 0.01, Max = 1, Default = 0.2, Decimals = 2, Flag = "cb_cl_smooth" })
-    clCfgG:AddSlider({ Name = "Turn smoothness", Min = 0.01, Max = 1, Default = 0.2, Decimals = 2, Flag = "cb_cl_turnsmooth" })
-    clCfgG:AddSlider({ Name = "Camlock FOV", Min = 5, Max = 360, Default = 360, Decimals = 0, Suffix = "°", Flag = "cb_cl_fov" })
-    clCfgG:AddSlider({ Name = "Swim FOV", Min = 5, Max = 360, Default = 360, Decimals = 0, Suffix = "°", Flag = "cb_cl_swimfov" })
+    clTargetDD = clG:AddDropdown({ Name = "Target", Items = { "All" }, Flag = "cb_cl_target" })
+    clG:AddDropdown({ Name = "Priority", Items = { "Normal", "Lowest HP Kill", "Highest HP Kill", "Closest to Crosshair" }, Flag = "cb_cl_priority" })
+    clG:AddSlider({ Name = "Studs", Min = 1, Max = 100, Default = 20, Flag = "cb_cl_studs" })
+    clG:AddDropdown({ Name = "Aim part", Items = { "Head", "HumanoidRootPart", "UpperTorso" }, Default = "Head", Flag = "cb_cl_aimpart" })
+    clG:AddSlider({ Name = "Smoothness", Min = 0.01, Max = 1, Default = 0.2, Decimals = 2, Flag = "cb_cl_smooth" })
+    clG:AddSlider({ Name = "Turn smoothness", Min = 0.01, Max = 1, Default = 0.2, Decimals = 2, Flag = "cb_cl_turnsmooth" })
+    clG:AddSlider({ Name = "Camlock FOV", Min = 5, Max = 360, Default = 360, Decimals = 0, Suffix = "°", Flag = "cb_cl_fov" })
+    clG:AddSlider({ Name = "Swim FOV", Min = 5, Max = 360, Default = 360, Decimals = 0, Suffix = "°", Flag = "cb_cl_swimfov" })
 
-    local outG = CamSub:AddGroup("OUTLINE", Icons.feather, "Left", 230)
-    outG:AddCheckbox({ Name = "Outline", Flag = "cb_cl_outline" })
-    clOutlineTargetDD = outG:AddDropdown({ Name = "Outline target", Items = { "All" }, Flag = "cb_cl_outlinetarget" })
-    outG:AddSlider({ Name = "Outline studs", Min = 1, Max = 50, Default = 7, Flag = "cb_cl_outlinestuds" })
-    outG:AddSeparator()
-    outG:AddCheckbox({ Name = "Slight pull in", Default = true, Flag = "cb_cl_pull" })
-    outG:AddSlider({ Name = "Pull distance", Min = 1, Max = 20, Default = 8, Flag = "cb_cl_pulldist" })
-    outG:AddSlider({ Name = "Pull strength", Min = 0.01, Max = 5, Default = 5, Decimals = 2, Flag = "cb_cl_pullstrength" })
+    clG:AddSeparator()
+    clG:AddCheckbox({ Name = "Outline", Flag = "cb_cl_outline" })
+    clOutlineTargetDD = clG:AddDropdown({ Name = "Outline target", Items = { "All" }, Flag = "cb_cl_outlinetarget" })
+    clG:AddSlider({ Name = "Outline studs", Min = 1, Max = 50, Default = 7, Flag = "cb_cl_outlinestuds" })
+    clG:AddCheckbox({ Name = "Slight pull in", Default = true, Flag = "cb_cl_pull" })
+    clG:AddSlider({ Name = "Pull distance", Min = 1, Max = 20, Default = 8, Flag = "cb_cl_pulldist" })
+    clG:AddSlider({ Name = "Pull strength", Min = 0.01, Max = 5, Default = 5, Decimals = 2, Flag = "cb_cl_pullstrength" })
 
-    local ignG = CamSub:AddGroup("IGNORE ALLY", Icons.feather, "Right", 150)
-    ignG:AddCheckbox({ Name = "Ignore ally teams", Flag = "cb_cl_ignoreally" })
-    clIgnoreTeamsDD = ignG:AddDropdown({ Name = "Ignore teams", Multi = true, Items = {}, Flag = "cb_cl_ignoreteams" })
-    clPlayerListDD = ignG:AddDropdown({
+    clG:AddSeparator()
+    clG:AddCheckbox({ Name = "Ignore ally teams", Flag = "cb_cl_ignoreally" })
+    clIgnoreTeamsDD = clG:AddDropdown({ Name = "Ignore teams", Multi = true, Items = {}, Flag = "cb_cl_ignoreteams" })
+    clPlayerListDD = clG:AddDropdown({
         Name = "Player list", Multi = true, Items = {}, Flag = "cb_cl_players",
         Callback = function() aimlockSync() end,
     })
@@ -3660,15 +3731,19 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- off the tab bar.
     local PInteract = PlayersTab:AddSubtab("Interactions")
 
-    local spg1 = PInteract:AddGroup("Freecam", Icons.ghost, "Left", 210)
-    spg1:AddCheckbox({ Name = "Freecam", Flag = "mn_spec_freecam" })
+    local pIntGrid = PInteract:AddBubbleGrid()
+
+    local fcBubble = pIntGrid:AddBubble("Freecam", Icons.ghost, {
+        Flag = "mn_spec_freecam", Notify = false })
+    local spg1 = fcBubble:AddSettings("FREECAM")
     spg1:AddSlider({ Name = "Freecam Speed", Min = 5, Max = 300, Default = 50, Flag = "mn_spec_freecam_speed" })
     spg1:AddSlider({ Name = "Turn Speed", Min = 10, Max = 150, Default = 100, Flag = "mn_spec_turn" })
     spg1:AddButton({ Name = "Teleport Body To Camera", Callback = function() if TSG.Actions.spectateTeleportBody then TSG.Actions.spectateTeleportBody() end end })
 
     -- ATTACH
-    local atg1 = PInteract:AddGroup("Attach", Icons.axe_battle, "Left", 210)
-    atg1:AddCheckbox({ Name = "Attach", Flag = "mn_attach" })
+    local atBubble = pIntGrid:AddBubble("Attach", Icons.axe_battle, {
+        Flag = "mn_attach", Notify = false })
+    local atg1 = atBubble:AddSettings("ATTACH")
     atg1:AddDropdown({ Name = "Attach Position", Items = { "Behind", "Front", "Float Over", "Hide Beneath", "Orbit" }, Default = "Behind", Flag = "mn_attach_pos" })
     atg1:AddDropdown({ Name = "Player Action", Items = { "None", "Kill Player", "Fling Player" }, Default = "None", Flag = "mn_attach_action" })
     atg1:AddSlider({ Name = "Attach Distance", Min = 0, Max = 20, Default = 2.5, Decimals = 1, Flag = "mn_attach_dist" })
@@ -3677,8 +3752,17 @@ local function TSG_InitCombat(Window, Library, Icons)
     -- FLING
     -- Multi-fling (ported from the standalone "MULTI-FLING REMASTERED" script):
     -- pick any number of live players, choose a fling method and start / stop from
-    -- here. The player list is filled at runtime.
-    local flg1 = PInteract:AddGroup("Fling", Icons.dagger, "Right", 180)
+    -- the gear panel. The player list is filled at runtime.
+    local flBubble = pIntGrid:AddBubble("Fling", Icons.dagger, {
+        Flag = "mn_fling_enabled", Notify = false,
+        Callback = function(v)
+            if v then
+                if TSG.Actions.flingStart then TSG.Actions.flingStart() end
+            else
+                if TSG.Actions.flingStop then TSG.Actions.flingStop() end
+            end
+        end })
+    local flg1 = flBubble:AddSettings("FLING")
     flg1:AddCheckbox({ Name = "Touch To Fling", Flag = "mn_fling_touch" })
     flg1:AddSlider({ Name = "Fling Power", Min = 50, Max = 2000, Default = 100, Flag = "mn_fling_touch_power" })
     flg1:AddSeparator()
@@ -6963,6 +7047,8 @@ local function TSG_InitAuras(Window, Library, Icons)
             notify("Select a mineable or choppable first.", "Resource Farm")
         end
     end
+    -- Lets the Resource Farm bubble's big key cancel a farm in progress.
+    TSG.Actions.stopResourceFarm = stopFarm
 
     -- ---------- dropdown refresh ----------
     local function refreshSingleSelector(flagName, folder)
